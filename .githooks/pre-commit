@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+#
+# pre-commit — blocks two things from ever reaching a commit in this repo:
+#
+#   1. RULES.md (or any file named like it, any case, anywhere in the tree).
+#      It's the project's internal rule spec, lives OUTSIDE this repo on
+#      purpose (/home/claude/RULES.md, a sibling of welkin/), and has no
+#      business being committed even if someone later copies it in.
+#
+#   2. Anything that looks like a secret: private key headers, common
+#      cloud-provider key formats, and filenames matching the same
+#      password/secret/key patterns .gitignore already excludes — as a
+#      defense-in-depth check for a file added with `git add -f`, which
+#      bypasses .gitignore entirely.
+#
+# This script is tracked in the repo (.githooks/pre-commit) rather than
+# living in .git/hooks/, because git hooks are never transmitted by clone
+# or push — only tracked files are. Each clone must point git at this
+# directory once:
+#
+#   git config core.hooksPath .githooks
+#
+# That one-line setup is the price of a hook that actually travels with
+# the repo; there is no way around it, since git intentionally never runs
+# an untrusted clone's hooks automatically.
+
+set -euo pipefail
+
+staged_files="$(git diff --cached --name-only --diff-filter=ACM)"
+[[ -z "$staged_files" ]] && exit 0
+
+fail=0
+
+# --- 1. RULES.md, any case, anywhere ---
+while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    base="$(basename -- "$f")"
+    if [[ "${base,,}" == "rules.md" ]]; then
+        echo "pre-commit: blocked — '$f' looks like the project's RULES.md, which must never be committed to this repo." >&2
+        fail=1
+    fi
+done <<< "$staged_files"
+
+# --- 2. Secret-shaped filenames (mirrors .gitignore, as a belt-and-braces
+#        check for files added with -f) ---
+while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    base="$(basename -- "$f")"
+    shopt -s nocasematch
+    if [[ "$base" == *password* || "$base" == *secret* || "$base" == *.pem || "$base" == *.key || "$base" == id_rsa* ]]; then
+        echo "pre-commit: blocked — '$f' has a filename pattern reserved for secrets and must not be committed." >&2
+        fail=1
+    fi
+    shopt -u nocasematch
+done <<< "$staged_files"
+
+# --- 3. Secret-shaped content in the actual diff being committed ---
+secret_patterns='-----BEGIN (RSA|OPENSSH|DSA|EC|PGP) PRIVATE KEY-----|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{36}|xox[baprs]-[0-9A-Za-z-]{10,}'
+while IFS= read -r f; do
+    [[ -z "$f" ]] && continue
+    # Skip binary files — grep -I auto-skips them; nothing further needed.
+    if git diff --cached -U0 -- "$f" | grep -I -E "$secret_patterns" >/dev/null 2>&1; then
+        echo "pre-commit: blocked — the staged change to '$f' contains what looks like a private key or API credential." >&2
+        fail=1
+    fi
+done <<< "$staged_files"
+
+if [[ "$fail" -ne 0 ]]; then
+    echo "pre-commit: commit aborted. Unstage the offending file(s) (git restore --staged <file>) and try again." >&2
+    exit 1
+fi
+
+exit 0

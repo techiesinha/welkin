@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+#
+# generate-ble-suffix.sh
+#
+# Derives the 5-character BLE advertisement suffix used in the
+# broadcast name WELKIN_<suffix> (see RULES.md Rule 11).
+#
+# Deterministic and idempotent: always recomputed fresh from the
+# Pi's real hardware serial number, never read from a stored or
+# editable value, so it cannot be changed without changing the
+# underlying hardware. Safe to call on every boot / BLE service
+# start — there is no "first run" state to track.
+#
+# No authentication, no secrets, no privileged action — this script
+# does not fall under Rule 2's custom-auth restriction.
+#
+# Usage:
+#   ./generate-ble-suffix.sh
+# Output:
+#   A single line: the 5-character suffix (e.g. K7QXM)
+
+set -euo pipefail
+
+SERIAL_FILE="/sys/firmware/devicetree/base/serial-number"
+
+if [[ ! -r "$SERIAL_FILE" ]]; then
+    echo "generate-ble-suffix: cannot read $SERIAL_FILE (not running on a Raspberry Pi, or no permission)" >&2
+    exit 1
+fi
+
+# The serial file is null-terminated; strip that before hashing.
+serial="$(tr -d '\0' < "$SERIAL_FILE")"
+
+if [[ -z "$serial" ]]; then
+    echo "generate-ble-suffix: hardware serial number is empty" >&2
+    exit 1
+fi
+
+# 10 rounds of SHA-256, each round's output fed back in as the next
+# round's input (per Rule 11 — explicit, user-approved iteration
+# count; not a brute-force-resistance measure, just redundancy).
+digest="$serial"
+for _ in $(seq 1 10); do
+    digest="$(printf '%s' "$digest" | sha256sum | awk '{print $1}')"
+done
+
+# Base32-encode the final digest. Base32's alphabet is A-Z and 2-7
+# only — naturally all-uppercase, no symbols like base64's +/ would
+# introduce (Rule 11).
+#
+# Note: `tr -d '=\n'` must strip BOTH the base32 padding (=) and the
+# trailing newline basenc emits — if the newline is left in, `tail -c 5`
+# counts it as one of the 5 bytes, silently yielding only 4 real
+# characters once command substitution trims the trailing newline.
+suffix="$(printf '%s' "$digest" | basenc --base32 | tr -d '=\n' | tail -c 5)"
+
+echo "$suffix"

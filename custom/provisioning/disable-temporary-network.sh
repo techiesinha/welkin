@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+#
+# disable-temporary-network.sh
+#
+# Permanently disables the Pi's ordinary WiFi/Ethernet networking
+# (Rule 9's "temporary network"), leaving Bluetooth — BLE plus the
+# PAN connection NetworkManager brings up for enable-bt-network.sh —
+# as the only way to reach this device from here on.
+#
+# Deliberately NOT part of site.yml's automated run — see that
+# playbook's header comment. This command cuts the very network
+# carrying whatever SSH session is used to run it, and reversing it
+# needs physical access to the Pi (monitor+keyboard, or re-flashing).
+# That makes it a deliberate, unhurried, manual step, not something
+# to fold into an unattended playbook run. Run it by hand, AFTER —
+# not before — confirming BLE auth and enable-bt-network actually
+# work from a real phone.
+#
+# Not part of the Rule 13 custom script registry: unlike those four,
+# this never gets copied to the permanent on-device install path
+# (/opt/welkin/custom/script) — it runs once, from the repo checkout,
+# during provisioning, and has no further purpose afterward.
+#
+# Must be run as root.
+
+set -euo pipefail
+
+if [[ "$EUID" -ne 0 ]]; then
+    echo "disable-temporary-network: must be run as root" >&2
+    exit 1
+fi
+
+cat <<'EOF'
+This will permanently disable ordinary WiFi/Ethernet networking.
+From then on, the ONLY way to reach this Pi is:
+  BLE auth -> enable-bt-network -> Bluetooth PAN (Rule 8).
+
+Have you already confirmed, from a real phone, that BLE auth and
+enable-bt-network both actually work?
+EOF
+read -r -p "Type 'yes' to proceed, anything else to abort: " confirm
+if [[ "$confirm" != "yes" ]]; then
+    echo "Aborted. Nothing changed."
+    exit 1
+fi
+
+# Disable WiFi/Ethernet radios WITHOUT touching NetworkManager itself
+# — nmcli/NetworkManager must keep running, since enable-bt-network.sh
+# depends on it to manage the Bluetooth PAN connection afterward.
+nmcli radio wifi off
+
+# Bring down any active wired profiles too (disconnects the
+# NetworkManager-managed connection; leaves the physical interface
+# itself untouched).
+nmcli -t -f NAME,TYPE connection show --active \
+    | awk -F: '$2 == "802-3-ethernet" { print $1 }' \
+    | while IFS= read -r name; do
+        nmcli connection down "$name"
+    done
+
+echo "Ordinary networking disabled. This Pi is reachable only via BLE from here on."
