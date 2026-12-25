@@ -1,0 +1,17 @@
+# Runtime state and logs generated on the device itself — never part of the
+# repo, always produced fresh by setup.sh / site.yml on the target Pi.
+custom/log/
+*.log
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Anything that could carry a real secret must never be committed, even by
+# accident (e.g. a password jotted into a stray file during manual testing).
+*password*
+*secret*
+*.pem
+*.key
+id_rsa*
