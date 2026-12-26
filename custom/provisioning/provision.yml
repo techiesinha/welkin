@@ -765,21 +765,19 @@
           action="${2:-}"
           [[ "$action" == "down" ]] || exit 0
 
-          # Nothing of ours tracked as active right now -- either this
-          # isn't our connection, or it was already cleaned up.
+          # Nothing of ours tracked as active — either this isn't our
+          # connection or it was already cleaned up.
           [[ -f "$STATE_FILE" ]] || exit 0
 
+          # conn is read only to compare with CONNECTION_ID (the NM env
+          # var for which connection just changed) — to ignore unrelated
+          # connections going down. The address lookup is left to teardown.
           conn="$(awk -F'=' '$1=="conn"{print substr($0,length("conn")+2)}' "$STATE_FILE")"
-          addr="$(awk -F'=' '$1=="addr"{print substr($0,length("addr")+2)}' "$STATE_FILE")"
-
-          # A different connection went down, not the one we're
-          # tracking -- not ours to react to.
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
-          [[ -n "$addr" ]] || exit 0
 
-          log "PAN connection '$conn' went down (NetworkManager dispatcher) -- tearing down now"
-          "$SCRIPT_DIR/enable-bt-network.sh" down "$addr" >>"$LOG_FILE" 2>&1 \
-              || log "WARNING: enable-bt-network.sh down failed from dispatcher hook for $addr"
+          log "PAN connection '$conn' went down (NetworkManager dispatcher) — tearing down now"
+          "$SCRIPT_DIR/enable-bt-network.sh" teardown >>"$LOG_FILE" 2>&1 \
+              || log "WARNING: enable-bt-network.sh teardown failed from dispatcher hook"
 
   post_tasks:
     - name: Provisioning complete — one manual step remains

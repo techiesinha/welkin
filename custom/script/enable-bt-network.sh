@@ -319,11 +319,22 @@ cmd_down() {
     echo "$MSG_BT_DOWN: $addr"
 }
 
+cmd_teardown() {
+    local addr
+    addr="$(read_state_value "$STATE_KEY_ADDR" "$STATE_FILE")"
+    if [[ -z "$addr" ]]; then
+        log_action "teardown: no active session — nothing to do"
+        exit 0
+    fi
+    cmd_down "$addr"
+}
+
 require_root
 
 case "${1:-}" in
-    up)   [[ $# -eq 2 ]] || die "$USAGE_UP"; validate_mac "$2"; cmd_up "$2" ;;
-    down) [[ $# -eq 2 ]] || die "$USAGE_DOWN"; validate_mac "$2"; cmd_down "$2" ;;
+    up)       [[ $# -eq 2 ]] || die "$USAGE_UP"; validate_mac "$2"; cmd_up "$2" ;;
+    down)     [[ $# -eq 2 ]] || die "$USAGE_DOWN"; validate_mac "$2"; cmd_down "$2" ;;
+    teardown) [[ $# -eq 1 ]] || die "usage: teardown"; cmd_teardown ;;
     *)
         echo "Usage: $0 $USAGE_GENERAL" >&2
         exit 1
