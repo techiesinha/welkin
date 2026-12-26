@@ -17,13 +17,11 @@
 #
 #   ansible-playbook -i localhost, -c local custom/provisioning/provision.yml \
 #       --ask-become-pass \
-#       -e welkin_admin_name=<name>
+#       -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
 #
-# <name> is the stem you want for the admin account pair — the
-# script derives admin_ble from it and reuses your Imager-created
-# account as <name>_ssh (manage-users.sh handles that reuse itself,
-# Rule 7). This name is YOURS to choose; it is not "admin" literally
-# unless you want it to be.
+# Account names are yours to choose — no convention is assumed or
+# enforced (manage-users.sh handles the reuse of an existing ssh
+# account from the device imaging tool, per Rule 7).
 #
 # This playbook only ever orchestrates standard tools and our own
 # already-written, already-tested scripts (Rule 2/4) — it contains no
@@ -59,19 +57,19 @@
     - ../config.yml
   vars:
     # Computed from the playbook path — cannot live in config.yml.
-    welkin_repo_custom_dir: "{{ playbook_dir }}/.."
+    repo_custom_dir: "{{ playbook_dir }}/.."
 
   pre_tasks:
-    - name: Require welkin_admin_name
+    - name: Require admin_ble_name and admin_ssh_name
       ansible.builtin.assert:
         that:
-          - welkin_admin_name is defined
-          - welkin_admin_name | length > 0
+          - admin_ble_name is defined
+          - admin_ble_name | length > 0
+          - admin_ssh_name is defined
+          - admin_ssh_name | length > 0
         fail_msg: >-
-          Pass the admin account's stem name, e.g.:
-          ansible-playbook ... -e welkin_admin_name=<name>
-          (manage-users.sh will create <name>_ble and reuse your
-          Imager-created <name>_ssh account — Rule 7).
+          Pass both account names, e.g.:
+          ansible-playbook ... -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
 
   tasks:
     # ------------------------------------------------------------------
@@ -143,12 +141,12 @@
     # strips setuid/setgid privilege transitions entirely (a known
     # hardening behavior of some container sandboxes), which has
     # nothing to do with the target OS. Credible on real hardware,
-    # but explicitly NOT proven here — verify `welkin_ble_service_user`
+    # but explicitly NOT proven here — verify `ble_service_user`
     # can still authenticate other accounts via the `welkin-ble` PAM
     # service once this runs on real hardware, before relying on it.
     - name: Create the BLE GATT service's own unprivileged account
       ansible.builtin.user:
-        name: "{{ welkin_ble_service_user }}"
+        name: "{{ ble_service_user }}"
         system: true
         create_home: false
         shell: /usr/sbin/nologin
@@ -182,8 +180,8 @@
         name: "{{ item }}"
         state: present
       loop:
-        - "{{ welkin_group_admin }}"
-        - "{{ welkin_group_viewer }}"
+        - "{{ group_admin }}"
+        - "{{ group_viewer }}"
 
     # ------------------------------------------------------------------
     # Deploy our own custom scripts (Rule 1/13) — already written and
@@ -197,12 +195,12 @@
         path: "{{ item }}"
         state: directory
         owner: root
-        group: "{{ welkin_ble_service_user }}"
+        group: "{{ ble_service_user }}"
         mode: "0750"
       loop:
-        - "{{ welkin_install_dir }}"
-        - "{{ welkin_install_dir }}/custom"
-        - "{{ welkin_install_dir }}/custom/script"
+        - "{{ install_dir }}"
+        - "{{ install_dir }}/custom"
+        - "{{ install_dir }}/custom/script"
 
     # The log directory additionally needs to be WRITABLE by the
     # service account (it creates/appends its own log file and lock
@@ -210,30 +208,28 @@
     # loosening the script directory above to match.
     - name: Ensure the log directory exists and is writable by the service account
       ansible.builtin.file:
-        path: "{{ welkin_install_dir }}/custom/log"
+        path: "{{ install_dir }}/custom/log"
         state: directory
         owner: root
-        group: "{{ welkin_ble_service_user }}"
+        group: "{{ ble_service_user }}"
         mode: "0770"
 
     - name: Write runtime config (single source of truth for all constants)
       ansible.builtin.copy:
-        dest: "{{ welkin_install_dir }}/app.conf"
+        dest: "{{ install_dir }}/app.conf"
         owner: root
-        group: "{{ welkin_ble_service_user }}"
+        group: "{{ ble_service_user }}"
         mode: "0640"
         content: |
           # Generated from custom/config.yml — do not edit by hand.
           APP_NAME={{ app_name }}
           BLE_SERVICE={{ app_name | lower }}-ble
-          SESSION_UNIT_PREFIX={{ app_name | lower }}-session-
           PAN_CONN_PREFIX={{ app_name | lower }}-pan
-          GROUP_ADMIN={{ welkin_group_admin }}
-          GROUP_VIEWER={{ welkin_group_viewer }}
+          GROUP_ADMIN={{ group_admin }}
+          GROUP_VIEWER={{ group_viewer }}
           NAME_RE={{ name_re }}
-          SSH_PORT={{ welkin_ssh_port }}
+          SSH_PORT={{ ssh_port }}
           MAX_BLE_CONNECTIONS={{ max_ble_connections }}
-          MAX_SESSION_SECONDS={{ max_session_seconds }}
           BT_DISCOVERABLE_TIMEOUT={{ bt_discoverable_timeout }}
           BT_PAIR_TIMEOUT={{ bt_pair_timeout }}
           BT_TRUST_TIMEOUT={{ bt_trust_timeout }}
@@ -245,10 +241,10 @@
 
     - name: Copy custom scripts
       ansible.builtin.copy:
-        src: "{{ welkin_repo_custom_dir }}/script/"
-        dest: "{{ welkin_install_dir }}/custom/script/"
+        src: "{{ repo_custom_dir }}/script/"
+        dest: "{{ install_dir }}/custom/script/"
         owner: root
-        group: "{{ welkin_ble_service_user }}"
+        group: "{{ ble_service_user }}"
         mode: "0750"
         directory_mode: "0750"
 
@@ -310,7 +306,7 @@
       ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config
         regexp: "^#?AllowUsers\\s"
-        line: "AllowUsers {{ welkin_admin_name }}_ssh"
+        line: "AllowUsers {{ admin_ssh_name }}"
 
     - name: Set SSH idle-session timeout
       ansible.builtin.lineinfile:
@@ -344,7 +340,7 @@
       ansible.builtin.lineinfile:
         path: /etc/pam.d/sshd
         regexp: "pam_exec.*session-teardown"
-        line: "session optional pam_exec.so quiet {{ welkin_install_dir }}/custom/script/session-teardown.sh"
+        line: "session optional pam_exec.so quiet {{ install_dir }}/custom/script/session-teardown.sh"
         state: present
       notify: restart sshd
 
@@ -501,7 +497,7 @@
         group: root
         mode: "0644"
         content: |
-          {{ welkin_install_dir }}/custom/log/*.log {
+          {{ install_dir }}/custom/log/*.log {
               weekly
               rotate {{ logrotate_rotate }}
               compress
@@ -509,7 +505,7 @@
               missingok
               notifempty
               copytruncate
-              create 0660 root {{ welkin_ble_service_user }}
+              create 0660 root {{ ble_service_user }}
           }
 
     - name: Write auditd watch rules for tamper-sensitive files
@@ -524,7 +520,7 @@
           -w /etc/group -p wa -k {{ app_name | lower }}-identity
           -w /etc/sudoers -p wa -k {{ app_name | lower }}-identity
           -w /etc/sudoers.d/ -p wa -k {{ app_name | lower }}-identity
-          -w {{ welkin_install_dir }}/custom/script/ -p wa -k {{ app_name | lower }}-scripts
+          -w {{ install_dir }}/custom/script/ -p wa -k {{ app_name | lower }}-scripts
       notify: reload auditd rules
 
     - name: Ensure auditd is enabled and running
@@ -572,12 +568,12 @@
     # in memory, for the few seconds between being typed and being
     # handed to `passwd`.
     #
-    # Assumes `{{ welkin_admin_name }}_ssh` already exists (created at
+    # Assumes `{{ admin_ssh_name }}` already exists (created at
     # flash time, Rule 9) — the normal, documented flow. If it
-    # doesn't, manage-users.sh's add-ble-admin will also try to set a
-    # password for the new `_ssh` account, with no further input
-    # queued up for it — that second `passwd` prompt gets EOF and the
-    # task fails loudly, rather than silently setting a bad password.
+    # doesn't, manage-users.sh's add-admin will also try to set a
+    # password for the new ssh account, with no further input queued
+    # up for it — that second `passwd` prompt gets EOF and the task
+    # fails loudly, rather than silently setting a bad password.
     #
     # Idempotency note (found by deliberately re-running this
     # playbook a second time with the SAME admin name, to check what
@@ -593,9 +589,9 @@
     # failure, and the rest of the playbook (package/PAM/sshd/auditd
     # config) still re-applies normally either way.
     # ------------------------------------------------------------------
-    - name: Check whether {{ welkin_admin_name }}_ble already exists
+    - name: Check whether the BLE auth account already exists
       ansible.builtin.command:
-        cmd: "getent passwd {{ welkin_admin_name }}_ble"
+        cmd: "getent passwd {{ admin_ble_name }}"
       register: ble_account_check
       changed_when: false
       failed_when: false
@@ -603,7 +599,7 @@
     - name: Note that the admin pair already exists — nothing to do
       ansible.builtin.debug:
         msg: >-
-          {{ welkin_admin_name }}_ble/{{ welkin_admin_name }}_ssh
+          {{ admin_ble_name }}/{{ admin_ssh_name }}
           already exist — skipping the password prompts and account
           creation (this re-run is a no-op here).
       when: ble_account_check.rc == 0
@@ -611,16 +607,16 @@
     - name: Create the admin account pair
       when: ble_account_check.rc != 0
       block:
-        - name: Prompt for admin_ble's password
+        - name: Prompt for the BLE auth account's password
           ansible.builtin.pause:
-            prompt: "New password for {{ welkin_admin_name }}_ble (input hidden)"
+            prompt: "New password for {{ admin_ble_name }} (input hidden)"
             echo: false
           register: ble_pw1
           no_log: true
 
-        - name: Confirm admin_ble's password
+        - name: Confirm the BLE auth account's password
           ansible.builtin.pause:
-            prompt: "Retype password for {{ welkin_admin_name }}_ble to confirm"
+            prompt: "Retype password for {{ admin_ble_name }} to confirm"
             echo: false
           register: ble_pw2
           no_log: true
@@ -640,7 +636,7 @@
 
         - name: Run add-admin, feeding the confirmed password to passwd
           ansible.builtin.command:
-            cmd: "{{ welkin_install_dir }}/custom/script/manage-users.sh add-admin {{ welkin_admin_name }}_ble {{ welkin_admin_name }}_ssh"
+            cmd: "{{ install_dir }}/custom/script/manage-users.sh add-admin {{ admin_ble_name }} {{ admin_ssh_name }}"
             stdin: "{{ ble_pw1.user_input }}\n{{ ble_pw1.user_input }}\n"
           register: add_admin_result
           changed_when: "'Admin accounts ready' in add_admin_result.stdout"
@@ -674,8 +670,8 @@
           # Rule 7/13: the BLE GATT service runs as an unprivileged
           # account and may escalate to root for exactly this one
           # script, with exactly these two arguments, and nothing else.
-          Defaults!{{ welkin_install_dir }}/custom/script/enable-bt-network.sh !requiretty
-          {{ welkin_ble_service_user }} ALL=(root) NOPASSWD: {{ welkin_install_dir }}/custom/script/enable-bt-network.sh up *, {{ welkin_install_dir }}/custom/script/enable-bt-network.sh down *
+          Defaults!{{ install_dir }}/custom/script/enable-bt-network.sh !requiretty
+          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/custom/script/enable-bt-network.sh up *, {{ install_dir }}/custom/script/enable-bt-network.sh down *
     - name: Install {{ app_name | lower }}-ble systemd unit
       ansible.builtin.copy:
         dest: /etc/systemd/system/{{ app_name | lower }}-ble.service
@@ -690,10 +686,11 @@
 
           [Service]
           Type=simple
-          User={{ welkin_ble_service_user }}
-          Group={{ welkin_ble_service_user }}
+          User={{ ble_service_user }}
+          Group={{ ble_service_user }}
           ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ app_name | lower }}-ble
-          ExecStart=/usr/bin/python3 {{ welkin_install_dir }}/custom/script/ble-gatt-service.py
+          ExecStartPre={{ install_dir }}/custom/script/enable-bt-network.sh logout
+          ExecStart=/usr/bin/python3 {{ install_dir }}/custom/script/ble-gatt-service.py
           Restart=on-failure
           RestartSec={{ ble_service_restart_sec }}
 
@@ -703,7 +700,7 @@
           # gaining root, breaking the enable-bt-network.sh call entirely.
           PrivateTmp=true
           ProtectSystem=strict
-          ReadWritePaths={{ welkin_install_dir }}/custom/log
+          ReadWritePaths={{ install_dir }}/custom/log
           ProtectHome=true
           ProtectKernelTunables=true
           ProtectKernelModules=true
@@ -724,17 +721,12 @@
     # ------------------------------------------------------------------
     # Fast reaction to classic BT dropping (Rule 8).
     # Answers "did the connection go away for ANY reason" — deliberate
-    # 'down' call, phone out of range, BT turned off, battery died.
+    # logout, phone out of range, BT turned off, battery died.
     # NetworkManager fires dispatcher scripts the instant a connection
     # goes down, reacting in roughly a second.
-    # Two teardown mechanisms, in order of speed:
-    #   1. NM dispatcher (this) — fires within ~1s of link drop.
-    #   2. Hard cap (welkin-session-*.timer, max_session_seconds) —
-    #      absolute ceiling regardless of activity; covers the case
-    #      where the user finishes and forgets to close BT.
     #
     # Safe to fire even when the connection was already torn down
-    # deliberately moments earlier: enable-bt-network.sh's cmd_down is
+    # deliberately moments earlier: enable-bt-network.sh teardown is
     # idempotent (every step is a no-op if there's nothing left to do),
     # and this script only acts at all if its own state file still
     # names the connection that just went down.
@@ -750,12 +742,12 @@
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
-          SCRIPT_DIR="{{ welkin_install_dir }}/custom/script"
+          SCRIPT_DIR="{{ install_dir }}/custom/script"
           STATE_FILE="$SCRIPT_DIR/../log/pan-state"
           LOG_FILE="$SCRIPT_DIR/../log/pan-disconnect-hook.log"
 
           # shellcheck source=/dev/null
-          source "{{ welkin_install_dir }}/app.conf"
+          source "{{ install_dir }}/app.conf"
 
           log() {
               mkdir -p "$SCRIPT_DIR/../log"
@@ -776,7 +768,7 @@
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
 
           log "PAN connection '$conn' went down (NetworkManager dispatcher) — tearing down now"
-          "$SCRIPT_DIR/enable-bt-network.sh" teardown >>"$LOG_FILE" 2>&1 \
+          "$SCRIPT_DIR/enable-bt-network.sh" logout >>"$LOG_FILE" 2>&1 \
               || log "WARNING: enable-bt-network.sh teardown failed from dispatcher hook"
 
   post_tasks:
@@ -784,7 +776,7 @@
       ansible.builtin.debug:
         msg:
           - "Provisioning finished. BLE service is running and"
-          - "{{ welkin_admin_name }}_ble/{{ welkin_admin_name }}_ssh are ready."
+          - "{{ admin_ble_name }}/{{ admin_ssh_name }} are ready."
           - ""
           - "Before going further: confirm BLE auth and enable-bt-network"
           - "actually work from a real phone. ONLY once that's confirmed,"

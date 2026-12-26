@@ -29,13 +29,15 @@ surface, and not running anything that doesn't need to run.
 3. Admin only: a second BLE write triggers `enable-bt-network.sh`, which
    pairs and connects classic Bluetooth, opens a narrow SSH firewall rule
    on that interface only, and stops the BLE service for the duration.
-4. SSH is now reachable over the Bluetooth PAN. The session hard cap
-   (`max_session_seconds`, default 20 min) tears everything down
-   automatically even if the connection is never closed.
-5. On BLE disconnect, `ble-gatt-service.py` calls `enable-bt-network.sh down`
-   as a dead-man's switch. The NetworkManager dispatcher hook fires within
-   ~1 second of the BT link dropping for any reason (phone out of range,
-   BT turned off, battery died).
+4. SSH is now reachable over the Bluetooth PAN. BLE is stopped for the
+   duration — the combo chip cannot run both at once.
+5. Session ends on `logout` (PAM fires) or on BT link drop for any reason —
+   phone out of range, BT turned off, battery died (NetworkManager dispatcher,
+   fires within ~1 second). Both paths go through the same single teardown
+   function: disconnect BT, forget pairing, remove SSH firewall rule, restart BLE.
+6. For BLE-only sessions (viewer, or admin who never triggered classic BT),
+   `ble-gatt-service.py` calls teardown on BLE disconnect and clears the
+   in-memory session.
 
 ## Files
 
@@ -84,14 +86,14 @@ surface, and not running anything that doesn't need to run.
 On the device, over its temporary network (WiFi or Ethernet from your device imaging tool):
 
 ```bash
-sudo ./custom/provisioning/setup.sh <admin-name>
+sudo ./custom/provisioning/setup.sh <ble-account> <ssh-account>
 ```
 
-`<admin-name>` is used as the stem for the initial admin account pair:
-`<admin-name>_ble` (BLE auth) and `<admin-name>_ssh` (SSH) — these suffixes
-are a suggestion, not enforced. The playbook pauses to ask you to set a
-password for the BLE auth account, then stops and asks you to confirm BLE
-access from a real phone before disabling ordinary networking.
+`<ble-account>` is the BLE auth account (nologin shell, in the admin group).
+`<ssh-account>` is the SSH account (real shell, sudo). Account names are yours
+to choose. The playbook pauses to ask you to set a password for the BLE auth
+account, then stops and asks you to confirm BLE access from a real phone before
+disabling ordinary networking.
 
 ## Managing accounts after provisioning
 
@@ -106,8 +108,7 @@ sudo manage-users.sh add-admin <ble-account> <ssh-account>
 sudo manage-users.sh remove <account>
 ```
 
-Account names can be anything valid on Linux. The `_ble`/`_ssh` suffix
-pattern is a convention — use it if it helps readability.
+Account names can be anything valid on Linux.
 
 ## Design notes
 

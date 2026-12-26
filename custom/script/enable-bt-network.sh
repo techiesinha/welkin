@@ -23,9 +23,7 @@
 # BLE/classic-BT are mutually exclusive by construction, not just by
 # convention: "up" stops the BLE service ($BLE_SERVICE, from app.conf) so
 # nobody can reach the BLE auth gate while classic BT is active, and
-# "down" restarts it. "up" also starts a hard-cap transient systemd
-# timer (${SESSION_UNIT_PREFIX}*.timer) that calls "down" after MAX_SESSION_SECONDS
-# regardless of activity — "down" cancels it if it hasn't fired yet.
+# "down" restarts it.
 #
 # Usage:
 #   enable-bt-network.sh up   <phone-bt-address>
@@ -250,17 +248,7 @@ cmd_up() {
     systemd-run --no-block --quiet --collect "$SYSTEMCTL" stop "$BLE_SERVICE" \
         || log_action "up: WARNING - could not schedule 'systemctl stop $BLE_SERVICE' (BLE may remain running alongside classic BT)"
 
-    # Hard session cap: tear down automatically after MAX_SESSION_SECONDS
-    # regardless of activity.
-    # UNVERIFIED IN THIS SANDBOX: same systemd-run caveat as above.
-    systemd-run --no-block --collect \
-        --on-active="${MAX_SESSION_SECONDS}s" \
-        --unit="${SESSION_UNIT_PREFIX}${addr//:/}" \
-        --description="$APP_NAME session hard cap for $addr" \
-        "$SCRIPT_DIR/enable-bt-network.sh" down "$addr" \
-        || log_action "up: WARNING - could not start session timeout timer (session may stay up past the ${MAX_SESSION_SECONDS}s hard cap)"
-
-    log_action "up: PAN connected to $addr (nmcli '$conn', iface '$iface') — SSH opened on $iface, BLE stopped, session timer ${MAX_SESSION_SECONDS}s started"
+    log_action "up: PAN connected to $addr (nmcli '$conn', iface '$iface') — SSH opened on $iface, BLE stopped"
     echo "$MSG_BT_UP: $addr"
 }
 
@@ -303,10 +291,6 @@ cmd_down() {
         rm -f "$STATE_FILE"
     fi
 
-    # Cancel the session hard-cap timer if it hasn't fired yet.
-    # No-op and silent if it already fired (which is fine — idempotent).
-    systemctl stop "${SESSION_UNIT_PREFIX}${addr//:/}.timer" 2>/dev/null || true
-
     # Restart BLE now that classic BT is down. Goes through systemd-run
     # for the same cgroup-decoupling reason explained in cmd_up: callers
     # may be descendants of $BLE_SERVICE itself (ble-gatt-service.py
@@ -315,11 +299,11 @@ cmd_down() {
     systemd-run --no-block --quiet --collect "$SYSTEMCTL" start "$BLE_SERVICE" \
         || log_action "down: WARNING - could not schedule 'systemctl start $BLE_SERVICE' (BLE may stay stopped until the next manual 'systemctl start $BLE_SERVICE')"
 
-    log_action "down: torn down $addr (nmcli '$conn' removed, pairing forgotten, SSH rule removed, session timer cancelled, BLE restarted)"
+    log_action "down: torn down $addr (nmcli '$conn' removed, pairing forgotten, SSH rule removed, BLE restarted)"
     echo "$MSG_BT_DOWN: $addr"
 }
 
-cmd_teardown() {
+cmd_logout() {
     local addr
     addr="$(read_state_value "$STATE_KEY_ADDR" "$STATE_FILE")"
     if [[ -z "$addr" ]]; then
@@ -334,7 +318,7 @@ require_root
 case "${1:-}" in
     up)       [[ $# -eq 2 ]] || die "$USAGE_UP"; validate_mac "$2"; cmd_up "$2" ;;
     down)     [[ $# -eq 2 ]] || die "$USAGE_DOWN"; validate_mac "$2"; cmd_down "$2" ;;
-    teardown) [[ $# -eq 1 ]] || die "usage: teardown"; cmd_teardown ;;
+    logout)   [[ $# -eq 1 ]] || die "usage: logout";   cmd_logout ;;
     *)
         echo "Usage: $0 $USAGE_GENERAL" >&2
         exit 1

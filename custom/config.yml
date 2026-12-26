@@ -8,30 +8,22 @@
 app_name: Welkin
 
 # ----- deployment -----
-welkin_install_dir: /opt/welkin
-welkin_ble_service_user: welkin-blesvc
+install_dir: /opt/welkin
+ble_service_user: welkin-blesvc
 
 # ----- role groups -----
-welkin_group_admin: admin
-welkin_group_viewer: viewer
+group_admin: admin
+group_viewer: viewer
 
 # ----- account name validation -----
 # Full account name up to Linux's 32-char username limit.
-# setup.sh has its own inline copy capped at 27 chars (it appends
-# _ble/_ssh for the initial provisioning call) — keep both in sync.
 name_re: "^[a-z][a-z0-9_-]{0,31}$"
 
 # ----- network -----
-welkin_ssh_port: 22
+ssh_port: 22
 
 # ----- BLE -----
 max_ble_connections: 5
-
-# ----- classic-BT session management -----
-# Hard cap: absolute ceiling — session tears down after this many seconds
-# regardless of activity. Enforced by a systemd transient timer started
-# in enable-bt-network.sh's "up" path.
-max_session_seconds: 1200         # 20 minutes
 
 # ----- Bluetooth operation timeouts (seconds) -----
 bt_discoverable_timeout: 10
