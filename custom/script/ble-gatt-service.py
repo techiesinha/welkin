@@ -305,18 +305,20 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
 
 
 def handle_disconnect(device_addr: str) -> None:
-    """On BLE disconnect, tear down any active BT session then wipe in-memory state."""
+    """On BLE disconnect, tear down this device's BT session if one is active, then wipe in-memory state."""
     device_addr = normalize_device_identifier(device_addr)
-    try:
-        subprocess.run(
-            ["sudo", str(ENABLE_BT_SCRIPT), "logout"],
-            check=True, capture_output=True, text=True,
-            timeout=SUBPROCESS_BT_DOWN_TIMEOUT,
-        )
-    except subprocess.TimeoutExpired:
-        logger.error("enable-bt-network logout timed out for device=%s — NM dispatcher will clean up", device_addr)
-    except subprocess.CalledProcessError as exc:
-        logger.error("enable-bt-network logout failed for device=%s: %s", device_addr, exc.stderr)
+    session = sessions.peek(device_addr)
+    if session is not None and session.bt_network_up:
+        try:
+            subprocess.run(
+                ["sudo", str(ENABLE_BT_SCRIPT), "logout"],
+                check=True, capture_output=True, text=True,
+                timeout=SUBPROCESS_BT_DOWN_TIMEOUT,
+            )
+        except subprocess.TimeoutExpired:
+            logger.error("enable-bt-network logout timed out for device=%s — NM dispatcher will clean up", device_addr)
+        except subprocess.CalledProcessError as exc:
+            logger.error("enable-bt-network logout failed for device=%s: %s", device_addr, exc.stderr)
 
     logger.info("BLE disconnect: device=%s (session cleared)", device_addr)
     sessions.clear(device_addr)
@@ -333,7 +335,7 @@ def get_device_suffix() -> str:
     Deterministic: always recomputed from hardware, never stored."""
     serial_path = Path("/sys/firmware/devicetree/base/serial-number")
     try:
-        serial = serial_path.read_bytes().rstrip(b'\x00').decode()
+        serial = serial_path.read_bytes().rstrip(b'\x00').decode('ascii', errors='replace')
     except OSError as exc:
         logger.error("cannot read device serial: %s", exc)
         sys.exit(1)

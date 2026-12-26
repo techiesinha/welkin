@@ -332,10 +332,10 @@
 
     # Tear down the classic-BT session on logout. pam_exec.so fires
     # session-teardown.sh when PAM closes the SSH session — whether the
-    # user typed 'logout', the connection dropped, or the idle timer
-    # fired. Runs as root (sshd's parent process, which calls
-    # pam_close_session, is root). The NM dispatcher and session hard-cap
-    # timer remain as fallbacks for the cases PAM can't cover.
+    # user typed 'logout' or the connection dropped. Runs as root
+    # (sshd's parent process, which calls pam_close_session, is root).
+    # The NM dispatcher remains as a fallback for the cases PAM can't
+    # cover (killed session, power loss).
     - name: Wire session-teardown.sh into PAM sshd session close
       ansible.builtin.lineinfile:
         path: /etc/pam.d/sshd
@@ -368,10 +368,7 @@
     # session that survives disconnects also means a forgotten/
     # runaway command keeps burning power indefinitely, with nothing
     # left to ever kill it. A dropped connection killing whatever was
-    # running is an accidental safety net worth keeping on this
-    # hardware. See the hard session-duration cap below instead,
-    # which bounds worst-case drain without needing a persistent shell
-    # at all.
+    # running is an accidental safety net worth keeping on this hardware.
 
     # ------------------------------------------------------------------
     # Firewall baseline (Rule 8 — hard stop): default-deny ALL inbound
@@ -441,8 +438,8 @@
         content: |
           {{ app_name }} — reminder: this SSH session has no internet access
           unless Bluetooth tethering is also enabled on your phone.
-          Classic Bluetooth networking tears down the instant your BLE
-          connection drops (Rule 8) — it is not on a timer.
+          It tears down when this SSH session ends or the Bluetooth
+          link drops — not on a timer.
 
     # ------------------------------------------------------------------
     # Logging and audit (Rule 14) — standard subsystems only
@@ -461,28 +458,16 @@
         line: "SystemMaxUse={{ journald_max_use }}"
       notify: restart journald
 
-    # custom/log/*.log (manage-users.sh, enable-bt-network.sh,
-    # ble-gatt-service.py's own FileHandler — Rule 14) had no rotation
-    # at all until now: an oversight found while auditing for
-    # native-config replacements, not something Rule 14 ever called
-    # for. journald_max_use above bounds journald's own disk use, but
-    # these are separate flat files it doesn't touch.
+    # custom/log/*.log (manage-users.sh, enable-bt-network.sh — Rule 14)
+    # had no rotation at all until now: an oversight found while auditing
+    # for native-config replacements. journald_max_use above bounds
+    # journald's own disk use, but these are separate flat files it
+    # doesn't touch.
     #
-    # copytruncate (rather than plain rename+recreate) specifically
-    # because ble-gatt-service.py opens its log file ONCE at startup
-    # and holds that file descriptor for as long as the systemd
-    # service runs — a plain rotation would rename the file out from
-    # under that descriptor and the process would keep writing into
-    # the now-invisible renamed copy until it's restarted, silently
-    # losing new entries from the visible log. copytruncate avoids
-    # needing any postrotate signal/reload logic (which would mean
-    # adding custom signal-handling code to the Python service — the
-    # opposite of this being a native-config-only fix) at the cost of
-    # logrotate's own well-documented small race (a few log lines
-    # written in the instant between its copy and its truncate can be
-    # lost) — acceptable for an operational log, not an audit trail
-    # (auditd above is the real tamper-evidence mechanism and isn't
-    # touched by this).
+    # Standard rename+recreate rotation: both scripts that write here
+    # open their log file, append one line, and close — no process
+    # holds a file descriptor open between invocations, so there is no
+    # risk of writing into an invisible renamed file.
     #
     # UNVERIFIED IN THIS SANDBOX: logrotate isn't installable here (no
     # package available), so this config's syntax hasn't been checked
@@ -504,7 +489,6 @@
               delaycompress
               missingok
               notifempty
-              copytruncate
               create 0660 root {{ ble_service_user }}
           }
 
@@ -635,7 +619,11 @@
 
         - name: Run add-admin, feeding the confirmed password to passwd
           ansible.builtin.command:
-            cmd: "{{ install_dir }}/custom/script/manage-users.sh add-admin {{ admin_ble_name }} {{ admin_ssh_name }}"
+            argv:
+              - "{{ install_dir }}/custom/script/manage-users.sh"
+              - add-admin
+              - "{{ admin_ble_name }}"
+              - "{{ admin_ssh_name }}"
             stdin: "{{ ble_pw1.user_input }}\n{{ ble_pw1.user_input }}\n"
           register: add_admin_result
           changed_when: "'Admin accounts ready' in add_admin_result.stdout"
@@ -801,6 +789,7 @@
     - name: reload auditd rules
       ansible.builtin.command:
         cmd: augenrules --load
+      changed_when: false
 
     - name: reload systemd
       ansible.builtin.systemd:
