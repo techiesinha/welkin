@@ -1,6 +1,6 @@
 # Runtime state and logs generated on the device itself — never part of the
 # repo, always produced fresh by setup.sh / provision.yml on the target device.
-custom/log/
+logs/
 *.log
 
 # Python
