@@ -320,13 +320,42 @@ cmd_down() {
 }
 
 cmd_teardown() {
-    local addr
-    addr="$(read_state_value "$STATE_KEY_ADDR" "$STATE_FILE")"
-    if [[ -z "$addr" ]]; then
-        log_action "teardown: no active session — nothing to do"
-        exit 0
+    [[ -f "$STATE_FILE" ]] || { log_action "teardown: no active session — nothing to do"; return 0; }
+
+    local addr conn iface
+    addr="$(read_state_value "$STATE_KEY_ADDR"  "$STATE_FILE")"
+    conn="$(read_state_value "$STATE_KEY_CONN"  "$STATE_FILE")"
+    iface="$(read_state_value "$STATE_KEY_IFACE" "$STATE_FILE")"
+
+    # Remove the SSH-allow rule using the recorded interface.
+    if [[ -n "$iface" ]]; then
+        iptables -D INPUT -i "$iface" -p tcp --dport "$SSH_PORT" -j ACCEPT 2>/dev/null || true
+    else
+        log_action "teardown: iface not in state file — check 'iptables -L INPUT -n -v' for a leftover SSH-allow rule"
     fi
-    cmd_down "$addr"
+
+    nmcli connection down   "$conn" 2>/dev/null || true
+    nmcli connection delete "$conn" 2>/dev/null || true
+
+    # bluetoothctl requires a specific address — unavoidable here.
+    if [[ -n "$addr" ]]; then
+        bluetoothctl disconnect  "$addr" 2>/dev/null || true
+        bluetoothctl untrust     "$addr" 2>/dev/null || true
+        bluetoothctl remove      "$addr" 2>/dev/null || true
+    fi
+    bluetoothctl discoverable off 2>/dev/null || true
+    bluetoothctl pairable     off 2>/dev/null || true
+
+    rm -f "$STATE_FILE"
+
+    # Glob match — no address needed to find or cancel the timer.
+    systemctl stop "${SESSION_UNIT_PREFIX}*.timer" 2>/dev/null || true
+
+    systemd-run --no-block --quiet --collect "$SYSTEMCTL" start "$BLE_SERVICE" \
+        || log_action "teardown: WARNING - could not start BLE service"
+
+    log_action "teardown: session ended (conn='$conn', iface='$iface') — BLE restarted"
+    echo "$MSG_BT_DOWN"
 }
 
 require_root
