@@ -244,9 +244,11 @@ While `setup.sh` is waiting at the "Have you confirmed BLE access" prompt:
    **WELKIN_XXXXX** (five uppercase characters unique to this device's hardware).
 3. Tap **Connect** on the WELKIN_XXXXX entry.
 4. Once connected, tap on the custom GATT service to expand it. You will see
-   three characteristics. Find the one with the **Write** flag (the `auth`
-   characteristic).
-5. Tap the write (upload arrow) icon on that characteristic.
+   three characteristics. Two of them have a Write flag — tap the **first**
+   writable one, the `auth` characteristic. Do not use the second writable
+   one (`enable-bt-network`) — that is used after a successful auth to bring
+   up classic Bluetooth and must not be written to during this verification step.
+5. Tap the write (upload arrow) icon on the `auth` characteristic.
 6. Set the value type to **UTF-8** and enter `<ble-account>:<password>` — the
    exact BLE account name and password you set at prompts 1, 3, and 4.
 7. Send the write. nRF Connect may prompt for pairing/bonding — accept it.
@@ -286,17 +288,25 @@ more involved than the standard path above.
    sudo cp -r welkin /media/<user>/rootfs/home/<username>/
    ```
 
-3. Append welkin's `firstrun.sh` to the Imager-generated script on the boot
-   partition. Do not replace the Imager script — it sets up the user account,
-   SSH keys, and WiFi credentials and must run before welkin's script:
+3. Insert welkin's `firstrun.sh` into the Imager-generated boot script.
+   **Do not simply append** — Imager's script ends with `exit 0`, so anything
+   appended after it never runs. Instead, remove that final `exit` line, insert
+   welkin's content, then put the `exit 0` back at the end:
 
    ```bash
-   cat welkin/custom/initial-first-run/firstrun.sh \
-       >> /media/<user>/bootfs/firstrun.sh
+   BOOTFS=/media/<user>/bootfs   # on macOS: /Volumes/bootfs
+
+   # Strip the trailing exit line, append welkin's script, re-add exit.
+   grep -v '^exit' "$BOOTFS/firstrun.sh" > /tmp/firstrun-combined.sh
+   cat welkin/custom/initial-first-run/firstrun.sh >> /tmp/firstrun-combined.sh
+   echo 'exit 0' >> /tmp/firstrun-combined.sh
+   cp /tmp/firstrun-combined.sh "$BOOTFS/firstrun.sh"
    ```
 
-   On macOS, replace `/media/<user>/bootfs/` with the mount point of the FAT
-   partition (e.g. `/Volumes/bootfs/`).
+   Verify the result looks correct before continuing:
+   ```bash
+   tail -30 "$BOOTFS/firstrun.sh"
+   ```
 
 4. Unmount both partitions safely, then insert the card and boot the Pi.
    `firstrun.sh` will run on first boot — packages, PAM, firewall, and the

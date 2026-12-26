@@ -63,7 +63,8 @@ nmcli -t -f TYPE,NAME connection show \
     | grep '^802-3-ethernet:' \
     | sed 's/^802-3-ethernet://; s/\\:/:/g' \
     | while IFS= read -r name; do
-        nmcli connection delete "$name"
+        nmcli connection delete "$name" 2>/dev/null \
+            || echo "disable-wifi-ethernet: warning: could not delete Ethernet profile '$name' — it may reconnect on reboot if not marked unmanaged below" >&2
     done
 
 # Mark every wired device as NM-unmanaged so NetworkManager does not
