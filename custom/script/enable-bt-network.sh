@@ -4,16 +4,16 @@
 # enable-bt-network.sh
 #
 # Sudoers-restricted helper that brings classic Bluetooth PAN
-# networking up or down (RULES.md Rules 8 and 13). Called only by
-# ble-gatt-service.py, after it has already verified (1) the calling
-# BLE connection passed PAM authentication and (2) its role is admin
-# (Rule 7) — this script itself performs no authentication decision
-# of its own, per Rule 2.
+# networking up or down (RULES.md Rules 8 and 13).
 #
-# Stateless and device-unbound (Rule 5): the phone's Bluetooth
-# address is passed in fresh on every call by the caller (which
-# already knows it from the live BLE connection) — this script never
-# stores or recalls a device identity of its own.
+# Callers:
+#   up/down  — ble-gatt-service.py (after PAM auth and role check, Rule 7)
+#   logout   — session-teardown.sh (PAM close), NM dispatcher (BT link drop),
+#              ble-gatt-service.py (BLE disconnect), BLE service ExecStartPre
+#
+# This script makes no authentication decision of its own (Rule 2).
+# Session state (addr/conn/iface) is written to pan-state on 'up' and
+# deleted on 'down' — shared with the NM dispatcher hook.
 #
 # "down" doesn't just disconnect — it also untrusts and removes the
 # pairing entirely, so nothing is left pre-trusted for next time
@@ -26,8 +26,9 @@
 # "down" restarts it.
 #
 # Usage:
-#   enable-bt-network.sh up   <phone-bt-address>
-#   enable-bt-network.sh down <phone-bt-address>
+#   enable-bt-network.sh up     <phone-bt-address>
+#   enable-bt-network.sh down   <phone-bt-address>
+#   enable-bt-network.sh logout
 #
 # Must be run as root (normally invoked via a narrowly-scoped sudoers
 # rule restricting the BLE service account to exactly this script —
