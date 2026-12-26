@@ -311,7 +311,7 @@
         path: /etc/ssh/sshd_config
         regexp: "^#?AllowUsers\\s"
         line: "AllowUsers {{ admin_ssh_name }}"
-      notify: restart sshd
+      notify: reload sshd
 
     - name: Set SSH idle-session timeout
       ansible.builtin.lineinfile:
@@ -333,7 +333,7 @@
         path: /etc/ssh/sshd_config
         regexp: "^#?PermitRootLogin\\s"
         line: "PermitRootLogin no"
-      notify: restart sshd
+      notify: reload sshd
 
     # Tear down the classic-BT session on logout. pam_exec.so fires
     # session-teardown.sh when PAM closes the SSH session — whether the
@@ -347,7 +347,7 @@
         regexp: "pam_exec.*session-teardown"
         line: "session optional pam_exec.so quiet {{ install_dir }}/custom/script/session-teardown.sh"
         state: present
-      notify: restart sshd
+      notify: reload sshd
 
     - name: Kill all user session processes on logout or disconnect
       ansible.builtin.lineinfile:
@@ -785,10 +785,10 @@
           - "asks you about this next — just answer its prompt.)"
 
   handlers:
-    - name: restart sshd
+    - name: reload sshd
       ansible.builtin.systemd:
         name: ssh
-        state: restarted
+        state: reloaded
 
     - name: restart journald
       ansible.builtin.systemd:

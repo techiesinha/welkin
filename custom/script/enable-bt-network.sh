@@ -96,7 +96,7 @@ conn_name() {
 lookup_iface() {
     # Which network interface a given nmcli connection is bound to.
     # Empty if the connection isn't up or doesn't exist.
-    nmcli -g GENERAL.DEVICES connection show "$1" 2>/dev/null | head -1
+    timeout "$NMCLI_DOWN_TIMEOUT" nmcli -g GENERAL.DEVICES connection show "$1" 2>/dev/null | head -1
 }
 
 # Reads one "key=value" line out of the state file.
@@ -128,10 +128,10 @@ reject_unexpected_pairings() {
         dev="$(awk '{print $2}' <<< "$line")"
         if [[ -n "$dev" && "$dev" != "$expected" ]]; then
             log_action "SECURITY: unexpected device $dev paired during the pairing window (expected only $expected) — removing it"
-            bluetoothctl untrust "$dev" 2>/dev/null || true
-            bluetoothctl remove "$dev" 2>/dev/null || true
+            timeout "$BT_CMD_TIMEOUT" bluetoothctl untrust "$dev" 2>/dev/null || true
+            timeout "$BT_CMD_TIMEOUT" bluetoothctl remove "$dev" 2>/dev/null || true
         fi
-    done < <(bluetoothctl devices Paired 2>/dev/null)
+    done < <(timeout "$BT_CMD_TIMEOUT" bluetoothctl devices Paired 2>/dev/null)
 }
 
 cmd_up() {
