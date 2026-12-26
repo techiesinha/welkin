@@ -21,8 +21,8 @@ BLUEZ/GATT WIRING SECTION below is unverified without real BlueZ hardware.
 
 from __future__ import annotations
 
-import fcntl
-import grp
+import fcntl  # type: ignore[import]  # Unix-only stdlib
+import grp    # type: ignore[import]  # Unix-only stdlib
 import logging
 import os
 import re
@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional
 
-import pam
+import pam  # type: ignore[import]  # python-pam: installed on-device via Ansible
 
 # --------------------------------------------------------------------
 # Paths and config
