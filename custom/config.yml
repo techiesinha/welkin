@@ -70,3 +70,4 @@ logrotate_rotate: 8               # weekly log files to keep before discarding
 
 # ----- logging -----
 journald_max_use: 200M
+log_timestamp_fmt: '%Y-%m-%dT%H:%M:%SZ'

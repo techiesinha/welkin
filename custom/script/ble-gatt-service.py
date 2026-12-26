@@ -89,6 +89,7 @@ GROUP_VIEWER               = _str(_conf, "GROUP_VIEWER")
 MAX_BLE_CONNECTIONS        = _int(_conf, "MAX_BLE_CONNECTIONS")
 SUBPROCESS_BT_UP_TIMEOUT   = _int(_conf, "SUBPROCESS_BT_UP_TIMEOUT")
 SUBPROCESS_BT_DOWN_TIMEOUT = _int(_conf, "SUBPROCESS_BT_DOWN_TIMEOUT")
+LOG_TIMESTAMP_FMT          = _str(_conf, "LOG_TIMESTAMP_FMT")
 
 # Suffix generation constants (see get_device_suffix below).
 HASH_ROUNDS   = 10
@@ -362,7 +363,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
 
     # Log to stdout — systemd journal captures it via journalctl -u <BLE_SERVICE>.
     handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s", "%Y-%m-%dT%H:%M:%SZ"))
+    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s", LOG_TIMESTAMP_FMT))
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
 

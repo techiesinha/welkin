@@ -241,6 +241,7 @@
           NMCLI_UP_TIMEOUT={{ nmcli_up_timeout }}
           SUBPROCESS_BT_UP_TIMEOUT={{ subprocess_bt_up_timeout }}
           SUBPROCESS_BT_DOWN_TIMEOUT={{ subprocess_bt_down_timeout }}
+          LOG_TIMESTAMP_FMT={{ log_timestamp_fmt }}
 
     - name: Copy custom scripts
       ansible.builtin.copy:
@@ -739,9 +740,12 @@
           STATE_FILE="$SCRIPT_DIR/../log/pan-state"
           LOG_FILE="$SCRIPT_DIR/../log/pan-disconnect-hook.log"
 
+          # shellcheck source=/dev/null
+          source "{{ welkin_install_dir }}/app.conf"
+
           log() {
               mkdir -p "$SCRIPT_DIR/../log"
-              printf '%s | %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$1" >> "$LOG_FILE"
+              printf '%s | %s\n' "$(date -u +"$LOG_TIMESTAMP_FMT")" "$1" >> "$LOG_FILE"
           }
 
           action="${2:-}"
