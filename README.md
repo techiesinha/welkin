@@ -54,10 +54,20 @@ surface, and not running anything that doesn't need to run.
   account (in the `viewer` group). Account names are your choice — the
   `_ble`/`_ssh` suffix convention used in provisioning is a suggestion,
   not enforced by this script.
-- **`custom/provisioning/site.yml`** — the Ansible playbook that installs
-  everything: packages, PAM config, iptables default-deny baseline, sshd
-  restrictions, systemd hardening, logrotate, auditd rules, and the
-  NetworkManager dispatcher hook.
+- **`custom/provisioning/site.yml`** — the Ansible playbook that provisions
+  the full system in one run: installs packages (bluez, NetworkManager,
+  auditd, iptables-persistent, python-pam, bluezero); removes avahi-daemon;
+  creates the BLE service's unprivileged system account and the admin/viewer
+  role groups; deploys scripts to `/opt/welkin/` and generates `app.conf`
+  from `config.yml`; configures PAM (pam_pwquality, pam_pwhistory,
+  pam_faillock via a dedicated BLE PAM service); restricts SSH (AllowUsers,
+  idle timeout, no root login); sets KillUserProcesses and masks getty/serial
+  console logins; applies an iptables default-deny baseline; writes MOTD,
+  journald cap, logrotate config, and auditd rules for tamper-sensitive files;
+  creates the admin account pair interactively; writes the sudoers rule
+  scoping the service account to `enable-bt-network.sh` only; installs and
+  starts the BLE GATT systemd unit; and installs the NetworkManager dispatcher
+  hook for automatic session teardown on BT link drop.
 - **`custom/provisioning/setup.sh`** — the single entry point for first-time
   provisioning. Installs Ansible if needed, runs `site.yml`, then stops and
   asks you to confirm BLE access works from a real phone before the
