@@ -1,8 +1,8 @@
 # Welkin
 
-Welkin is a security-hardened access layer for a device running an
-ADS-B aircraft tracker (RTL-SDR). Once provisioned, the device has **no ordinary
-WiFi/Ethernet networking** — the only way to reach it is:
+Welkin is a security-hardened BLE/SSH access layer for headless devices.
+Once provisioned, the device has **no ordinary WiFi/Ethernet networking** —
+the only way to reach it is:
 
 ```
 BLE authentication  →  enable-bt-network  →  Bluetooth PAN  →  SSH
@@ -15,10 +15,9 @@ down.
 
 ## Why
 
-A portable, battery-operated tracker has no business exposing a persistent
-network stack. Every design choice optimises for two things: a small,
-well-defined attack surface, and not draining the battery with anything
-that runs when it doesn't need to.
+A headless device has no business exposing a persistent network stack.
+Every design choice optimises for two things: a small, well-defined attack
+surface, and not running anything that doesn't need to run.
 
 ## How access works
 
