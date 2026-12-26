@@ -61,6 +61,7 @@
 
   pre_tasks:
     - name: Require admin_ble_name and admin_ssh_name
+      tags: [account-setup]
       ansible.builtin.assert:
         that:
           - admin_ble_name is defined
@@ -303,6 +304,7 @@
     # SSH (Rule 7/8): restrict login to admin_ssh only, idle timeout
     # ------------------------------------------------------------------
     - name: Restrict SSH to the admin_ssh account only
+      tags: [account-setup]
       ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config
         regexp: "^#?AllowUsers\\s"
@@ -573,6 +575,7 @@
     # config) still re-applies normally either way.
     # ------------------------------------------------------------------
     - name: Check whether the BLE auth account already exists
+      tags: [account-setup]
       ansible.builtin.command:
         cmd: "getent passwd {{ admin_ble_name }}"
       register: ble_account_check
@@ -580,6 +583,7 @@
       failed_when: false
 
     - name: Note that the admin pair already exists — nothing to do
+      tags: [account-setup]
       ansible.builtin.debug:
         msg: >-
           {{ admin_ble_name }}/{{ admin_ssh_name }}
@@ -588,6 +592,7 @@
       when: ble_account_check.rc == 0
 
     - name: Create the admin account pair
+      tags: [account-setup]
       when: ble_account_check.rc != 0
       block:
         - name: Prompt for the BLE auth account's password
@@ -760,6 +765,7 @@
 
   post_tasks:
     - name: Provisioning complete — one manual step remains
+      tags: [account-setup]
       ansible.builtin.debug:
         msg:
           - "Provisioning finished. BLE service is running and"

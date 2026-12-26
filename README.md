@@ -53,27 +53,22 @@ surface, and not running anything that doesn't need to run.
   types. Admin requires a BLE auth account (nologin, in the `admin` group)
   and an SSH account (real shell, sudo). Viewer requires only a BLE auth
   account (in the `viewer` group). Account names are your choice.
-- **`custom/provisioning/provision.yml`** — the Ansible playbook that provisions
-  the full system in one run: installs packages (bluez, NetworkManager,
-  auditd, iptables-persistent, python-pam, bluezero); removes avahi-daemon;
-  creates the BLE service's unprivileged system account and the admin/viewer
-  role groups; deploys scripts to `/opt/welkin/` and generates `app.conf`
-  from `config.yml`; configures PAM (pam_pwquality, pam_pwhistory,
-  pam_faillock via a dedicated BLE PAM service); restricts SSH (AllowUsers,
-  idle timeout, no root login); sets KillUserProcesses and masks getty/serial
-  console logins; applies an iptables default-deny baseline; writes MOTD,
-  journald cap, logrotate config, and auditd rules for tamper-sensitive files;
-  creates the admin account pair interactively; writes the sudoers rule
-  scoping the service account to `enable-bt-network.sh` only; installs and
-  starts the BLE GATT systemd unit; and installs the NetworkManager dispatcher
-  hook for automatic session teardown on BT link drop.
-- **`custom/provisioning/setup.sh`** — the single entry point for first-time
-  provisioning. Installs Ansible if needed, runs `provision.yml`, then stops and
-  asks you to confirm BLE access works from a real phone before the
-  point-of-no-return step.
-- **`custom/provisioning/disable-wifi-ethernet.sh`** — disables ordinary
-  WiFi/Ethernet. Run by hand after confirming BLE works. Irreversible without
-  physical access to the device.
+- **`custom/initial-first-run/firstrun.sh`** — non-interactive phase: installs
+  packages, configures PAM/SSH/firewall, creates the BLE service account, deploys
+  scripts to `/opt/welkin/`, starts the BLE GATT unit. Needs no account names.
+  Can run unattended on first boot via Pi Imager's custom first-run mechanism.
+  Called automatically by `setup.sh` if not already done.
+- **`custom/initial-first-run/setup.sh`** — interactive phase and single entry
+  point for first-time provisioning. Calls `firstrun.sh` if needed, then handles
+  admin account creation (interactive password entry), BLE verification, network
+  cutover, and cleanup. Deletes the entire `initial-first-run/` directory when
+  done — provisioning scripts have no further purpose on the device.
+- **`custom/initial-first-run/provision.yml`** — the Ansible playbook. Tasks
+  tagged `account-setup` require account names and are run only by `setup.sh`.
+  All other tasks run via `firstrun.sh` with no account names needed.
+- **`custom/initial-first-run/disable-wifi-ethernet.sh`** — disables ordinary
+  WiFi/Ethernet. Called by `setup.sh` after BLE verification. Irreversible
+  without physical access to the device.
 - **`custom/config.yml`** — the single source of truth for all configurable
   values (timeouts, limits, port numbers, PAM policy). Edit this and re-run
   `setup.sh` to apply any change.
@@ -111,7 +106,7 @@ cd ~/welkin
 ### Step 3 — run setup
 
 ```bash
-sudo ./custom/provisioning/setup.sh <ble-account> <ssh-account>
+sudo ./custom/initial-first-run/setup.sh <ble-account> <ssh-account>
 ```
 
 `<ble-account>` is the BLE auth account (nologin shell, in the admin group).
@@ -121,18 +116,36 @@ yours to choose.
 
 What happens, in order:
 
-1. Ansible is installed if not already present.
-2. The provisioning playbook runs. Partway through, it pauses and asks you to type
-   and confirm a password for `<ble-account>`. Type it at the terminal — input is
-   hidden. This is the credential the BLE GATT service uses for PAM authentication.
-3. The playbook finishes. The BLE GATT service is running.
-4. `setup.sh` stops and asks you to confirm BLE access from your phone before going
-   further. Open nRF Connect (or any GATT browser), find the device by its advertised
-   name (`WELKIN_XXXXX`), and verify the auth characteristic accepts your BLE account
+1. `firstrun.sh` runs (Phase 1 — non-interactive): installs Ansible and all
+   packages, configures PAM/SSH/firewall, creates the service account, deploys
+   scripts to `/opt/welkin/`, starts the BLE GATT service. No prompts.
+2. The provisioning playbook runs the account-setup tasks. It pauses and asks
+   you to type and confirm a password for `<ble-account>`. Input is hidden.
+   This is the credential used for PAM authentication over BLE.
+3. `setup.sh` stops and asks you to confirm BLE access from your phone. Open
+   nRF Connect (or any GATT browser), find the device by its advertised name
+   (`WELKIN_XXXXX`), and verify the auth characteristic accepts your BLE account
    credentials. **Do not continue until this works.**
-5. Once you type `yes`, `disable-wifi-ethernet.sh` runs. It asks for a final
-   confirmation, then permanently disables ordinary WiFi and Ethernet. After this
-   point the only way to reach the device is BLE → classic BT → SSH.
+4. Once you type `yes`, `disable-wifi-ethernet.sh` runs and permanently disables
+   WiFi and Ethernet. After this point the only way to reach the device is BLE → BT → SSH.
+5. `setup.sh` deletes the `initial-first-run/` directory. Provisioning scripts
+   are gone from the device; everything needed is at `/opt/welkin/`.
+
+### Alternative: Pi Imager first-run (automated Phase 1)
+
+If you want Phase 1 to run unattended on first boot (before you SSH in):
+
+1. In Raspberry Pi Imager, set `custom/initial-first-run/firstrun.sh` as the
+   custom first-run script.
+2. Write the SD card. On first boot, `firstrun.sh` runs automatically — packages,
+   PAM, firewall, BLE service, all configured before you log in.
+3. SSH in. Run `setup.sh` for the interactive tail (accounts, BLE verify, cutover):
+
+   ```bash
+   sudo ~/welkin/custom/initial-first-run/setup.sh <ble-account> <ssh-account>
+   ```
+
+   `setup.sh` detects that `firstrun.sh` already ran and skips Phase 1.
 
 ### Step 4 — optional: hardware-level WiFi disable (Raspberry Pi)
 
