@@ -1,6 +1,11 @@
 ---
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
+#
 # Welkin configuration — single source of truth.
 # Edit this file and re-run setup.sh to apply any change.
+
+# ----- application identity -----
+app_name: Welkin
 
 # ----- deployment -----
 welkin_install_dir: /opt/welkin
@@ -40,13 +45,29 @@ subprocess_bt_up_timeout: 60
 subprocess_bt_down_timeout: 30
 subprocess_suffix_timeout: 10
 
+# ----- BLE service systemd settings -----
+ble_service_restart_sec: 5        # seconds before systemd restarts the service on failure
+
 # ----- PAM lockout policy (pam_faillock) -----
 faillock_deny: 5
 faillock_unlock_time: 900         # seconds (15 min)
 
-# ----- password quality -----
+# ----- password quality (pam_pwquality) -----
 pwquality_minlen: 10
+pwquality_retry: 3                # max passwd retries before rejecting
+pwquality_dcredit: -1             # require at least 1 digit  (-N = minimum N)
+pwquality_ocredit: -1             # require at least 1 special character
 pwhistory_remember: 3
+
+# ----- SSH idle timeout -----
+ssh_client_alive_interval: 60     # seconds between keepalive probes
+ssh_client_alive_count_max: 3     # missed probes before dropping the connection
+
+# ----- apt -----
+apt_cache_valid_time: 3600        # seconds before the apt cache is refreshed
+
+# ----- log rotation -----
+logrotate_rotate: 8               # weekly log files to keep before discarding
 
 # ----- logging -----
 journald_max_use: 200M

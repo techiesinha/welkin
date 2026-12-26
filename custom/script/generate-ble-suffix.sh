@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
 # generate-ble-suffix.sh
 #
@@ -21,6 +22,9 @@
 
 set -euo pipefail
 
+HASH_ROUNDS=10    # SHA-256 iterations applied to the serial number (Rule 11)
+SUFFIX_LENGTH=5   # characters taken from the final base32 digest
+
 SERIAL_FILE="/sys/firmware/devicetree/base/serial-number"
 
 if [[ ! -r "$SERIAL_FILE" ]]; then
@@ -40,7 +44,7 @@ fi
 # round's input (per Rule 11 — explicit, user-approved iteration
 # count; not a brute-force-resistance measure, just redundancy).
 digest="$serial"
-for _ in $(seq 1 10); do
+for _ in $(seq 1 "$HASH_ROUNDS"); do
     digest="$(printf '%s' "$digest" | sha256sum | awk '{print $1}')"
 done
 
@@ -54,6 +58,6 @@ done
 # characters once command substitution trims the trailing newline.
 # Using base32 (coreutils 6+) rather than basenc --base32 (coreutils
 # 8.31+) for compatibility with Raspberry Pi OS Buster (coreutils 8.30).
-suffix="$(printf '%s' "$digest" | base32 | tr -d '=\n' | tail -c 5)"
+suffix="$(printf '%s' "$digest" | base32 | tr -d '=\n' | tail -c "$SUFFIX_LENGTH")"
 
 echo "$suffix"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
 # disable-temporary-network.sh
 #
