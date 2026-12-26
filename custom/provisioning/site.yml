@@ -624,15 +624,15 @@
               session, not piped or scripted.
           no_log: true
 
-        - name: Run add-ble-admin, feeding the confirmed password to passwd
+        - name: Run add-admin, feeding the confirmed password to passwd
           ansible.builtin.command:
-            cmd: "{{ welkin_install_dir }}/custom/script/manage-users.sh add-ble-admin {{ welkin_admin_name }}"
+            cmd: "{{ welkin_install_dir }}/custom/script/manage-users.sh add-admin {{ welkin_admin_name }}_ble {{ welkin_admin_name }}_ssh"
             stdin: "{{ ble_pw1.user_input }}\n{{ ble_pw1.user_input }}\n"
           register: add_admin_result
           changed_when: "'Admin accounts ready' in add_admin_result.stdout"
           failed_when:
             - add_admin_result.rc != 0
-            - "'an admin already exists' not in add_admin_result.stderr"
+            - "'admin already exists' not in add_admin_result.stderr"
           no_log: true
 
     # ------------------------------------------------------------------
