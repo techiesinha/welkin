@@ -5,8 +5,8 @@
 #
 # Run ONCE, by hand, over the temporary network (Rule 9) — ordinary
 # WiFi/Ethernet, still active at this point because nothing has
-# disabled it yet. You SSH into the account you created in Raspberry
-# Pi Imager (this becomes admin_ssh permanently, Rule 7).
+# disabled it yet. You SSH into the account you created with the
+# device imaging tool.
 #
 # Normal entry point: custom/provisioning/setup.sh <name> — a single wrapper that
 # installs Ansible if it's missing, runs this playbook, then walks
@@ -99,8 +99,8 @@
           - iptables-persistent
         state: present
 
-    # avahi-daemon ships with Raspberry Pi OS and advertises the Pi's
-    # hostname and services via mDNS on every active network interface.
+    # avahi-daemon advertises the device's hostname and services via
+    # mDNS on every active network interface.
     # It is reconnaissance surface: on any briefly-active network it
     # announces the device's presence. Removed entirely — nothing here
     # depends on mDNS discovery.
@@ -142,10 +142,10 @@
     # not taking effect — this sandbox's container runtime evidently
     # strips setuid/setgid privilege transitions entirely (a known
     # hardening behavior of some container sandboxes), which has
-    # nothing to do with Raspberry Pi OS. Credible on real hardware,
+    # nothing to do with the target OS. Credible on real hardware,
     # but explicitly NOT proven here — verify `welkin_ble_service_user`
     # can still authenticate other accounts via the `welkin-ble` PAM
-    # service once this runs on the real Pi, before relying on it.
+    # service once this runs on real hardware, before relying on it.
     - name: Create the BLE GATT service's own unprivileged account
       ansible.builtin.user:
         name: "{{ welkin_ble_service_user }}"
@@ -241,7 +241,6 @@
           NMCLI_UP_TIMEOUT={{ nmcli_up_timeout }}
           SUBPROCESS_BT_UP_TIMEOUT={{ subprocess_bt_up_timeout }}
           SUBPROCESS_BT_DOWN_TIMEOUT={{ subprocess_bt_down_timeout }}
-          SUBPROCESS_SUFFIX_TIMEOUT={{ subprocess_suffix_timeout }}
 
     - name: Copy custom scripts
       ansible.builtin.copy:
@@ -368,7 +367,7 @@
     # traffic. The only inbound paths explicitly opened are:
     #   - Loopback: all traffic (local inter-process communication)
     #   - Established/related: return traffic for outbound connections
-    #     (apt downloads, NTP, DNS — anything the Pi initiates outward)
+    #     (apt downloads, NTP, DNS — anything the device initiates outward)
     #   - DHCP client (UDP 68): DHCP offer/ack from the phone's hotspot
     #     when the BT PAN comes up. conntrack cannot track DHCP because
     #     it uses broadcast addresses — explicit rule required.
@@ -376,7 +375,7 @@
     #     enable-bt-network.sh's "up" path (iptables -I INPUT 1) and
     #     removed by "down" — only open for the exact authenticated
     #     session's interface, never permanently.
-    # FORWARD is also DROP: the Pi is a network client, not a router.
+    # FORWARD is also DROP: the device is a network client, not a router.
     - name: Allow all loopback traffic
       ansible.builtin.iptables:
         chain: INPUT
@@ -678,6 +677,7 @@
           Type=simple
           User={{ welkin_ble_service_user }}
           Group={{ welkin_ble_service_user }}
+          ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ app_name | lower }}-ble
           ExecStart=/usr/bin/python3 {{ welkin_install_dir }}/custom/script/ble-gatt-service.py
           Restart=on-failure
           RestartSec={{ ble_service_restart_sec }}
@@ -775,7 +775,7 @@
           - "run welkin/custom/provisioning/disable-temporary-network.sh by hand to"
           - "permanently disable the ordinary network — deliberately not"
           - "automated here, since it cuts the very network carrying this"
-          - "session, and reversing it needs physical access to the Pi."
+          - "session, and reversing it needs physical access to the device."
           - ""
           - "(If you ran this playbook via custom/provisioning/setup.sh, it already"
           - "asks you about this next — just answer its prompt.)"

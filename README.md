@@ -1,7 +1,7 @@
 # Welkin
 
-Welkin is a security-hardened access layer for a Raspberry Pi running an
-ADS-B aircraft tracker (RTL-SDR). Once provisioned, the Pi has **no ordinary
+Welkin is a security-hardened access layer for a device running an
+ADS-B aircraft tracker (RTL-SDR). Once provisioned, the device has **no ordinary
 WiFi/Ethernet networking** — the only way to reach it is:
 
 ```
@@ -9,7 +9,7 @@ BLE authentication  →  enable-bt-network  →  Bluetooth PAN  →  SSH
 ```
 
 Nothing can reach SSH without first authenticating over BLE. BLE and classic
-Bluetooth are mutually exclusive at the radio level on the Pi's combo chip —
+Bluetooth are mutually exclusive at the radio level on the device's combo chip —
 the BLE service stops while classic BT is active and restarts when it tears
 down.
 
@@ -23,7 +23,7 @@ that runs when it doesn't need to.
 ## How access works
 
 1. Phone connects over BLE and writes `username:password` to the auth
-   characteristic. The Pi hands this to PAM — no credential logic lives
+   characteristic. Credentials are handed to PAM — no credential logic lives
    in the application code.
 2. PAM authenticates and returns yes/no. Role (admin or viewer) is read
    from Linux group membership.
@@ -55,9 +55,6 @@ that runs when it doesn't need to.
   account (in the `viewer` group). Account names are your choice — the
   `_ble`/`_ssh` suffix convention used in provisioning is a suggestion,
   not enforced by this script.
-- **`custom/script/generate-ble-suffix.sh`** — derives the device's BLE
-  advertising name suffix from the Pi's hardware serial number. Deterministic
-  and idempotent; produces a 5-character base32 string.
 - **`custom/provisioning/site.yml`** — the Ansible playbook that installs
   everything: packages, PAM config, iptables default-deny baseline, sshd
   restrictions, systemd hardening, logrotate, auditd rules, and the
@@ -68,25 +65,24 @@ that runs when it doesn't need to.
   point-of-no-return step.
 - **`custom/provisioning/disable-temporary-network.sh`** — disables ordinary
   WiFi/Ethernet. Run by hand after confirming BLE works. Irreversible without
-  physical access to the Pi.
+  physical access to the device.
 - **`custom/config.yml`** — the single source of truth for all configurable
   values (timeouts, limits, port numbers, PAM policy). Edit this and re-run
   `setup.sh` to apply any change.
 
 ## First-time setup
 
-On the Pi, over its temporary network (WiFi or Ethernet from Raspberry Pi
-Imager):
+On the device, over its temporary network (WiFi or Ethernet from your device imaging tool):
 
 ```bash
 sudo ./custom/provisioning/setup.sh <admin-name>
 ```
 
-`<admin-name>` becomes the stem for the initial admin account pair:
-`<admin-name>_ble` (BLE auth) and `<admin-name>_ssh` (SSH). The playbook
-pauses to ask you to set a password for `<admin-name>_ble`, then stops and
-asks you to confirm BLE access from a real phone before disabling ordinary
-networking.
+`<admin-name>` is used as the stem for the initial admin account pair:
+`<admin-name>_ble` (BLE auth) and `<admin-name>_ssh` (SSH) — these suffixes
+are a suggestion, not enforced. The playbook pauses to ask you to set a
+password for the BLE auth account, then stops and asks you to confirm BLE
+access from a real phone before disabling ordinary networking.
 
 ## Managing accounts after provisioning
 
@@ -97,15 +93,8 @@ sudo manage-users.sh add-viewer <account>
 # Add an admin (requires a BLE auth account and an SSH account)
 sudo manage-users.sh add-admin <ble-account> <ssh-account>
 
-# Temporarily freeze an account (reversible)
-sudo manage-users.sh disable <account>
-sudo manage-users.sh enable  <account>
-
-# Remove an account permanently
+# Remove an account permanently (run twice for an admin pair)
 sudo manage-users.sh remove <account>
-
-# Reset a password
-sudo manage-users.sh reset-password <account>
 ```
 
 Account names can be anything valid on Linux. The `_ble`/`_ssh` suffix

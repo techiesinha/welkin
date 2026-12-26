@@ -21,8 +21,10 @@ BLUEZ/GATT WIRING SECTION below is unverified without real BlueZ hardware.
 
 from __future__ import annotations
 
-import fcntl  # type: ignore[import]  # Unix-only stdlib
-import grp    # type: ignore[import]  # Unix-only stdlib
+import base64
+import fcntl    # type: ignore[import]  # Unix-only stdlib
+import grp      # type: ignore[import]  # Unix-only stdlib
+import hashlib
 import logging
 import os
 import re
@@ -40,11 +42,9 @@ import pam  # type: ignore[import]  # python-pam: installed on-device via Ansibl
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 LOG_DIR    = SCRIPT_DIR.parent / "log"
-LOG_FILE   = LOG_DIR / "ble-gatt-service.log"
 LOCK_FILE  = LOG_DIR / "ble-gatt-service.lock"
 
-ENABLE_BT_SCRIPT       = SCRIPT_DIR / "enable-bt-network.sh"
-GENERATE_SUFFIX_SCRIPT = SCRIPT_DIR / "generate-ble-suffix.sh"
+ENABLE_BT_SCRIPT = SCRIPT_DIR / "enable-bt-network.sh"
 
 _CONF_FILE = SCRIPT_DIR.parent.parent / "app.conf"
 _PROG      = Path(__file__).stem  # used in bootstrap error messages before config loads
@@ -89,10 +89,13 @@ GROUP_VIEWER               = _str(_conf, "GROUP_VIEWER")
 MAX_BLE_CONNECTIONS        = _int(_conf, "MAX_BLE_CONNECTIONS")
 SUBPROCESS_BT_UP_TIMEOUT   = _int(_conf, "SUBPROCESS_BT_UP_TIMEOUT")
 SUBPROCESS_BT_DOWN_TIMEOUT = _int(_conf, "SUBPROCESS_BT_DOWN_TIMEOUT")
-SUBPROCESS_SUFFIX_TIMEOUT  = _int(_conf, "SUBPROCESS_SUFFIX_TIMEOUT")
+
+# Suffix generation constants (see get_device_suffix below).
+HASH_ROUNDS   = 10
+SUFFIX_LENGTH = 5
 
 # Private UUIDs generated once via uuid.uuid4() — fixed protocol identifiers,
-# not operator-configurable. Changing them breaks any phone app built against them.
+# not operator-configurable. Changing them breaks any client app built against them.
 SERVICE_UUID                = "e5ce1355-94da-4738-8117-cdfb110a7814"
 AUTH_CHAR_UUID              = "e70ac142-2c7d-425b-9620-09860829faa7"
 DATA_PULL_CHAR_UUID         = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
@@ -100,15 +103,14 @@ ENABLE_BT_NETWORK_CHAR_UUID = "5635520c-690d-4d88-b787-190567ea9ead"
 
 # PAM service name must match /etc/pam.d/<BLE_SERVICE> (written by site.yml).
 # If they drift, PAM silently falls back to /etc/pam.d/other and pam_faillock
-# is bypassed — verify_pam_service_configured() below turns that into a hard
-# startup failure rather than a silent security regression.
+# is bypassed. The systemd unit's ExecStartPre catches this at startup.
 PAM_SERVICE = BLE_SERVICE
 
 logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
 
 
 # --------------------------------------------------------------------
-# Startup checks
+# Startup check
 # --------------------------------------------------------------------
 
 def acquire_single_instance_lock() -> None:
@@ -127,29 +129,6 @@ def acquire_single_instance_lock() -> None:
     os.ftruncate(lock_fd, 0)
     os.write(lock_fd, str(os.getpid()).encode())
     # fd intentionally leaked — closing it would release the flock.
-
-
-def verify_pam_service_configured() -> None:
-    """Refuse to start if /etc/pam.d/<BLE_SERVICE> is missing (see PAM_SERVICE note above)."""
-    pam_d_file = Path("/etc/pam.d") / PAM_SERVICE
-    if not pam_d_file.is_file():
-        print(
-            f"{BLE_SERVICE}: {pam_d_file} missing — refusing to start.\n"
-            "Run site.yml first; without it PAM falls back to /etc/pam.d/other\n"
-            "and pam_faillock is silently skipped.",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-
-
-def setup_logging() -> None:
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
-    handler.setFormatter(
-        logging.Formatter("%(asctime)s | %(levelname)s | %(message)s", "%Y-%m-%dT%H:%M:%SZ")
-    )
-    logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
 
 
 # --------------------------------------------------------------------
@@ -351,22 +330,41 @@ def handle_disconnect(device_addr: str) -> None:
 # --------------------------------------------------------------------
 # BLUEZ / GATT SERVER WIRING
 # Unverified without a real BlueZ daemon + BT hardware. Written against
-# bluezero's documented API — test end-to-end on the real Pi before relying on it.
+# bluezero's documented API — test end-to-end on real hardware before relying on it.
 # --------------------------------------------------------------------
 
+def get_device_suffix() -> str:
+    """Derive a 5-char BLE advertisement suffix from the hardware serial number.
+    Deterministic: always recomputed from hardware, never stored."""
+    serial_path = Path("/sys/firmware/devicetree/base/serial-number")
+    try:
+        serial = serial_path.read_bytes().rstrip(b'\x00').decode()
+    except OSError as exc:
+        logger.error("cannot read device serial: %s", exc)
+        sys.exit(1)
+    if not serial:
+        logger.error("device serial number is empty")
+        sys.exit(1)
+
+    digest = serial
+    for _ in range(HASH_ROUNDS):
+        digest = hashlib.sha256(digest.encode()).hexdigest()
+
+    return base64.b32encode(digest.encode()).decode().rstrip('=')[-SUFFIX_LENGTH:]
+
+
 def get_local_name() -> str:
-    result = subprocess.run(
-        [str(GENERATE_SUFFIX_SCRIPT)],
-        capture_output=True, text=True, check=True,
-        timeout=SUBPROCESS_SUFFIX_TIMEOUT,
-    )
-    return f"{APP_NAME.upper()}_{result.stdout.strip()}"
+    return f"{APP_NAME.upper()}_{get_device_suffix()}"
 
 
 def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     acquire_single_instance_lock()
-    verify_pam_service_configured()
-    setup_logging()
+
+    # Log to stdout — systemd journal captures it via journalctl -u <BLE_SERVICE>.
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s", "%Y-%m-%dT%H:%M:%SZ"))
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
 
     from bluezero import peripheral, adapter  # type: ignore
 
@@ -409,8 +407,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # TODO (verify on real hardware): wire handle_disconnect to BlueZ's
     # org.bluez.Device1 PropertiesChanged D-Bus signal for "Connected" → False.
     # bluezero does not expose a single built-in "on any device disconnect" hook
-    # across all versions — this needs to be tested against the actual BlueZ
-    # version on Raspberry Pi OS.
+    # across all versions — test against the actual BlueZ version on the target system.
 
     ble_peripheral.publish()
 
