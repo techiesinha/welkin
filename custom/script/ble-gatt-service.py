@@ -102,7 +102,7 @@ AUTH_CHAR_UUID              = "e70ac142-2c7d-425b-9620-09860829faa7"
 DATA_PULL_CHAR_UUID         = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
 ENABLE_BT_NETWORK_CHAR_UUID = "5635520c-690d-4d88-b787-190567ea9ead"
 
-# PAM service name must match /etc/pam.d/<BLE_SERVICE> (written by site.yml).
+# PAM service name must match /etc/pam.d/<BLE_SERVICE> (written by provision.yml).
 # If they drift, PAM silently falls back to /etc/pam.d/other and pam_faillock
 # is bypassed. The systemd unit's ExecStartPre catches this at startup.
 PAM_SERVICE = BLE_SERVICE

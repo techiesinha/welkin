@@ -1,5 +1,5 @@
 # Runtime state and logs generated on the device itself — never part of the
-# repo, always produced fresh by setup.sh / site.yml on the target Pi.
+# repo, always produced fresh by setup.sh / provision.yml on the target device.
 custom/log/
 *.log
 

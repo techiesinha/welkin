@@ -3,9 +3,9 @@
 #
 # setup.sh — the ONE command to run for first-time provisioning.
 #
-# This replaces the earlier "install ansible, then run site.yml with
+# This replaces the earlier "install ansible, then run provision.yml with
 # the right flags, then separately remember to run
-# disable-temporary-network.sh" sequence with a single entry point.
+# disable-wifi-ethernet.sh" sequence with a single entry point.
 # It does not remove any of the human checkpoints that exist on
 # purpose (Rule 2/4/9) — it just means you only have to run ONE
 # file and answer its prompts, instead of hunting for the next
@@ -24,17 +24,17 @@
 #   1. Installs Ansible itself, if it isn't already present. This
 #      has to happen OUTSIDE Ansible, obviously — the playbook can't
 #      install the tool that runs the playbook.
-#   2. Runs the provisioning playbook (site.yml). Partway through,
+#   2. Runs the provisioning playbook (provision.yml). Partway through,
 #      IT will stop and ask you to type and confirm a password for
 #      admin_ble. That's not this script asking — it's the
-#      playbook's own ansible.builtin.pause tasks (see site.yml's
+#      playbook's own ansible.builtin.pause tasks (see provision.yml's
 #      header comment for why that step is genuinely interactive and
 #      not something a script can fill in for you).
 #   3. Stops and asks you, in plain words, to go test BLE access
 #      from a real phone before continuing. No script can perform
 #      this check for you — it needs a human and a phone.
 #   4. Only once you've typed "yes" to that, runs
-#      disable-temporary-network.sh — the one genuinely irreversible
+#      disable-wifi-ethernet.sh — the one genuinely irreversible
 #      step (cutting ordinary WiFi/Ethernet). It asks its own "type
 #      yes" confirmation too; that's deliberate double-asking for a
 #      step you can't undo without physical access to the device.
@@ -82,7 +82,7 @@ echo "=== Step 2/3: running the provisioning playbook ==="
 echo "You will be asked, mid-run, to type and confirm a password"
 echo "for ${ADMIN_NAME}_ble. That prompt is real and hides your input."
 echo
-ansible-playbook -i localhost, -c local "$SCRIPT_DIR/site.yml" -e "welkin_admin_name=${ADMIN_NAME}"
+ansible-playbook -i localhost, -c local "$SCRIPT_DIR/provision.yml" -e "welkin_admin_name=${ADMIN_NAME}"
 
 echo
 echo "=== Step 3/3: final network cutover ==="
@@ -95,11 +95,11 @@ echo
 read -r -p "Have you confirmed BLE access works from your phone? Type 'yes' to continue: " confirm
 if [[ "$confirm" != "yes" ]]; then
     echo "Stopping here. Nothing further has been changed."
-    echo "Re-run once BLE is verified, or run disable-temporary-network.sh alone."
+    echo "Re-run once BLE is verified, or run disable-wifi-ethernet.sh alone."
     exit 0
 fi
 
-"$SCRIPT_DIR/disable-temporary-network.sh"
+"$SCRIPT_DIR/disable-wifi-ethernet.sh"
 
 echo
 echo "=== Done ==="
