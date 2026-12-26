@@ -32,36 +32,46 @@ if [[ "$EUID" -ne 0 ]]; then
 fi
 
 cat <<'EOF'
-This will permanently disable ordinary WiFi/Ethernet networking.
+WARNING: this step is irreversible without physical access to the device.
+It will permanently disable ordinary WiFi/Ethernet networking.
 From then on, the ONLY way to reach this device is:
   BLE auth -> enable-bt-network -> Bluetooth PAN (Rule 8).
 
-Have you already confirmed, from a real phone, that BLE auth and
-enable-bt-network both actually work?
+Reverse it only by plugging in a monitor and keyboard, or re-flashing the SD card.
 EOF
-read -r -p "Type 'yes' to proceed, anything else to abort: " confirm
+read -r -p "Cut ordinary networking now? Type 'yes' to proceed, anything else to abort: " confirm
 if [[ "$confirm" != "yes" ]]; then
     echo "Aborted. Nothing changed."
-    exit 1
+    exit 0
 fi
 
-# Disable WiFi/Ethernet radios WITHOUT touching NetworkManager itself
-# — nmcli/NetworkManager must keep running, since enable-bt-network.sh
+# Disable WiFi/Ethernet WITHOUT touching NetworkManager itself —
+# nmcli/NetworkManager must keep running, since enable-bt-network.sh
 # depends on it to manage the Bluetooth PAN connection afterward.
+
+# WiFi: 'radio wifi off' persists in NM's state across reboots (stored
+# in /var/lib/NetworkManager/) for as long as NM's state directory is intact.
 nmcli radio wifi off
 
-# Bring down any active wired profiles too (disconnects the
-# NetworkManager-managed connection; leaves the physical interface
-# itself untouched).
-# TYPE is listed first so grep can anchor on it without being confused
-# by colons that may appear in connection NAMEs. sed then strips the
-# TYPE prefix and unescapes any \: sequences nmcli emits for literal
-# colons in the name.
-nmcli -t -f TYPE,NAME connection show --active \
+# Ethernet: delete every connection profile (not just active ones — inactive
+# profiles reconnect on the next reboot if only downed). TYPE is listed first
+# so grep can anchor on it without being confused by colons that may appear in
+# connection NAMEs. sed strips the TYPE prefix and unescapes any \: sequences
+# nmcli emits for literal colons in the name.
+nmcli -t -f TYPE,NAME connection show \
     | grep '^802-3-ethernet:' \
     | sed 's/^802-3-ethernet://; s/\\:/:/g' \
     | while IFS= read -r name; do
-        nmcli connection down "$name"
+        nmcli connection delete "$name"
+    done
+
+# Mark every wired device as NM-unmanaged so NetworkManager does not
+# auto-generate a new Ethernet profile if a cable is plugged in later.
+nmcli -t -f TYPE,DEVICE device status \
+    | grep '^ethernet:' \
+    | sed 's/^ethernet://' \
+    | while IFS= read -r dev; do
+        nmcli device set "$dev" managed no 2>/dev/null || true
     done
 
 echo "Ordinary networking disabled. This device is reachable only via BLE from here on."
