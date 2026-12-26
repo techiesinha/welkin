@@ -53,29 +53,11 @@
   hosts: localhost
   connection: local
   become: true
+  vars_files:
+    - ../config.yml
   vars:
-    welkin_install_dir: /opt/welkin
+    # Computed from the playbook path — cannot live in config.yml.
     welkin_repo_custom_dir: "{{ playbook_dir }}/.."
-    # Rule 12 — pam_faillock lockout thresholds
-    faillock_deny: 5
-    faillock_unlock_time: 900
-    # Rule 12 — pam_pwquality / pam_pwhistory
-    pwquality_minlen: 10
-    pwhistory_remember: 3
-    # Rule 14 — journald persistence cap
-    journald_max_use: 200M
-    # Dedicated unprivileged account the BLE GATT service itself runs
-    # as (Rule 7/13 — least privilege: this is the service's OWN
-    # identity, separate from any human admin_ble/viewer_ble account
-    # manage-users.sh creates; deliberately NOT using a "_ble" suffix,
-    # to avoid any visual confusion with those human role accounts).
-    welkin_ble_service_user: welkin-blesvc
-    # Must match GROUP_ADMIN/GROUP_VIEWER in manage-users.sh exactly —
-    # that script no longer creates these itself (see the group tasks
-    # below); it only ever reads/assigns membership in groups it now
-    # assumes already exist.
-    welkin_group_admin: admin
-    welkin_group_viewer: viewer
 
   pre_tasks:
     - name: Require welkin_admin_name
@@ -111,6 +93,8 @@
           - audispd-plugins
           - logrotate
           - iptables
+          - netfilter-persistent
+          - iptables-persistent
         state: present
 
     - name: Install Python packages not available as apt packages
@@ -218,6 +202,29 @@
         owner: root
         group: "{{ welkin_ble_service_user }}"
         mode: "0770"
+
+    - name: Write runtime config (single source of truth for all constants)
+      ansible.builtin.copy:
+        dest: "{{ welkin_install_dir }}/welkin.conf"
+        owner: root
+        group: "{{ welkin_ble_service_user }}"
+        mode: "0640"
+        content: |
+          # Generated from custom/config.yml — do not edit by hand.
+          GROUP_ADMIN={{ welkin_group_admin }}
+          GROUP_VIEWER={{ welkin_group_viewer }}
+          NAME_RE={{ name_re }}
+          SSH_PORT={{ welkin_ssh_port }}
+          MAX_BLE_CONNECTIONS={{ max_ble_connections }}
+          MAX_SESSION_SECONDS={{ max_session_seconds }}
+          BT_DISCOVERABLE_TIMEOUT={{ bt_discoverable_timeout }}
+          BT_PAIR_TIMEOUT={{ bt_pair_timeout }}
+          BT_TRUST_TIMEOUT={{ bt_trust_timeout }}
+          BT_CONNECT_TIMEOUT={{ bt_connect_timeout }}
+          NMCLI_UP_TIMEOUT={{ nmcli_up_timeout }}
+          SUBPROCESS_BT_UP_TIMEOUT={{ subprocess_bt_up_timeout }}
+          SUBPROCESS_BT_DOWN_TIMEOUT={{ subprocess_bt_down_timeout }}
+          SUBPROCESS_SUFFIX_TIMEOUT={{ subprocess_suffix_timeout }}
 
     - name: Copy custom scripts
       ansible.builtin.copy:
@@ -337,20 +344,22 @@
       ansible.builtin.iptables:
         chain: INPUT
         protocol: tcp
-        destination_port: 22
+        destination_port: "{{ welkin_ssh_port }}"
         in_interface: lo
         jump: ACCEPT
         action: insert
         rule_num: 1
+      notify: persist iptables
 
     - name: Drop SSH on every other interface by default
       ansible.builtin.iptables:
         chain: INPUT
         protocol: tcp
-        destination_port: 22
+        destination_port: "{{ welkin_ssh_port }}"
         jump: DROP
         action: append
         comment: "welkin: default-deny SSH except on an explicitly-opened PAN interface"
+      notify: persist iptables
 
     # ------------------------------------------------------------------
     # MOTD banner (Rule 8) — plain text, no logic
@@ -627,64 +636,16 @@
         daemon_reload: true
 
     # ------------------------------------------------------------------
-    # Idle-checker for classic BT (Rule 8 — BLE/classic-BT exclusivity)
-    # ------------------------------------------------------------------
-    # Runs as plain root (Type=oneshot) directly, not via the BLE
-    # service account's sudoers grant — it takes no attacker-reachable
-    # input at all (just local interface byte counters and a state
-    # file enable-bt-network.sh itself wrote), so it's unrelated to
-    # that privilege boundary and doesn't need to be squeezed into it.
-    #
-    # Deliberately NOT enabled/started here: enable-bt-network.sh's
-    # "up" starts the timer, "down" stops it, so it only ever polls
-    # while classic BT is actually active — not a permanent 60s
-    # background wakeup for a condition that's false almost all the
-    # time.
-    - name: Install welkin-idle-check systemd service
-      ansible.builtin.copy:
-        dest: /etc/systemd/system/welkin-idle-check.service
-        owner: root
-        group: root
-        mode: "0644"
-        content: |
-          [Unit]
-          Description=Welkin classic-BT idle checker (one-shot)
-
-          [Service]
-          Type=oneshot
-          ExecStart={{ welkin_install_dir }}/custom/script/check-idle-network.sh
-      notify: reload systemd
-
-    - name: Install welkin-idle-check systemd timer
-      ansible.builtin.copy:
-        dest: /etc/systemd/system/welkin-idle-check.timer
-        owner: root
-        group: root
-        mode: "0644"
-        content: |
-          [Unit]
-          Description=Run welkin-idle-check every 60s while classic BT is active
-
-          [Timer]
-          OnActiveSec=60
-          OnUnitActiveSec=60
-          Unit=welkin-idle-check.service
-
-          [Install]
-          WantedBy=timers.target
-      notify: reload systemd
-
-    # ------------------------------------------------------------------
-    # Fast reaction to classic BT dropping (Rule 8) — complements, does
-    # NOT replace, the 5-minute idle checker above. The idle checker
-    # answers "has this connection sat unused for 5 minutes" (polls
-    # every 60s). This answers a different question: "did the
-    # connection just go away, for ANY reason" (deliberate 'down' call,
-    # the idle checker's own 'down' call, or the phone genuinely
-    # dropping off — out of range, Bluetooth turned off, battery died).
+    # Fast reaction to classic BT dropping (Rule 8).
+    # Answers "did the connection go away for ANY reason" — deliberate
+    # 'down' call, phone out of range, BT turned off, battery died.
     # NetworkManager fires dispatcher scripts the instant a connection
-    # goes down, rather than on a poll, so this reacts in roughly a
-    # second instead of up to 60.
+    # goes down, reacting in roughly a second.
+    # Two teardown mechanisms, in order of speed:
+    #   1. NM dispatcher (this) — fires within ~1s of link drop.
+    #   2. Hard cap (welkin-session-*.timer, max_session_seconds) —
+    #      absolute ceiling regardless of activity; covers the case
+    #      where the user finishes and forgets to close BT.
     #
     # Safe to fire even when the connection was already torn down
     # deliberately moments earlier: enable-bt-network.sh's cmd_down is
@@ -766,3 +727,8 @@
     - name: reload systemd
       ansible.builtin.systemd:
         daemon_reload: true
+
+    - name: persist iptables
+      ansible.builtin.command:
+        cmd: netfilter-persistent save
+      changed_when: true

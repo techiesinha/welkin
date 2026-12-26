@@ -61,7 +61,8 @@ fi
 # install/PAM/sshd/auditd config run, rather than at the very last
 # step of it.
 if [[ ! "$ADMIN_NAME" =~ ^[a-z][a-z0-9_-]{0,26}$ ]]; then
-    echo "setup.sh: '$ADMIN_NAME' is not a valid account name stem — use lowercase letters, digits, '_' or '-', starting with a letter, 27 characters or fewer" >&2
+    echo "setup.sh: invalid name '$ADMIN_NAME'" >&2
+    echo "  a-z/0-9/_/- only, starts with a letter, max 27 chars" >&2
     exit 1
 fi
 
@@ -93,7 +94,7 @@ echo
 read -r -p "Have you confirmed BLE access works from your phone? Type 'yes' to continue: " confirm
 if [[ "$confirm" != "yes" ]]; then
     echo "Stopping here. Nothing further has been changed."
-    echo "Re-run this script (or just $SCRIPT_DIR/disable-temporary-network.sh) once you've verified BLE."
+    echo "Re-run once BLE is verified, or run disable-temporary-network.sh alone."
     exit 0
 fi
 

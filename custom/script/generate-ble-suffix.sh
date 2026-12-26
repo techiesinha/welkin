@@ -24,7 +24,7 @@ set -euo pipefail
 SERIAL_FILE="/sys/firmware/devicetree/base/serial-number"
 
 if [[ ! -r "$SERIAL_FILE" ]]; then
-    echo "generate-ble-suffix: cannot read $SERIAL_FILE (not running on a Raspberry Pi, or no permission)" >&2
+    echo "generate-ble-suffix: cannot read $SERIAL_FILE" >&2
     exit 1
 fi
 
@@ -49,9 +49,11 @@ done
 # introduce (Rule 11).
 #
 # Note: `tr -d '=\n'` must strip BOTH the base32 padding (=) and the
-# trailing newline basenc emits — if the newline is left in, `tail -c 5`
+# trailing newline base32 emits — if the newline is left in, `tail -c 5`
 # counts it as one of the 5 bytes, silently yielding only 4 real
 # characters once command substitution trims the trailing newline.
-suffix="$(printf '%s' "$digest" | basenc --base32 | tr -d '=\n' | tail -c 5)"
+# Using base32 (coreutils 6+) rather than basenc --base32 (coreutils
+# 8.31+) for compatibility with Raspberry Pi OS Buster (coreutils 8.30).
+suffix="$(printf '%s' "$digest" | base32 | tr -d '=\n' | tail -c 5)"
 
 echo "$suffix"

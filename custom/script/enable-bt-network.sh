@@ -25,7 +25,7 @@
 # "down" restarts it. "up" also starts a periodic idle-checker timer
 # (welkin-idle-check.timer, every 60s) that watches this connection's
 # traffic and calls this script's own "down" once it's been quiet for
-# 5 minutes — "down" stops that timer again, so it's never polling
+# MAX_SESSION_SECONDS — "down" cancels that timer again so it never fires
 # when there's nothing to watch.
 #
 # Usage:
@@ -46,20 +46,21 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="$SCRIPT_DIR/../log"
 LOG_FILE="$LOG_DIR/enable-bt-network.log"
 
-# Single state file, shared with check-idle-network.sh (same path,
-# same key=value format) — found while wiring the two together that
-# writing two separate "is classic BT up" files here would just be
-# the same single-source-of-truth problem this project already fixed
-# once before (RULES.md / the PAM-service-name finding). One file:
-# addr, conn, iface, rx_bytes, tx_bytes, last_active.
+CONFIG_FILE="$SCRIPT_DIR/../../welkin.conf"
+if [[ ! -r "$CONFIG_FILE" ]]; then
+    echo "enable-bt-network: config not found: $CONFIG_FILE — run setup.sh first" >&2
+    exit 1
+fi
+# shellcheck source=/dev/null
+source "$CONFIG_FILE"
+
+# State file shared with the NM dispatcher (90-welkin-pan-down).
+# Written on 'up', read by 'down' and the dispatcher, deleted by 'down'.
+# Three keys: addr, conn, iface.
 STATE_FILE="$LOG_DIR/idle-state"
 
 CONN_PREFIX="welkin-pan"
 MAC_RE='^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
-
-# Port SSH is restricted to (site.yml's firewall baseline drops this
-# on every interface except loopback by default — see below).
-SSH_PORT=22
 
 log_action() {
     mkdir -p "$LOG_DIR"
@@ -79,7 +80,7 @@ require_root() {
 
 validate_mac() {
     if [[ ! "$1" =~ $MAC_RE ]]; then
-        die "'$1' is not a valid Bluetooth address (expected AA:BB:CC:DD:EE:FF)"
+        die "invalid address '$1' (expected AA:BB:CC:DD:EE:FF)"
     fi
 }
 
@@ -102,6 +103,13 @@ read_state_value() {
     local key="$1" file="$2"
     [[ -f "$file" ]] || return 0
     awk -F'=' -v k="$key" '$1 == k { print substr($0, length(k) + 2) }' "$file"
+}
+
+write_state_atomically() {
+    local tmpfile
+    tmpfile="$(mktemp "${STATE_FILE}.XXXXXX")"
+    cat > "$tmpfile"
+    mv "$tmpfile" "$STATE_FILE"
 }
 
 reject_unexpected_pairings() {
@@ -129,32 +137,51 @@ cmd_up() {
     local conn
     conn="$(conn_name "$addr")"
 
-    # Hard cap: only 1 classic-BT connection at a time. If one is
-    # already up for a DIFFERENT device, refuse this one outright
-    # rather than letting nmcli bring up a second parallel PAN link.
-    # Same device calling "up" again (already active) is harmless and
-    # falls through below.
+    # Hard cap: only 1 classic-BT connection at a time. A DIFFERENT
+    # device is rejected outright. The same device (already active)
+    # should never reach here — handle_enable_bt_network_write's own
+    # bt_network_up guard prevents duplicate writes — but if it somehow
+    # does, the iptables -I call below would add a duplicate ACCEPT rule
+    # that cmd_down only partially removes, so the Python-side guard is
+    # load-bearing.
     local active_addr
     active_addr="$(read_state_value addr "$STATE_FILE")"
     if [[ -n "$active_addr" && "$active_addr" != "$addr" ]]; then
-        log_action "up: rejected $addr — classic BT already active for $active_addr (max 1 connection)"
-        die "classic Bluetooth already active for another device ($active_addr) — only 1 connection allowed at a time"
+        log_action "up: rejected $addr — a session is already active (max 1 connection)"
+        die "BT already active for another device — only 1 connection at a time"
     fi
+
+    # ERR trap: fires if any command below exits non-zero while set -e
+    # is active. Undoes BT state (untrust/remove the device, turn off
+    # discoverability) so no pre-trusted device is left dangling after
+    # a failed 'up'. Cleared explicitly before any deliberate cmd_down
+    # call (which is comprehensive) and at the end of the success path.
+    local _bt_trusted=false
+    _cmd_up_err_cleanup() {
+        bluetoothctl discoverable off 2>/dev/null || true
+        bluetoothctl pairable off 2>/dev/null || true
+        if [[ "$_bt_trusted" == "true" ]]; then
+            bluetoothctl untrust "$addr" 2>/dev/null || true
+            bluetoothctl remove "$addr" 2>/dev/null || true
+        fi
+    }
+    trap '_cmd_up_err_cleanup' ERR
 
     bluetoothctl power on
     # Best-effort backstop: auto-close discoverability even if the
     # explicit "off" call below never runs (e.g. script killed
     # mid-way) — not fatal if unsupported.
-    bluetoothctl discoverable-timeout 10 2>/dev/null || true
+    bluetoothctl discoverable-timeout "$BT_DISCOVERABLE_TIMEOUT" 2>/dev/null || true
     bluetoothctl pairable on
     bluetoothctl discoverable on
 
     # Pairing may require a confirmation on the phone itself — best
     # effort here; failure is logged, not fatal, since the actual
     # accept/reject happens asynchronously on the phone side.
-    bluetoothctl pair "$addr" || log_action "up: pair($addr) returned non-zero (may already be paired, or awaiting phone confirmation)"
-    bluetoothctl trust "$addr"
-    bluetoothctl connect "$addr"
+    timeout "$BT_PAIR_TIMEOUT" bluetoothctl pair "$addr" || log_action "up: pair($addr) returned non-zero or timed out (may already be paired, or awaiting phone confirmation)"
+    timeout "$BT_TRUST_TIMEOUT" bluetoothctl trust "$addr"
+    _bt_trusted=true
+    timeout "$BT_CONNECT_TIMEOUT" bluetoothctl connect "$addr"
 
     # Radio should not stay visible/open longer than needed to
     # establish the link (Rule 8 — minimal standing exposure).
@@ -170,14 +197,15 @@ cmd_up() {
     nmcli connection add type bluetooth ifname '*' \
         bluetooth.type panu bluetooth.bdaddr "$addr" \
         con-name "$conn" 2>/dev/null || true
-    nmcli connection up "$conn"
+    timeout "$NMCLI_UP_TIMEOUT" nmcli connection up "$conn"
 
     local iface
     iface="$(lookup_iface "$conn")"
     if [[ -z "$iface" ]]; then
+        trap - ERR
         log_action "up: FAILED to determine network interface for '$conn' — tearing back down (fail safe: never leave SSH reachable without a known, lockable interface)"
         cmd_down "$addr"
-        die "could not determine the PAN interface for $addr — connection torn back down"
+        die "no PAN interface found for $addr — torn back down"
     fi
 
     # Hard stop: SSH is dropped everywhere by default (site.yml). This
@@ -186,35 +214,20 @@ cmd_up() {
     # who hasn't gone through BLE auth + this script can ever reach
     # sshd at all.
     if ! iptables -I INPUT 1 -i "$iface" -p tcp --dport "$SSH_PORT" -j ACCEPT; then
+        trap - ERR
         log_action "up: FAILED to open SSH firewall rule for $iface — tearing back down (fail safe)"
         cmd_down "$addr"
-        die "could not open SSH access for $addr (firewall rule insert failed) — connection torn back down"
+        die "SSH firewall rule failed for $addr — torn back down"
     fi
 
-    # Idle-tracking state for check-idle-network.sh. Best-effort: if
-    # the byte counters can't be read, idle-tracking just won't work
-    # for this session (logged) — never block a successful "up" on it,
-    # the network itself is already correctly up at this point.
-    local rx="" tx="" session_start
-    session_start="$(date +%s)"
-    if [[ -r "/sys/class/net/$iface/statistics/rx_bytes" ]]; then
-        rx="$(cat "/sys/class/net/$iface/statistics/rx_bytes")"
-        tx="$(cat "/sys/class/net/$iface/statistics/tx_bytes")"
-    fi
-    if [[ -n "$rx" ]]; then
-        {
-            echo "addr=$addr"
-            echo "conn=$conn"
-            echo "iface=$iface"
-            echo "rx_bytes=$rx"
-            echo "tx_bytes=$tx"
-            echo "last_active=$session_start"
-            echo "started_at=$session_start"
-        } > "$STATE_FILE"
-    else
-        log_action "up: could not read byte counters for '$iface' — idle-tracking NOT active this session (auto-restart of BLE on idle won't happen; manual 'down' still works)"
-        printf 'addr=%s\nconn=%s\niface=%s\nstarted_at=%s\n' "$addr" "$conn" "$iface" "$session_start" > "$STATE_FILE"
-    fi
+    # Record addr/conn/iface for cmd_down and the NM dispatcher.
+    {
+        echo "addr=$addr"
+        echo "conn=$conn"
+        echo "iface=$iface"
+    } | write_state_atomically
+
+    trap - ERR
 
     # BLE and classic BT never run at the same time (stated platform
     # constraint — avoids radio contention on the shared combo chip).
@@ -235,14 +248,17 @@ cmd_up() {
     systemd-run --no-block --quiet --collect /bin/systemctl stop welkin-ble \
         || log_action "up: WARNING - could not schedule 'systemctl stop welkin-ble' (BLE may remain running alongside classic BT)"
 
-    # Start the idle-checker timer only now that there's something for
-    # it to watch — not a continuously-running background poll. No
-    # self-stop race here: this script is not part of
-    # welkin-idle-check.timer's own cgroup, so a direct call is safe.
-    systemctl start welkin-idle-check.timer \
-        || log_action "up: WARNING - could not start welkin-idle-check.timer (classic BT won't auto-restart BLE on idle; manual 'down' still works)"
+    # Hard session cap: tear down automatically after MAX_SESSION_SECONDS
+    # regardless of activity.
+    # UNVERIFIED IN THIS SANDBOX: same systemd-run caveat as above.
+    systemd-run --no-block --collect \
+        --on-active="${MAX_SESSION_SECONDS}s" \
+        --unit="welkin-session-${addr//:/}" \
+        --description="Welkin session hard cap for $addr" \
+        "$SCRIPT_DIR/enable-bt-network.sh" down "$addr" \
+        || log_action "up: WARNING - could not start session timeout timer (session may stay up past the ${MAX_SESSION_SECONDS}s hard cap)"
 
-    log_action "up: PAN connected to $addr (nmcli connection '$conn', iface '$iface') — SSH opened on $iface only, BLE stopped, idle-checker started"
+    log_action "up: PAN connected to $addr (nmcli '$conn', iface '$iface') — SSH opened on $iface, BLE stopped, session timer ${MAX_SESSION_SECONDS}s started"
     echo "Bluetooth networking up: $addr"
 }
 
@@ -285,23 +301,19 @@ cmd_down() {
         rm -f "$STATE_FILE"
     fi
 
-    # Stop the idle-checker (nothing left to watch) before restarting
-    # BLE — no self-stop race, this script isn't part of the timer's
-    # own cgroup either way.
-    systemctl stop welkin-idle-check.timer \
-        || log_action "down: WARNING - could not stop welkin-idle-check.timer (it will just no-op on its next tick with no state file present)"
+    # Cancel the session hard-cap timer if it hasn't fired yet.
+    # No-op and silent if it already fired (which is fine — idempotent).
+    systemctl stop "welkin-session-${addr//:/}.timer" 2>/dev/null || true
 
-    # Restart BLE now that classic BT is down. See the matching note
-    # in cmd_up for why this goes through systemd-run: not always
-    # self-referential (check-idle-network.sh calling this is an
-    # independent unit), but ble-gatt-service.py's own disconnect
-    # fallback path IS a descendant of welkin-ble.service, so the same
-    # precaution applies uniformly here rather than only where it's
-    # strictly required.
+    # Restart BLE now that classic BT is down. Goes through systemd-run
+    # for the same cgroup-decoupling reason explained in cmd_up: callers
+    # may be descendants of welkin-ble.service itself (ble-gatt-service.py
+    # disconnect path), and a direct systemctl start from inside that
+    # cgroup would race with the service's own lifecycle.
     systemd-run --no-block --quiet --collect /bin/systemctl start welkin-ble \
         || log_action "down: WARNING - could not schedule 'systemctl start welkin-ble' (BLE may stay stopped until the next manual 'systemctl start welkin-ble')"
 
-    log_action "down: torn down $addr (nmcli connection '$conn' removed, pairing forgotten, SSH rule removed, idle-checker stopped, BLE restarted)"
+    log_action "down: torn down $addr (nmcli '$conn' removed, pairing forgotten, SSH rule removed, session timer cancelled, BLE restarted)"
     echo "Bluetooth networking down: $addr"
 }
 
