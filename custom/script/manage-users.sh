@@ -42,7 +42,7 @@ source "$CONFIG_FILE"
 
 log_action() {
     mkdir -p "$LOG_DIR"
-    printf '%s | %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$1" >> "$LOG_FILE"
+    printf '%s | %s\n' "$(date -u +"$LOG_TIMESTAMP_FMT")" "$1" >> "$LOG_FILE"
 }
 
 die() {
