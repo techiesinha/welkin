@@ -141,7 +141,7 @@ cmd_add_admin() {
     fi
 
     echo "Admin accounts ready: $ble_acct (BLE auth), $ssh_acct (SSH)"
-    echo "Note: if this is a post-provisioning admin change, update AllowUsers in /etc/ssh/sshd_config to $ssh_acct and restart sshd."
+    echo "Note: if this is a post-provisioning admin change, update AllowUsers in /etc/ssh/sshd_config to $ssh_acct and run: systemctl reload ssh"
 }
 
 cmd_add_viewer() {
