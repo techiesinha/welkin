@@ -12,11 +12,12 @@
 # command to type.
 #
 # Usage (as root, over your temporary/Imager-provisioned network):
-#   sudo ./setup.sh <admin-name>
+#   sudo ./setup.sh <ble-account> <ssh-account>
 #
-# <admin-name> is the stem for your admin account pair (becomes
-# <admin-name>_ble and <admin-name>_ssh). If you don't pass it, the
-# script asks for it.
+# <ble-account> is the BLE auth account (nologin, in the admin group).
+# <ssh-account> is the SSH account (real shell, sudo).
+# Account names are yours to choose — no convention is assumed.
+# If you don't pass them, the script asks for them.
 #
 # What this script does, in order, and why each step can't just be
 # silently skipped or merged into the one before it:
@@ -48,22 +49,16 @@ if [[ "$EUID" -ne 0 ]]; then
     exit 1
 fi
 
-ADMIN_NAME="${1:-}"
-if [[ -z "$ADMIN_NAME" ]]; then
-    read -r -p "Choose a name for the admin account pair (e.g. 'alice'): " ADMIN_NAME
+BLE_ACCOUNT="${1:-}"
+SSH_ACCOUNT="${2:-}"
+if [[ -z "$BLE_ACCOUNT" ]]; then
+    read -r -p "BLE auth account name: " BLE_ACCOUNT
 fi
-if [[ -z "$ADMIN_NAME" ]]; then
-    echo "setup.sh: an admin name is required" >&2
-    exit 1
+if [[ -z "$SSH_ACCOUNT" ]]; then
+    read -r -p "SSH account name: " SSH_ACCOUNT
 fi
-# Same check manage-users.sh itself enforces (its validate_name) —
-# duplicated here only as a fast-fail UX guard, not as the real
-# enforcement, so a bad name is rejected before a full apt-get
-# install/PAM/sshd/auditd config run, rather than at the very last
-# step of it.
-if [[ ! "$ADMIN_NAME" =~ ^[a-z][a-z0-9_-]{0,26}$ ]]; then
-    echo "setup.sh: invalid name '$ADMIN_NAME'" >&2
-    echo "  a-z/0-9/_/- only, starts with a letter, max 27 chars" >&2
+if [[ -z "$BLE_ACCOUNT" || -z "$SSH_ACCOUNT" ]]; then
+    echo "setup.sh: both a BLE auth account name and an SSH account name are required" >&2
     exit 1
 fi
 
@@ -80,9 +75,11 @@ fi
 echo
 echo "=== Step 2/3: running the provisioning playbook ==="
 echo "You will be asked, mid-run, to type and confirm a password"
-echo "for ${ADMIN_NAME}_ble. That prompt is real and hides your input."
+echo "for ${BLE_ACCOUNT}. That prompt is real and hides your input."
 echo
-ansible-playbook -i localhost, -c local "$SCRIPT_DIR/provision.yml" -e "welkin_admin_name=${ADMIN_NAME}"
+ansible-playbook -i localhost, -c local "$SCRIPT_DIR/provision.yml" \
+    -e "admin_ble_name=${BLE_ACCOUNT}" \
+    -e "admin_ssh_name=${SSH_ACCOUNT}"
 
 echo
 echo "=== Step 3/3: final network cutover ==="
@@ -103,5 +100,5 @@ fi
 
 echo
 echo "=== Done ==="
-echo "admin_ble and admin_ssh are set up, and the ordinary network is now disabled."
+echo "${BLE_ACCOUNT} and ${SSH_ACCOUNT} are set up, and the ordinary network is now disabled."
 echo "From here on, this device is reachable only over Bluetooth."

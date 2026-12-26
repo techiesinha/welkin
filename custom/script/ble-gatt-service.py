@@ -136,36 +136,6 @@ def acquire_single_instance_lock() -> None:
 # Core logic — no BlueZ dependency; unit-testable
 # --------------------------------------------------------------------
 
-def authenticate(username: str, password: str) -> bool:
-    """Delegates entirely to PAM — makes no auth decision itself (Rule 2)."""
-    try:
-        return bool(pam.pam().authenticate(username, password, service=PAM_SERVICE))
-    except Exception:
-        # Broad catch is intentional: python-pam wraps libpam (a C API) and can
-        # raise for inputs we don't control (e.g. NUL bytes in username/password).
-        # Any unexpected failure must be treated as auth failure, never as a grant.
-        logger.warning("authenticate(): PAM raised for user='%s' — treating as auth failure", username)
-        return False
-
-
-def get_role(username: str) -> Optional[str]:
-    """Role from Linux group membership only — never decided by this code (Rule 7)."""
-    try:
-        admin_members = grp.getgrnam(GROUP_ADMIN).gr_mem
-    except KeyError:
-        admin_members = []
-    try:
-        viewer_members = grp.getgrnam(GROUP_VIEWER).gr_mem
-    except KeyError:
-        viewer_members = []
-
-    if username in admin_members:
-        return GROUP_ADMIN
-    if username in viewer_members:
-        return GROUP_VIEWER
-    return None
-
-
 @dataclass
 class Session:
     role: Optional[str] = None
@@ -201,6 +171,41 @@ _MAC_RE              = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 _DBUS_DEVICE_PATH_RE = re.compile(r"dev_([0-9A-Fa-f]{2}(?:_[0-9A-Fa-f]{2}){5})$")
 
 
+def authenticate(username: str, password: str) -> bool:
+    """Delegates entirely to PAM — makes no auth decision itself (Rule 2)."""
+    try:
+        return bool(pam.pam().authenticate(username, password, service=PAM_SERVICE))
+    except Exception:
+        # Broad catch is intentional: python-pam wraps libpam (a C API) and can
+        # raise for inputs we don't control (e.g. NUL bytes in username/password).
+        # Any unexpected failure must be treated as auth failure, never as a grant.
+        logger.warning("authenticate(): PAM raised for user='%s' — treating as auth failure", username)
+        return False
+
+
+def get_role(username: str) -> Optional[str]:
+    """Role from Linux group membership only — never decided by this code (Rule 7)."""
+    try:
+        admin_members = grp.getgrnam(GROUP_ADMIN).gr_mem
+    except KeyError:
+        admin_members = []
+    try:
+        viewer_members = grp.getgrnam(GROUP_VIEWER).gr_mem
+    except KeyError:
+        viewer_members = []
+
+    if username in admin_members:
+        return GROUP_ADMIN
+    if username in viewer_members:
+        return GROUP_VIEWER
+    return None
+
+
+def read_latest_data() -> bytes:
+    """Placeholder — wire to the real data source separately."""
+    return b"(data source not yet wired up)"
+
+
 def normalize_device_identifier(device: str) -> str:
     """BlueZ passes D-Bus object paths (/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF),
     not bare MACs. enable-bt-network.sh expects AA:BB:CC:DD:EE:FF — extract it."""
@@ -210,11 +215,6 @@ def normalize_device_identifier(device: str) -> str:
     if m:
         return m.group(1).replace("_", ":")
     return device
-
-
-def read_latest_data() -> bytes:
-    """Placeholder — wire to the real ADS-B data source separately."""
-    return b"(data source not yet wired up)"
 
 
 def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
@@ -305,24 +305,18 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
 
 
 def handle_disconnect(device_addr: str) -> None:
-    """Dead-man's switch (Rule 8): tear down BT PAN on BLE disconnect, then wipe session."""
+    """On BLE disconnect, tear down any active BT session then wipe in-memory state."""
     device_addr = normalize_device_identifier(device_addr)
-    session = sessions.get(device_addr)
-    if session.bt_network_up:
-        try:
-            subprocess.run(
-                ["sudo", str(ENABLE_BT_SCRIPT), "down", device_addr],
-                check=True, capture_output=True, text=True,
-                timeout=SUBPROCESS_BT_DOWN_TIMEOUT,
-            )
-            logger.info("enable-bt-network torn down on disconnect: device=%s", device_addr)
-        except subprocess.TimeoutExpired:
-            logger.error(
-                "enable-bt-network down timed out for device=%s — NM dispatcher will clean up",
-                device_addr,
-            )
-        except subprocess.CalledProcessError as exc:
-            logger.error("enable-bt-network down failed for device=%s: %s", device_addr, exc.stderr)
+    try:
+        subprocess.run(
+            ["sudo", str(ENABLE_BT_SCRIPT), "logout"],
+            check=True, capture_output=True, text=True,
+            timeout=SUBPROCESS_BT_DOWN_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        logger.error("enable-bt-network teardown timed out for device=%s — NM dispatcher will clean up", device_addr)
+    except subprocess.CalledProcessError as exc:
+        logger.error("enable-bt-network teardown failed for device=%s: %s", device_addr, exc.stderr)
 
     logger.info("BLE disconnect: device=%s (session cleared)", device_addr)
     sessions.clear(device_addr)
