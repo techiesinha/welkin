@@ -19,11 +19,4 @@ export LC_ALL=C.UTF-8
 [[ "${PAM_TYPE:-}" == "close_session" ]] || exit 0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-STATE_FILE="$SCRIPT_DIR/../log/pan-state"
-
-[[ -f "$STATE_FILE" ]] || exit 0
-
-addr="$(awk -F'=' '$1=="addr"{print substr($0,length("addr")+2)}' "$STATE_FILE")"
-[[ -n "$addr" ]] || exit 0
-
-"$SCRIPT_DIR/enable-bt-network.sh" down "$addr"
+"$SCRIPT_DIR/enable-bt-network.sh" teardown
