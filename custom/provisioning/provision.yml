@@ -15,7 +15,7 @@
 # account/package/config provisioning on its own, without any of
 # setup.sh's surrounding steps:
 #
-#   ansible-playbook -i localhost, -c local custom/provisioning/site.yml \
+#   ansible-playbook -i localhost, -c local custom/provisioning/provision.yml \
 #       --ask-become-pass \
 #       -e welkin_admin_name=<name>
 #
@@ -38,7 +38,7 @@
 #
 # What this playbook deliberately does NOT do: disable the ordinary
 # network. That is a separate, manual step you run yourself
-# afterward (see welkin/custom/provisioning/disable-temporary-network.sh) once
+# afterward (see welkin/custom/provisioning/disable-wifi-ethernet.sh) once
 # you've confirmed BLE access actually works — not as the last task
 # here, because a task that cuts the very network carrying this SSH
 # session out from under itself is exactly the kind of "finish the
@@ -656,7 +656,7 @@
         mode: "0440"
         validate: "visudo -cf %s"
         content: |
-          # Managed by custom/provisioning/site.yml — do not edit by hand.
+          # Managed by custom/provisioning/provision.yml — do not edit by hand.
           # Rule 7/13: the BLE GATT service runs as an unprivileged
           # account and may escalate to root for exactly this one
           # script, with exactly these two arguments, and nothing else.
@@ -732,7 +732,7 @@
         mode: "0755"
         content: |
           #!/usr/bin/env bash
-          # Managed by custom/provisioning/site.yml — do not edit by hand.
+          # Managed by custom/provisioning/provision.yml — do not edit by hand.
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
@@ -776,7 +776,7 @@
           - ""
           - "Before going further: confirm BLE auth and enable-bt-network"
           - "actually work from a real phone. ONLY once that's confirmed,"
-          - "run welkin/custom/provisioning/disable-temporary-network.sh by hand to"
+          - "run welkin/custom/provisioning/disable-wifi-ethernet.sh by hand to"
           - "permanently disable the ordinary network — deliberately not"
           - "automated here, since it cuts the very network carrying this"
           - "session, and reversing it needs physical access to the device."

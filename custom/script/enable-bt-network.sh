@@ -210,7 +210,7 @@ cmd_up() {
         die "no PAN interface found for $addr — torn back down"
     fi
 
-    # Hard stop: SSH is dropped everywhere by default (site.yml). This
+    # Hard stop: SSH is dropped everywhere by default (provision.yml). This
     # is the ONE place that opens it — narrowly, only on this exact
     # interface, only for as long as this exact session is up. Nobody
     # who hasn't gone through BLE auth + this script can ever reach

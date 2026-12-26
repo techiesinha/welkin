@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
-# disable-temporary-network.sh
+# disable-wifi-ethernet.sh
 #
 # Permanently disables the device's ordinary WiFi/Ethernet networking
 # (Rule 9's "temporary network"), leaving Bluetooth — BLE plus the
 # PAN connection NetworkManager brings up for enable-bt-network.sh —
 # as the only way to reach this device from here on.
 #
-# Deliberately NOT part of site.yml's automated run — see that
+# Deliberately NOT part of provision.yml's automated run — see that
 # playbook's header comment. This command cuts the very network
 # carrying whatever SSH session is used to run it, and reversing it
 # needs physical access to the device (monitor+keyboard, or re-flashing).
@@ -27,7 +27,7 @@
 set -euo pipefail
 
 if [[ "$EUID" -ne 0 ]]; then
-    echo "disable-temporary-network: must be run as root" >&2
+    echo "disable-wifi-ethernet: must be run as root" >&2
     exit 1
 fi
 

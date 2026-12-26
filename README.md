@@ -54,7 +54,7 @@ surface, and not running anything that doesn't need to run.
   account (in the `viewer` group). Account names are your choice — the
   `_ble`/`_ssh` suffix convention used in provisioning is a suggestion,
   not enforced by this script.
-- **`custom/provisioning/site.yml`** — the Ansible playbook that provisions
+- **`custom/provisioning/provision.yml`** — the Ansible playbook that provisions
   the full system in one run: installs packages (bluez, NetworkManager,
   auditd, iptables-persistent, python-pam, bluezero); removes avahi-daemon;
   creates the BLE service's unprivileged system account and the admin/viewer
@@ -69,10 +69,10 @@ surface, and not running anything that doesn't need to run.
   starts the BLE GATT systemd unit; and installs the NetworkManager dispatcher
   hook for automatic session teardown on BT link drop.
 - **`custom/provisioning/setup.sh`** — the single entry point for first-time
-  provisioning. Installs Ansible if needed, runs `site.yml`, then stops and
+  provisioning. Installs Ansible if needed, runs `provision.yml`, then stops and
   asks you to confirm BLE access works from a real phone before the
   point-of-no-return step.
-- **`custom/provisioning/disable-temporary-network.sh`** — disables ordinary
+- **`custom/provisioning/disable-wifi-ethernet.sh`** — disables ordinary
   WiFi/Ethernet. Run by hand after confirming BLE works. Irreversible without
   physical access to the device.
 - **`custom/config.yml`** — the single source of truth for all configurable
