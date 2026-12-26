@@ -77,96 +77,269 @@ surface, and not running anything that doesn't need to run.
 
 ### Prerequisites
 
-- Raspberry Pi (or any Linux device with a Bluetooth combo chip)
-- SD card flashed with Raspberry Pi OS Lite (or equivalent headless Debian-based image)
-  — use Raspberry Pi Imager with SSH enabled and a temporary WiFi/Ethernet configured
-- A laptop to SSH in during provisioning
-- A phone with a generic BLE tool (e.g. nRF Connect) to verify BLE access before
-  cutting the network — no custom app is ever built or needed
-- The repo cloned or copied to the device (see step 2 below)
+- Raspberry Pi 3, 4, 5, or Zero 2 W — any model with an onboard Bluetooth
+  combo chip. Earlier models without onboard Bluetooth are not supported.
+- A micro-SD card (8 GB or larger) and a card reader for your laptop.
+- **Raspberry Pi Imager** — download the installer for your OS from
+  `raspberrypi.com/software` (available for Windows, macOS, and Linux).
+  Install and open it before continuing.
+- A laptop to SSH in during provisioning.
+- **nRF Connect for Mobile** (iOS or Android) installed on your phone, to
+  verify BLE access before cutting the network. Any GATT browser works;
+  nRF Connect is the reference tool used here.
+- This repo cloned to your laptop.
 
-### Step 1 — flash and boot
+---
 
-Flash the OS image, enable SSH in Imager settings, and boot the device. It will be
-reachable over the temporary WiFi or Ethernet network you configured in Imager. SSH
-in as the account the imager created (e.g. `pi` or whatever you named it at flash
-time). That account becomes the SSH admin — it already has sudo.
+### Step 1 — flash the SD card
 
-### Step 2 — get the repo onto the device
+1. Open Raspberry Pi Imager.
+2. Click **Choose Device** → select your Raspberry Pi model from the list.
+3. Click **Choose OS** → scroll to **Raspberry Pi OS (other)** → select
+   **Raspberry Pi OS Lite (64-bit)**. The Lite image has no desktop — it
+   is the correct choice for a headless device.
+4. Click **Choose Storage** → select your SD card. Double-check the size —
+   this step erases the card.
+5. Click **Next**. When prompted "Would you like to apply OS customisation
+   settings?", click **Edit Settings**.
+
+   In the **General** tab:
+   - **Hostname** — set a name for the device on your network, e.g. `welkin`.
+     You will use this to SSH in after boot.
+   - **Username** and **Password** — Raspberry Pi OS no longer ships a default
+     `pi` account. You must set a username here. Write it down: this account
+     is your SSH admin — it already has sudo and becomes the `<ssh-account>`
+     you enter in Step 4.
+   - **Configure wireless LAN** — enter your WiFi SSID and password. This is
+     the temporary network used only during provisioning; it is permanently
+     disabled when setup finishes.
+   - Set your **locale** (timezone, keyboard layout) if desired.
+
+   In the **Services** tab:
+   - Enable **SSH**.
+   - Select **Use password authentication**.
+
+   Click **Save**, then **Yes** to apply, then confirm to write. Wait for the
+   write and verification to complete before removing the card.
+
+6. Insert the SD card into the Raspberry Pi and power it on. Allow 1–2 minutes
+   for first boot to complete before trying to connect.
+
+---
+
+### Step 2 — find the device and SSH in
+
+After boot, find the device's IP address using one of:
+
+- **mDNS (easiest):** `ssh <username>@<hostname>.local` — replace `<username>`
+  and `<hostname>` with the values you set in Imager. This works on most LANs
+  without needing the IP address at all.
+- **Router:** check your router's admin page for the DHCP client list and look
+  for the hostname you set.
+- **Network scan:** `nmap -sn 192.168.1.0/24` — replace with your actual subnet.
+  The Pi will appear with the hostname you set.
+
+Once you have the address:
 
 ```bash
-# From your laptop, copy the repo over (or clone it directly on the device):
-scp -r welkin/ pi@<device-ip>:~/welkin
+ssh <username>@<hostname>.local
+# or: ssh <username>@<device-ip>
+```
 
-# Then SSH in:
-ssh pi@<device-ip>
+---
+
+### Step 3 — get the repo onto the device
+
+From your laptop, copy the repo to the Pi:
+
+```bash
+scp -r welkin <username>@<hostname>.local:~/
+```
+
+This creates `~/welkin/` on the Pi. Alternatively, clone it directly on the Pi
+after SSH-ing in:
+
+```bash
+git clone https://github.com/techiesinha/welkin.git
+```
+
+Then change into the repo directory:
+
+```bash
 cd ~/welkin
 ```
 
-### Step 3 — run setup
+---
+
+### Step 4 — run setup
 
 ```bash
 sudo ./custom/initial-first-run/setup.sh
 ```
 
-The script prompts you for both account names. `<ble-account>` is the BLE auth
-account (nologin shell, in the admin group). `<ssh-account>` is the SSH account
-(real shell, sudo) — use the same account the imager created (e.g. `pi`), or any
-existing account with sudo. Account names are yours to choose.
+The script prompts for two account names and then runs everything. Here is the
+exact sequence of prompts and what to enter at each one:
 
-What happens, in order:
+**Prompt 1 — BLE auth account name:**
+```
+BLE auth account name:
+```
+Enter a name for the BLE authentication account. This is a new account with no
+login shell — its only purpose is BLE authentication. Example: `bleadmin`. The
+name must be lowercase letters, digits, underscores or hyphens, start with a
+letter, and be at most 32 characters.
 
-1. `firstrun.sh` runs (Phase 1 — non-interactive): installs Ansible and all
-   packages, configures PAM/SSH/firewall, creates the service account, deploys
-   scripts to `/opt/welkin/`, starts the BLE GATT service. No prompts.
-2. The provisioning playbook runs the account-setup tasks. It pauses and asks
-   you to type and confirm a password for `<ble-account>`. Input is hidden.
-   This is the credential used for PAM authentication over BLE.
-3. `setup.sh` stops and asks you to confirm BLE access from your phone. Open
-   nRF Connect (or any GATT browser), find the device by its advertised name
-   (`WELKIN_XXXXX`), and verify the auth characteristic accepts your BLE account
-   credentials. **Do not continue until this works.**
-4. Once you type `yes`, `disable-wifi-ethernet.sh` runs and permanently disables
-   WiFi and Ethernet. After this point the only way to reach the device is BLE → BT → SSH.
-5. `setup.sh` deletes the `initial-first-run/` directory. Provisioning scripts
-   are gone from the device; everything needed is at `/opt/welkin/`.
+**Prompt 2 — SSH account name:**
+```
+SSH account name:
+```
+Enter the username you created in Imager (Step 1). This account already exists
+and already has sudo — `setup.sh` reuses it rather than creating a new one.
 
-### Alternative: Pi Imager first-run (automated Phase 1)
+**Phase 1 (non-interactive, no prompts):**
+`firstrun.sh` runs automatically. It installs Ansible, then uses Ansible to
+install all packages (bluez, NetworkManager, auditd, etc.), configure PAM,
+SSH, and the firewall, create the BLE service account, deploy scripts to
+`/opt/welkin/`, and start the BLE GATT service. This takes several minutes
+and produces no prompts. Do not interrupt it.
 
-If you want Phase 1 to run unattended on first boot (before you SSH in):
+**Prompt 3 — BLE account password (input hidden):**
+```
+New password for <ble-account> (input hidden):
+```
+Type a password for the BLE auth account. This is the credential you will use
+to authenticate over BLE. Input is hidden — nothing is displayed as you type.
 
-1. In Raspberry Pi Imager, set `custom/initial-first-run/firstrun.sh` as the
-   custom first-run script.
-2. Write the SD card. On first boot, `firstrun.sh` runs automatically — packages,
-   PAM, firewall, BLE service, all configured before you log in.
-3. SSH in. Run `setup.sh` for the interactive tail (accounts, BLE verify, cutover):
+**Prompt 4 — confirm password:**
+```
+Retype password for <ble-account> to confirm:
+```
+Type the same password again. If the two entries do not match, the playbook
+aborts without creating the account — re-run `setup.sh` to try again.
+
+**BLE verification pause:**
+```
+Have you confirmed BLE access works from your phone? Type 'yes' to continue:
+```
+**Do not type `yes` yet.** First verify BLE access from your phone (see the
+BLE verification section below), then come back and type `yes`.
+
+**Prompt 5 — final network cutover confirmation:**
+```
+Cut ordinary networking now? Type 'yes' to proceed, anything else to abort:
+```
+This is the point of no return. Type `yes` only after BLE has been verified.
+After this, WiFi and Ethernet are permanently disabled — the device is
+reachable only over Bluetooth from here on. The provisioning scripts are then
+deleted from the device; everything needed is at `/opt/welkin/`.
+
+---
+
+### BLE verification (between prompts 4 and 5)
+
+While `setup.sh` is waiting at the "Have you confirmed BLE access" prompt:
+
+1. Open **nRF Connect** on your phone.
+2. Go to the **Scanner** tab and start scanning. The device will appear as
+   **WELKIN_XXXXX** (five uppercase characters unique to this device's hardware).
+3. Tap **Connect** on the WELKIN_XXXXX entry.
+4. Once connected, tap on the custom GATT service to expand it. You will see
+   three characteristics. Find the one with the **Write** flag (the `auth`
+   characteristic).
+5. Tap the write (upload arrow) icon on that characteristic.
+6. Set the value type to **UTF-8** and enter `<ble-account>:<password>` — the
+   exact BLE account name and password you set at prompts 1, 3, and 4.
+7. Send the write. nRF Connect may prompt for pairing/bonding — accept it.
+8. If authentication succeeds, the write completes without an error. If it
+   fails, check that the account name and password are correct, then retry.
+
+Once you have confirmed the write succeeds, go back to the SSH session and
+type `yes` at the waiting prompt.
+
+---
+
+### Alternative: Pi Imager first-run (automated Phase 1 on first boot)
+
+This path runs `firstrun.sh` unattended before you SSH in. It is optional and
+more involved than the standard path above.
+
+**Requirements:**
+- The full repo (at minimum `custom/initial-first-run/`) must be present on
+  the SD card's root filesystem before first boot. Pi Imager embeds only the
+  first-run script itself — it does not include the rest of the repo. Without
+  `provision.yml` on the device, `firstrun.sh` fails immediately.
+- You need to write both partitions: the boot partition (`bootfs`, FAT32,
+  readable on any OS) for the script, and the root filesystem (`rootfs`, ext4)
+  for the repo. The root filesystem is ext4 and not natively readable on
+  Windows. On macOS, tools such as `ext4fuse` are required.
+
+**Steps (Linux or macOS):**
+
+1. Write the SD card with Raspberry Pi Imager using OS Customisation (hostname,
+   username, SSH, WiFi) as described in Step 1 above. Do not eject the card yet.
+
+2. Mount the root filesystem partition (`rootfs`). On Linux it may appear
+   automatically; on macOS use `ext4fuse` or similar. Copy the repo into the
+   home directory you configured in Imager:
 
    ```bash
-   sudo ~/welkin/custom/initial-first-run/setup.sh
+   sudo cp -r welkin /media/<user>/rootfs/home/<username>/
    ```
 
-   It will prompt for account names. `setup.sh` detects that `firstrun.sh`
-   already ran and skips Phase 1.
+3. Append welkin's `firstrun.sh` to the Imager-generated script on the boot
+   partition. Do not replace the Imager script — it sets up the user account,
+   SSH keys, and WiFi credentials and must run before welkin's script:
 
-### Step 4 — optional: hardware-level WiFi disable (Raspberry Pi)
+   ```bash
+   cat welkin/custom/initial-first-run/firstrun.sh \
+       >> /media/<user>/bootfs/firstrun.sh
+   ```
 
-The step above disables WiFi through NetworkManager (persists across reboots as long
-as NM's state is intact). For a stronger guarantee — independent of OS state — also
-add to `/boot/firmware/config.txt` (or `/boot/config.txt` on older Pi OS):
+   On macOS, replace `/media/<user>/bootfs/` with the mount point of the FAT
+   partition (e.g. `/Volumes/bootfs/`).
+
+4. Unmount both partitions safely, then insert the card and boot the Pi.
+   `firstrun.sh` will run on first boot — packages, PAM, firewall, and the
+   BLE service are all configured before you log in.
+
+5. SSH in once the device is reachable (allow 5–10 minutes for first boot with
+   package installation). Run `setup.sh` for the interactive tail:
+
+   ```bash
+   ssh <username>@<hostname>.local
+   cd ~/welkin
+   sudo ./custom/initial-first-run/setup.sh
+   ```
+
+   It will prompt for account names and skip Phase 1 (already done).
+
+---
+
+### Step 5 — optional: hardware-level WiFi disable (Raspberry Pi)
+
+The network cutover above disables WiFi through NetworkManager (persists across
+reboots as long as NM's state directory is intact). For a stronger guarantee —
+independent of OS state — also add to `/boot/firmware/config.txt`:
 
 ```
 dtoverlay=disable-wifi
 ```
 
-This prevents the WiFi chipset from initialising at boot at the firmware level. It
-survives NM reinstalls and survives losing NM's state directory. Revert it only by
-editing that file from another machine or mounting the SD card on a laptop.
+This prevents the WiFi chipset from initialising at the firmware level. It
+survives NM reinstalls and survives losing NM's state directory. Revert it only
+by mounting the SD card on another machine and removing the line.
 
-### Reverting (recovery)
+---
 
-There is no software recovery path after step 5. To restore ordinary networking:
-plug in a monitor and keyboard, or mount the SD card on a laptop and edit
-`/boot/firmware/config.txt` or the NM state in `/var/lib/NetworkManager/`.
+### Recovery
+
+There is no software recovery path after the network cutover. To restore
+ordinary networking, mount the SD card on a laptop and either:
+- Remove `dtoverlay=disable-wifi` from `/boot/firmware/config.txt` (if added),
+  and restore NM state under `/var/lib/NetworkManager/`.
+- Or re-flash the SD card entirely.
+
+---
 
 ## Managing accounts after provisioning
 
@@ -181,7 +354,15 @@ sudo /opt/welkin/custom/script/manage-users.sh add-admin <ble-account> <ssh-acco
 sudo /opt/welkin/custom/script/manage-users.sh remove <account>
 ```
 
-Account names can be anything valid on Linux.
+Account names can be anything valid on Linux (`[a-z][a-z0-9_-]{0,31}`).
+
+If the SSH admin account changes after initial provisioning, update `AllowUsers`
+in `/etc/ssh/sshd_config` and restart sshd:
+
+```bash
+sudo sed -i 's/^AllowUsers .*/AllowUsers <new-ssh-account>/' /etc/ssh/sshd_config
+sudo systemctl restart ssh
+```
 
 ## Access control
 
