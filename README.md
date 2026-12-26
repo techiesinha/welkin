@@ -106,13 +106,13 @@ cd ~/welkin
 ### Step 3 — run setup
 
 ```bash
-sudo ./custom/initial-first-run/setup.sh <ble-account> <ssh-account>
+sudo ./custom/initial-first-run/setup.sh
 ```
 
-`<ble-account>` is the BLE auth account (nologin shell, in the admin group).
-`<ssh-account>` is the SSH account (real shell, sudo) — use the same account the
-imager created (e.g. `pi`), or any existing account with sudo. Account names are
-yours to choose.
+The script prompts you for both account names. `<ble-account>` is the BLE auth
+account (nologin shell, in the admin group). `<ssh-account>` is the SSH account
+(real shell, sudo) — use the same account the imager created (e.g. `pi`), or any
+existing account with sudo. Account names are yours to choose.
 
 What happens, in order:
 
@@ -142,10 +142,11 @@ If you want Phase 1 to run unattended on first boot (before you SSH in):
 3. SSH in. Run `setup.sh` for the interactive tail (accounts, BLE verify, cutover):
 
    ```bash
-   sudo ~/welkin/custom/initial-first-run/setup.sh <ble-account> <ssh-account>
+   sudo ~/welkin/custom/initial-first-run/setup.sh
    ```
 
-   `setup.sh` detects that `firstrun.sh` already ran and skips Phase 1.
+   It will prompt for account names. `setup.sh` detects that `firstrun.sh`
+   already ran and skips Phase 1.
 
 ### Step 4 — optional: hardware-level WiFi disable (Raspberry Pi)
 

@@ -8,12 +8,16 @@
 # or just the interactive tail if Pi Imager already ran firstrun.sh on first boot.
 #
 # Usage (as root, over your temporary/Imager-provisioned network):
+#   sudo ./custom/initial-first-run/setup.sh
+#
+# The script prompts for both account names interactively. You can also
+# pass them on the command line if you prefer:
 #   sudo ./custom/initial-first-run/setup.sh <ble-account> <ssh-account>
 #
 # <ble-account>: BLE auth account (nologin shell, in the admin group).
 # <ssh-account>: SSH account (real shell, sudo) — normally the account
 #   created by the device imaging tool at flash time.
-# Account names are yours to choose. If you omit them, the script asks.
+# Account names are yours to choose.
 #
 # Two-phase design:
 #
