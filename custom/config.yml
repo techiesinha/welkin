@@ -16,10 +16,10 @@ welkin_group_admin: admin
 welkin_group_viewer: viewer
 
 # ----- account name validation -----
-# Stem regex (before _ble/_ssh suffix). Max 27 chars leaves room for
-# the longest suffix within Linux's 32-char username limit.
-# setup.sh duplicates this as a pre-Ansible fast-fail — keep in sync.
-name_re: "^[a-z][a-z0-9_-]{0,26}$"
+# Full account name up to Linux's 32-char username limit.
+# setup.sh has its own inline copy capped at 27 chars (it appends
+# _ble/_ssh for the initial provisioning call) — keep both in sync.
+name_re: "^[a-z][a-z0-9_-]{0,31}$"
 
 # ----- network -----
 welkin_ssh_port: 22
