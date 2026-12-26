@@ -53,7 +53,7 @@ fi
 # shellcheck source=/dev/null
 source "$LOCALE_FILE"
 
-CONFIG_FILE="$SCRIPT_DIR/../../welkin.conf"
+CONFIG_FILE="$SCRIPT_DIR/../../app.conf"
 if [[ ! -r "$CONFIG_FILE" ]]; then
     echo "$SCRIPT_NAME: config not found: $CONFIG_FILE — run setup.sh first" >&2
     exit 1

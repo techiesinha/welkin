@@ -68,7 +68,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="$SCRIPT_DIR/../log"
 LOG_FILE="$LOG_DIR/manage-users.log"
 
-CONFIG_FILE="$SCRIPT_DIR/../../welkin.conf"
+CONFIG_FILE="$SCRIPT_DIR/../../app.conf"
 if [[ ! -r "$CONFIG_FILE" ]]; then
     echo "manage-users: config not found: $CONFIG_FILE — run setup.sh first" >&2
     exit 1
@@ -113,7 +113,7 @@ validate_name() {
     if [[ -z "$name" ]]; then
         die "account name stem cannot be empty"
     fi
-    # Regex from welkin.conf (NAME_RE): lowercase letters/digits/
+    # Regex from app.conf (NAME_RE): lowercase letters/digits/
     # underscore/hyphen, starts with a letter, max 27 chars — leaves
     # room for the _ble/_ssh suffix within Linux's 32-char username
     # limit. Variable unquoted on the right side of =~ deliberately:

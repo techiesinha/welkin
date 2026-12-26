@@ -9,7 +9,7 @@ Exposes three characteristics under one custom service:
   enable-bt-network   (write) — brings up classic BT PAN; admin only.
 
 Auth decisions are fully delegated (Rule 2):
-  credentials → PAM (/etc/pam.d/welkin-ble)
+  credentials → PAM (/etc/pam.d/<BLE_SERVICE>)
   role        → Linux group membership (admin / viewer)
   BLE encryption/auth → BlueZ LE Secure Connections (GATT flags, not this code)
 
@@ -43,10 +43,11 @@ LOG_DIR    = SCRIPT_DIR.parent / "log"
 LOG_FILE   = LOG_DIR / "ble-gatt-service.log"
 LOCK_FILE  = LOG_DIR / "ble-gatt-service.lock"
 
-ENABLE_BT_SCRIPT      = SCRIPT_DIR / "enable-bt-network.sh"
+ENABLE_BT_SCRIPT       = SCRIPT_DIR / "enable-bt-network.sh"
 GENERATE_SUFFIX_SCRIPT = SCRIPT_DIR / "generate-ble-suffix.sh"
 
-_CONF_FILE = SCRIPT_DIR.parent.parent / "welkin.conf"
+_CONF_FILE = SCRIPT_DIR.parent.parent / "app.conf"
+_PROG      = Path(__file__).stem  # used in bootstrap error messages before config loads
 
 
 def _load_conf(path: Path) -> dict[str, str]:
@@ -59,14 +60,14 @@ def _load_conf(path: Path) -> dict[str, str]:
                 if sep:
                     conf[key.strip()] = val.strip()
     except OSError as exc:
-        print(f"welkin-ble: cannot read {path}: {exc}", file=sys.stderr)
+        print(f"{_PROG}: cannot read {path}: {exc}", file=sys.stderr)
         sys.exit(1)
     return conf
 
 
 def _str(conf: dict[str, str], key: str) -> str:
     if key not in conf:
-        print(f"welkin-ble: {_CONF_FILE}: missing key '{key}'", file=sys.stderr)
+        print(f"{_PROG}: {_CONF_FILE}: missing key '{key}'", file=sys.stderr)
         sys.exit(1)
     return conf[key]
 
@@ -76,12 +77,13 @@ def _int(conf: dict[str, str], key: str) -> int:
     try:
         return int(val)
     except ValueError:
-        print(f"welkin-ble: {_CONF_FILE}: '{key}' = '{val}' is not an integer", file=sys.stderr)
+        print(f"{_PROG}: {_CONF_FILE}: '{key}' = '{val}' is not an integer", file=sys.stderr)
         sys.exit(1)
 
 
 _conf = _load_conf(_CONF_FILE)
 APP_NAME                   = _str(_conf, "APP_NAME")
+BLE_SERVICE                = _str(_conf, "BLE_SERVICE")
 GROUP_ADMIN                = _str(_conf, "GROUP_ADMIN")
 GROUP_VIEWER               = _str(_conf, "GROUP_VIEWER")
 MAX_BLE_CONNECTIONS        = _int(_conf, "MAX_BLE_CONNECTIONS")
@@ -96,11 +98,11 @@ AUTH_CHAR_UUID              = "e70ac142-2c7d-425b-9620-09860829faa7"
 DATA_PULL_CHAR_UUID         = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
 ENABLE_BT_NETWORK_CHAR_UUID = "5635520c-690d-4d88-b787-190567ea9ead"
 
-# PAM service name must match /etc/pam.d/welkin-ble (written by site.yml).
+# PAM service name must match /etc/pam.d/<BLE_SERVICE> (written by site.yml).
 # If they drift, PAM silently falls back to /etc/pam.d/other and pam_faillock
 # is bypassed — verify_pam_service_configured() below turns that into a hard
 # startup failure rather than a silent security regression.
-PAM_SERVICE = "welkin-ble"
+PAM_SERVICE = BLE_SERVICE
 
 logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
 
@@ -117,8 +119,8 @@ def acquire_single_instance_lock() -> None:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         print(
-            f"welkin-ble: already running (lock: {LOCK_FILE}).\n"
-            "Use 'systemctl restart welkin-ble', not this script.",
+            f"{BLE_SERVICE}: already running (lock: {LOCK_FILE}).\n"
+            f"Use 'systemctl restart {BLE_SERVICE}', not this script.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -128,11 +130,11 @@ def acquire_single_instance_lock() -> None:
 
 
 def verify_pam_service_configured() -> None:
-    """Refuse to start if /etc/pam.d/welkin-ble is missing (see PAM_SERVICE note above)."""
+    """Refuse to start if /etc/pam.d/<BLE_SERVICE> is missing (see PAM_SERVICE note above)."""
     pam_d_file = Path("/etc/pam.d") / PAM_SERVICE
     if not pam_d_file.is_file():
         print(
-            f"welkin-ble: {pam_d_file} missing — refusing to start.\n"
+            f"{BLE_SERVICE}: {pam_d_file} missing — refusing to start.\n"
             "Run site.yml first; without it PAM falls back to /etc/pam.d/other\n"
             "and pam_faillock is silently skipped.",
             file=sys.stderr,
@@ -371,7 +373,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     local_name = get_local_name()
     adapters = list(adapter.Adapter.available())
     if not adapters:
-        print("welkin-ble: no Bluetooth adapter found (powered? BlueZ running?)", file=sys.stderr)
+        print(f"{BLE_SERVICE}: no Bluetooth adapter found (powered? BlueZ running?)", file=sys.stderr)
         sys.exit(1)
 
     ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
