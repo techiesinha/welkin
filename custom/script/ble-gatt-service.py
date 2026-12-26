@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 """
 ble-gatt-service.py
 
@@ -121,6 +122,7 @@ def _int(conf: dict[str, str], key: str) -> int:
         sys.exit(1)
 
 _conf = _load_conf(_CONF_FILE)
+APP_NAME                   = _str(_conf, "APP_NAME")
 GROUP_ADMIN                = _str(_conf, "GROUP_ADMIN")
 GROUP_VIEWER               = _str(_conf, "GROUP_VIEWER")
 MAX_BLE_CONNECTIONS        = _int(_conf, "MAX_BLE_CONNECTIONS")
@@ -177,7 +179,7 @@ AUTH_CHAR_UUID = "e70ac142-2c7d-425b-9620-09860829faa7"
 DATA_PULL_CHAR_UUID = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
 ENABLE_BT_NETWORK_CHAR_UUID = "5635520c-690d-4d88-b787-190567ea9ead"
 
-logger = logging.getLogger("welkin.ble")
+logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
 
 
 def acquire_single_instance_lock() -> None:
@@ -528,7 +530,7 @@ def get_local_name() -> str:
         [str(GENERATE_SUFFIX_SCRIPT)], capture_output=True, text=True, check=True, timeout=SUBPROCESS_SUFFIX_TIMEOUT
     )
     suffix = result.stdout.strip()
-    return f"WELKIN_{suffix}"
+    return f"{APP_NAME.upper()}_{suffix}"
 
 
 def main() -> None:  # pragma: no cover — requires real BlueZ/hardware

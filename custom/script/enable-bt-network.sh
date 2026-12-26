@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
 # enable-bt-network.sh
 #
@@ -22,11 +23,9 @@
 # BLE/classic-BT are mutually exclusive by construction, not just by
 # convention: "up" stops the whole welkin-ble systemd service (nobody
 # can reach the BLE auth gate at all while classic BT is active), and
-# "down" restarts it. "up" also starts a periodic idle-checker timer
-# (welkin-idle-check.timer, every 60s) that watches this connection's
-# traffic and calls this script's own "down" once it's been quiet for
-# MAX_SESSION_SECONDS — "down" cancels that timer again so it never fires
-# when there's nothing to watch.
+# "down" restarts it. "up" also starts a hard-cap transient systemd
+# timer (welkin-session-*.timer) that calls "down" after MAX_SESSION_SECONDS
+# regardless of activity — "down" cancels it if it hasn't fired yet.
 #
 # Usage:
 #   enable-bt-network.sh up   <phone-bt-address>
@@ -46,35 +45,41 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="$SCRIPT_DIR/../log"
 LOG_FILE="$LOG_DIR/enable-bt-network.log"
 
+LOCALE_FILE="$SCRIPT_DIR/locale.conf"
+if [[ ! -r "$LOCALE_FILE" ]]; then
+    echo "enable-bt-network: locale not found: $LOCALE_FILE" >&2
+    exit 1
+fi
+# shellcheck source=/dev/null
+source "$LOCALE_FILE"
+
 CONFIG_FILE="$SCRIPT_DIR/../../welkin.conf"
 if [[ ! -r "$CONFIG_FILE" ]]; then
-    echo "enable-bt-network: config not found: $CONFIG_FILE — run setup.sh first" >&2
+    echo "$SCRIPT_NAME: config not found: $CONFIG_FILE — run setup.sh first" >&2
     exit 1
 fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
-# State file shared with the NM dispatcher (90-welkin-pan-down).
+# Session state file — shared with the NM dispatcher (90-welkin-pan-down).
 # Written on 'up', read by 'down' and the dispatcher, deleted by 'down'.
-# Three keys: addr, conn, iface.
-STATE_FILE="$LOG_DIR/idle-state"
+# Keys: addr, conn, iface.
+STATE_FILE="$LOG_DIR/pan-state"
 
-CONN_PREFIX="welkin-pan"
-MAC_RE='^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$'
 
 log_action() {
     mkdir -p "$LOG_DIR"
-    printf '%s | %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$1" >> "$LOG_FILE"
+    printf '%s | %s\n' "$(date -u +"$LOG_TIMESTAMP_FMT")" "$1" >> "$LOG_FILE"
 }
 
 die() {
-    echo "enable-bt-network: $1" >&2
+    echo "$SCRIPT_NAME: $1" >&2
     exit 1
 }
 
 require_root() {
     if [[ "$EUID" -ne 0 ]]; then
-        die "must be run as root"
+        die "$ERR_NOT_ROOT"
     fi
 }
 
@@ -86,7 +91,7 @@ validate_mac() {
 
 conn_name() {
     # nmcli connection names can't contain colons; sanitize the MAC.
-    echo "${CONN_PREFIX}-${1//:/}"
+    echo "${PAN_CONN_PREFIX}-${1//:/}"
 }
 
 lookup_iface() {
@@ -95,10 +100,7 @@ lookup_iface() {
     nmcli -g GENERAL.DEVICES connection show "$1" 2>/dev/null | head -1
 }
 
-# Reads one "key=value" line out of the state file. Same format and
-# same parsing approach as check-idle-network.sh's read_state_value —
-# kept identical on purpose so the one file format has one reader
-# pattern, not two that could silently drift apart.
+# Reads one "key=value" line out of the state file.
 read_state_value() {
     local key="$1" file="$2"
     [[ -f "$file" ]] || return 0
@@ -145,7 +147,7 @@ cmd_up() {
     # that cmd_down only partially removes, so the Python-side guard is
     # load-bearing.
     local active_addr
-    active_addr="$(read_state_value addr "$STATE_FILE")"
+    active_addr="$(read_state_value "$STATE_KEY_ADDR" "$STATE_FILE")"
     if [[ -n "$active_addr" && "$active_addr" != "$addr" ]]; then
         log_action "up: rejected $addr — a session is already active (max 1 connection)"
         die "BT already active for another device — only 1 connection at a time"
@@ -222,9 +224,9 @@ cmd_up() {
 
     # Record addr/conn/iface for cmd_down and the NM dispatcher.
     {
-        echo "addr=$addr"
-        echo "conn=$conn"
-        echo "iface=$iface"
+        echo "${STATE_KEY_ADDR}=$addr"
+        echo "${STATE_KEY_CONN}=$conn"
+        echo "${STATE_KEY_IFACE}=$iface"
     } | write_state_atomically
 
     trap - ERR
@@ -245,21 +247,21 @@ cmd_up() {
     # to confirm against; written against systemd-run's documented
     # decoupling behavior. Confirm on real hardware before trusting it
     # unattended.
-    systemd-run --no-block --quiet --collect /bin/systemctl stop welkin-ble \
-        || log_action "up: WARNING - could not schedule 'systemctl stop welkin-ble' (BLE may remain running alongside classic BT)"
+    systemd-run --no-block --quiet --collect "$SYSTEMCTL" stop "$BLE_SERVICE" \
+        || log_action "up: WARNING - could not schedule 'systemctl stop $BLE_SERVICE' (BLE may remain running alongside classic BT)"
 
     # Hard session cap: tear down automatically after MAX_SESSION_SECONDS
     # regardless of activity.
     # UNVERIFIED IN THIS SANDBOX: same systemd-run caveat as above.
     systemd-run --no-block --collect \
         --on-active="${MAX_SESSION_SECONDS}s" \
-        --unit="welkin-session-${addr//:/}" \
-        --description="Welkin session hard cap for $addr" \
+        --unit="${SESSION_UNIT_PREFIX}${addr//:/}" \
+        --description="$APP_NAME session hard cap for $addr" \
         "$SCRIPT_DIR/enable-bt-network.sh" down "$addr" \
         || log_action "up: WARNING - could not start session timeout timer (session may stay up past the ${MAX_SESSION_SECONDS}s hard cap)"
 
     log_action "up: PAN connected to $addr (nmcli '$conn', iface '$iface') — SSH opened on $iface, BLE stopped, session timer ${MAX_SESSION_SECONDS}s started"
-    echo "Bluetooth networking up: $addr"
+    echo "$MSG_BT_UP: $addr"
 }
 
 cmd_down() {
@@ -271,8 +273,8 @@ cmd_down() {
     # interface) disappears. Prefer the recorded interface (exact);
     # fall back to a live lookup if the state file is missing/stale.
     local iface=""
-    if [[ "$(read_state_value addr "$STATE_FILE")" == "$addr" ]]; then
-        iface="$(read_state_value iface "$STATE_FILE")"
+    if [[ "$(read_state_value "$STATE_KEY_ADDR" "$STATE_FILE")" == "$addr" ]]; then
+        iface="$(read_state_value "$STATE_KEY_IFACE" "$STATE_FILE")"
     fi
     if [[ -z "$iface" ]]; then
         iface="$(lookup_iface "$conn")"
@@ -297,33 +299,33 @@ cmd_down() {
 
     # Only clear the marker if it's still this device's — never wipe
     # another device's active marker due to a stale/mistaken "down".
-    if [[ "$(read_state_value addr "$STATE_FILE")" == "$addr" ]]; then
+    if [[ "$(read_state_value "$STATE_KEY_ADDR" "$STATE_FILE")" == "$addr" ]]; then
         rm -f "$STATE_FILE"
     fi
 
     # Cancel the session hard-cap timer if it hasn't fired yet.
     # No-op and silent if it already fired (which is fine — idempotent).
-    systemctl stop "welkin-session-${addr//:/}.timer" 2>/dev/null || true
+    systemctl stop "${SESSION_UNIT_PREFIX}${addr//:/}.timer" 2>/dev/null || true
 
     # Restart BLE now that classic BT is down. Goes through systemd-run
     # for the same cgroup-decoupling reason explained in cmd_up: callers
     # may be descendants of welkin-ble.service itself (ble-gatt-service.py
     # disconnect path), and a direct systemctl start from inside that
     # cgroup would race with the service's own lifecycle.
-    systemd-run --no-block --quiet --collect /bin/systemctl start welkin-ble \
-        || log_action "down: WARNING - could not schedule 'systemctl start welkin-ble' (BLE may stay stopped until the next manual 'systemctl start welkin-ble')"
+    systemd-run --no-block --quiet --collect "$SYSTEMCTL" start "$BLE_SERVICE" \
+        || log_action "down: WARNING - could not schedule 'systemctl start $BLE_SERVICE' (BLE may stay stopped until the next manual 'systemctl start $BLE_SERVICE')"
 
     log_action "down: torn down $addr (nmcli '$conn' removed, pairing forgotten, SSH rule removed, session timer cancelled, BLE restarted)"
-    echo "Bluetooth networking down: $addr"
+    echo "$MSG_BT_DOWN: $addr"
 }
 
 require_root
 
 case "${1:-}" in
-    up)   [[ $# -eq 2 ]] || die "usage: up <phone-bt-address>"; validate_mac "$2"; cmd_up "$2" ;;
-    down) [[ $# -eq 2 ]] || die "usage: down <phone-bt-address>"; validate_mac "$2"; cmd_down "$2" ;;
+    up)   [[ $# -eq 2 ]] || die "$USAGE_UP"; validate_mac "$2"; cmd_up "$2" ;;
+    down) [[ $# -eq 2 ]] || die "$USAGE_DOWN"; validate_mac "$2"; cmd_down "$2" ;;
     *)
-        echo "Usage: $0 {up|down} <phone-bt-address>" >&2
+        echo "Usage: $0 $USAGE_GENERAL" >&2
         exit 1
         ;;
 esac

@@ -1,4 +1,6 @@
 ---
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
+#
 # Welkin provisioning playbook (RULES.md Rule 9).
 #
 # Run ONCE, by hand, over the temporary network (Rule 9) — ordinary
@@ -78,7 +80,7 @@
     - name: Update apt cache
       ansible.builtin.apt:
         update_cache: true
-        cache_valid_time: 3600
+        cache_valid_time: "{{ apt_cache_valid_time }}"
 
     - name: Install required packages
       ansible.builtin.apt:
@@ -96,6 +98,17 @@
           - netfilter-persistent
           - iptables-persistent
         state: present
+
+    # avahi-daemon ships with Raspberry Pi OS and advertises the Pi's
+    # hostname and services via mDNS on every active network interface.
+    # It is reconnaissance surface: on any briefly-active network it
+    # announces the device's presence. Removed entirely — nothing here
+    # depends on mDNS discovery.
+    - name: Remove avahi-daemon
+      ansible.builtin.apt:
+        name: avahi-daemon
+        state: absent
+        purge: true
 
     - name: Install Python packages not available as apt packages
       ansible.builtin.pip:
@@ -211,6 +224,7 @@
         mode: "0640"
         content: |
           # Generated from custom/config.yml — do not edit by hand.
+          APP_NAME={{ app_name }}
           GROUP_ADMIN={{ welkin_group_admin }}
           GROUP_VIEWER={{ welkin_group_viewer }}
           NAME_RE={{ name_re }}
@@ -245,15 +259,15 @@
         line: "{{ item.key }} = {{ item.value }}"
         create: true
       loop:
-        - { key: "minlen", value: "{{ pwquality_minlen }}" }
-        - { key: "dcredit", value: "-1" }
-        - { key: "ocredit", value: "-1" }
+        - { key: "minlen",   value: "{{ pwquality_minlen }}" }
+        - { key: "dcredit", value: "{{ pwquality_dcredit }}" }
+        - { key: "ocredit", value: "{{ pwquality_ocredit }}" }
 
     - name: Ensure pam_pwquality is wired into common-password
       ansible.builtin.lineinfile:
         path: /etc/pam.d/common-password
         regexp: "^password\\s+requisite\\s+pam_pwquality\\.so"
-        line: "password requisite pam_pwquality.so retry=3"
+        line: "password requisite pam_pwquality.so retry={{ pwquality_retry }}"
         insertbefore: "^password\\s+\\[success=1"
         state: present
 
@@ -301,8 +315,8 @@
         regexp: "^#?{{ item.key }}\\s"
         line: "{{ item.key }} {{ item.value }}"
       loop:
-        - { key: "ClientAliveInterval", value: "60" }
-        - { key: "ClientAliveCountMax", value: "3" }
+        - { key: "ClientAliveInterval", value: "{{ ssh_client_alive_interval }}" }
+        - { key: "ClientAliveCountMax", value: "{{ ssh_client_alive_count_max }}" }
 
     - name: Ensure password authentication stays enabled (Rule 2)
       ansible.builtin.lineinfile:
@@ -317,6 +331,25 @@
         line: "PermitRootLogin no"
       notify: restart sshd
 
+    - name: Kill all user session processes on logout or disconnect
+      ansible.builtin.lineinfile:
+        path: /etc/systemd/logind.conf
+        regexp: "^#?KillUserProcesses="
+        line: "KillUserProcesses=yes"
+      notify: restart systemd-logind
+
+    # Mask (not just disable) getty so it cannot be started even manually.
+    # Closes physical console access — keyboard+monitor and GPIO serial UART.
+    # Recovery if BLE/SSH ever breaks requires pulling the SD card.
+    - name: Mask TTY and serial console logins
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        masked: true
+      loop:
+        - getty@.service
+        - serial-getty@.service
+      notify: reload systemd
+
     # Deliberately NO tmux/screen auto-attach here (considered and
     # reverted): on a battery-operated portable unit, a persistent
     # session that survives disconnects also means a forgotten/
@@ -328,37 +361,59 @@
     # at all.
 
     # ------------------------------------------------------------------
-    # Firewall baseline (Rule 8 — hard stop): SSH is DROPPED on every
-    # interface except loopback, by default. enable-bt-network.sh
-    # opens a narrow, interface-specific ACCEPT rule for the exact PAN
-    # interface tied to the current BLE-authenticated admin session,
-    # and removes it again on "down" — so nobody can reach sshd at all
-    # until an actual BLE-authenticated admin brought classic BT up.
-    # This is deliberately enforced by the firewall, not just by
-    # sshd's own AllowUsers (which restricts WHO can log in, not
-    # WHICH NETWORK PATH can even reach sshd to try) — AllowUsers
-    # alone still let any device that could reach the Pi's network
-    # attempt to authenticate; this closes that off at the interface
-    # level instead.
-    - name: Allow SSH on loopback
+    # Firewall baseline (Rule 8 — hard stop): default-deny ALL inbound
+    # traffic. The only inbound paths explicitly opened are:
+    #   - Loopback: all traffic (local inter-process communication)
+    #   - Established/related: return traffic for outbound connections
+    #     (apt downloads, NTP, DNS — anything the Pi initiates outward)
+    #   - DHCP client (UDP 68): DHCP offer/ack from the phone's hotspot
+    #     when the BT PAN comes up. conntrack cannot track DHCP because
+    #     it uses broadcast addresses — explicit rule required.
+    #   - SSH on the BT PAN interface: added dynamically by
+    #     enable-bt-network.sh's "up" path (iptables -I INPUT 1) and
+    #     removed by "down" — only open for the exact authenticated
+    #     session's interface, never permanently.
+    # FORWARD is also DROP: the Pi is a network client, not a router.
+    - name: Allow all loopback traffic
       ansible.builtin.iptables:
         chain: INPUT
-        protocol: tcp
-        destination_port: "{{ welkin_ssh_port }}"
         in_interface: lo
         jump: ACCEPT
         action: insert
         rule_num: 1
       notify: persist iptables
 
-    - name: Drop SSH on every other interface by default
+    - name: Allow established and related connections
       ansible.builtin.iptables:
         chain: INPUT
-        protocol: tcp
-        destination_port: "{{ welkin_ssh_port }}"
-        jump: DROP
-        action: append
-        comment: "welkin: default-deny SSH except on an explicitly-opened PAN interface"
+        ctstate:
+          - ESTABLISHED
+          - RELATED
+        jump: ACCEPT
+        action: insert
+        rule_num: 2
+      notify: persist iptables
+
+    - name: Allow DHCP client responses
+      ansible.builtin.iptables:
+        chain: INPUT
+        protocol: udp
+        destination_port: "68"
+        jump: ACCEPT
+        action: insert
+        rule_num: 3
+      notify: persist iptables
+
+    - name: Set INPUT chain default policy to DROP
+      ansible.builtin.iptables:
+        chain: INPUT
+        policy: DROP
+      notify: persist iptables
+
+    - name: Set FORWARD chain default policy to DROP
+      ansible.builtin.iptables:
+        chain: FORWARD
+        policy: DROP
       notify: persist iptables
 
     # ------------------------------------------------------------------
@@ -371,7 +426,7 @@
         group: root
         mode: "0644"
         content: |
-          Welkin — reminder: this SSH session has no internet access
+          {{ app_name }} — reminder: this SSH session has no internet access
           unless Bluetooth tethering is also enabled on your phone.
           Classic Bluetooth networking tears down the instant your BLE
           connection drops (Rule 8) — it is not on a timer.
@@ -431,7 +486,7 @@
         content: |
           {{ welkin_install_dir }}/custom/log/*.log {
               weekly
-              rotate 8
+              rotate {{ logrotate_rotate }}
               compress
               delaycompress
               missingok
@@ -612,7 +667,7 @@
         mode: "0644"
         content: |
           [Unit]
-          Description=Welkin BLE GATT service
+          Description={{ app_name }} BLE GATT service
           After=bluetooth.target
           Requires=bluetooth.target
 
@@ -622,7 +677,20 @@
           Group={{ welkin_ble_service_user }}
           ExecStart=/usr/bin/python3 {{ welkin_install_dir }}/custom/script/ble-gatt-service.py
           Restart=on-failure
-          RestartSec=5
+          RestartSec={{ ble_service_restart_sec }}
+
+          # Sandbox: limit blast radius if ble-gatt-service.py is ever exploited.
+          # NoNewPrivileges intentionally omitted — the service calls sudo, which
+          # is a setuid binary; NoNewPrivileges would silently prevent it from
+          # gaining root, breaking the enable-bt-network.sh call entirely.
+          PrivateTmp=true
+          ProtectSystem=strict
+          ReadWritePaths={{ welkin_install_dir }}/custom/log
+          ProtectHome=true
+          ProtectKernelTunables=true
+          ProtectKernelModules=true
+          ProtectControlGroups=true
+          RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
 
           [Install]
           WantedBy=multi-user.target
@@ -665,7 +733,7 @@
           export LC_ALL=C.UTF-8
 
           SCRIPT_DIR="{{ welkin_install_dir }}/custom/script"
-          STATE_FILE="$SCRIPT_DIR/../log/idle-state"
+          STATE_FILE="$SCRIPT_DIR/../log/pan-state"
           LOG_FILE="$SCRIPT_DIR/../log/pan-disconnect-hook.log"
 
           log() {
@@ -688,7 +756,7 @@
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
           [[ -n "$addr" ]] || exit 0
 
-          log "PAN connection '$conn' went down (NetworkManager dispatcher) -- reacting now instead of waiting for the next 60s idle check"
+          log "PAN connection '$conn' went down (NetworkManager dispatcher) -- tearing down now"
           "$SCRIPT_DIR/enable-bt-network.sh" down "$addr" >>"$LOG_FILE" 2>&1 \
               || log "WARNING: enable-bt-network.sh down failed from dispatcher hook for $addr"
 
@@ -727,6 +795,11 @@
     - name: reload systemd
       ansible.builtin.systemd:
         daemon_reload: true
+
+    - name: restart systemd-logind
+      ansible.builtin.systemd:
+        name: systemd-logind
+        state: restarted
 
     - name: persist iptables
       ansible.builtin.command:
