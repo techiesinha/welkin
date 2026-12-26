@@ -8,7 +8,7 @@
 # disabled it yet. You SSH into the account you created with the
 # device imaging tool.
 #
-# Normal entry point: custom/provisioning/setup.sh <name> — a single wrapper that
+# Normal entry point: custom/provisioning/setup.sh <ble-account> <ssh-account> — a single wrapper that
 # installs Ansible if it's missing, runs this playbook, then walks
 # you through the BLE-confirmation and network-disable steps that
 # follow it. Run this file directly only if you want to run just the
@@ -26,9 +26,9 @@
 # This playbook only ever orchestrates standard tools and our own
 # already-written, already-tested scripts (Rule 2/4) — it contains no
 # authentication logic, no credential handling, and generates no
-# secrets of its own. It DOES create admin_ble as part of this same
-# run (not a separate command to remember) — you'll be prompted,
-# mid-playbook, to type and confirm its password. This only works
+# secrets of its own. It DOES create the BLE auth account as part of
+# this same run (not a separate command to remember) — you'll be
+# prompted, mid-playbook, to type and confirm its password. This only works
 # when ansible-playbook itself is run at a real interactive terminal
 # (an operator's live SSH session — the normal case); see the
 # "Create the admin account pair" task below for the mechanics and
@@ -36,13 +36,13 @@
 #
 # What this playbook deliberately does NOT do: disable the ordinary
 # network. That is a separate, manual step you run yourself
-# afterward (see welkin/custom/provisioning/disable-wifi-ethernet.sh) once
+# afterward (see custom/provisioning/disable-wifi-ethernet.sh) once
 # you've confirmed BLE access actually works — not as the last task
 # here, because a task that cuts the very network carrying this SSH
 # session out from under itself is exactly the kind of "finish the
 # job, then find out it half-finished" failure mode this project
 # tries to avoid elsewhere (Rule 9's sequencing note explains why the
-# ORDER here — create admin_ble before anything about the network
+# ORDER here — create the BLE auth account before anything about the network
 # changes — is what avoids the bootstrap deadlock; it says nothing
 # about the disable step needing to be automatic, and folding it into
 # this same run trades a already-tested, resumable playbook for one
@@ -780,7 +780,7 @@
           - ""
           - "Before going further: confirm BLE auth and enable-bt-network"
           - "actually work from a real phone. ONLY once that's confirmed,"
-          - "run welkin/custom/provisioning/disable-wifi-ethernet.sh by hand to"
+          - "run custom/provisioning/disable-wifi-ethernet.sh by hand to"
           - "permanently disable the ordinary network — deliberately not"
           - "automated here, since it cuts the very network carrying this"
           - "session, and reversing it needs physical access to the device."

@@ -11,8 +11,7 @@
 #   - Exactly one admin, permanent. Admin requires TWO accounts:
 #       <ble-account>  — BLE auth only: nologin shell, no sudo
 #       <ssh-account>  — SSH shell: real shell, sudo group
-#     Account names are your choice. The _ble/_ssh suffix is a
-#     suggestion, not enforced — see README.
+#     Account names are your choice.
 #   - Any number of viewers. Viewer requires ONE account:
 #       <account>      — BLE auth only: nologin shell, no sudo
 #   - Role comes from Linux group membership (admin / viewer).

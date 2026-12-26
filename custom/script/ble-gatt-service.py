@@ -32,7 +32,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Optional
 
 import pam  # type: ignore[import]  # python-pam: installed on-device via Ansible
 
@@ -147,7 +147,7 @@ class SessionStore:
     """Per-BLE-connection auth state; held in memory only, wiped on disconnect (Rule 5/8)."""
 
     def __init__(self) -> None:
-        self._sessions: Dict[str, Session] = {}
+        self._sessions: dict[str, Session] = {}
 
     def get(self, device_addr: str) -> Session:
         return self._sessions.setdefault(device_addr, Session())
@@ -314,9 +314,9 @@ def handle_disconnect(device_addr: str) -> None:
             timeout=SUBPROCESS_BT_DOWN_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
-        logger.error("enable-bt-network teardown timed out for device=%s — NM dispatcher will clean up", device_addr)
+        logger.error("enable-bt-network logout timed out for device=%s — NM dispatcher will clean up", device_addr)
     except subprocess.CalledProcessError as exc:
-        logger.error("enable-bt-network teardown failed for device=%s: %s", device_addr, exc.stderr)
+        logger.error("enable-bt-network logout failed for device=%s: %s", device_addr, exc.stderr)
 
     logger.info("BLE disconnect: device=%s (session cleared)", device_addr)
     sessions.clear(device_addr)
