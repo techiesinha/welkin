@@ -8,14 +8,14 @@
 # disabled it yet. You SSH into the account you created with the
 # device imaging tool.
 #
-# Normal entry point: custom/provisioning/setup.sh <ble-account> <ssh-account> — a single wrapper that
+# Normal entry point: custom/initial-first-run/setup.sh — a single wrapper that
 # installs Ansible if it's missing, runs this playbook, then walks
 # you through the BLE-confirmation and network-disable steps that
 # follow it. Run this file directly only if you want to run just the
 # account/package/config provisioning on its own, without any of
 # setup.sh's surrounding steps:
 #
-#   ansible-playbook -i localhost, -c local custom/provisioning/provision.yml \
+#   ansible-playbook -i localhost, -c local custom/initial-first-run/provision.yml \
 #       --ask-become-pass \
 #       -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
 #
@@ -36,7 +36,7 @@
 #
 # What this playbook deliberately does NOT do: disable the ordinary
 # network. That is a separate, manual step you run yourself
-# afterward (see custom/provisioning/disable-wifi-ethernet.sh) once
+# afterward (see custom/initial-first-run/disable-wifi-ethernet.sh) once
 # you've confirmed BLE access actually works — not as the last task
 # here, because a task that cuts the very network carrying this SSH
 # session out from under itself is exactly the kind of "finish the
@@ -309,6 +309,7 @@
         path: /etc/ssh/sshd_config
         regexp: "^#?AllowUsers\\s"
         line: "AllowUsers {{ admin_ssh_name }}"
+      notify: restart sshd
 
     - name: Set SSH idle-session timeout
       ansible.builtin.lineinfile:
@@ -658,7 +659,7 @@
         mode: "0440"
         validate: "visudo -cf %s"
         content: |
-          # Managed by custom/provisioning/provision.yml — do not edit by hand.
+          # Managed by custom/initial-first-run/provision.yml — do not edit by hand.
           # Rule 7/13: the BLE GATT service runs as an unprivileged
           # account and may escalate to root for exactly this one
           # script with these subcommands only, and nothing else.
@@ -730,7 +731,7 @@
         mode: "0755"
         content: |
           #!/usr/bin/env bash
-          # Managed by custom/provisioning/provision.yml — do not edit by hand.
+          # Managed by custom/initial-first-run/provision.yml — do not edit by hand.
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
@@ -773,12 +774,12 @@
           - ""
           - "Before going further: confirm BLE auth and enable-bt-network"
           - "actually work from a real phone. ONLY once that's confirmed,"
-          - "run custom/provisioning/disable-wifi-ethernet.sh by hand to"
+          - "run custom/initial-first-run/disable-wifi-ethernet.sh by hand to"
           - "permanently disable the ordinary network — deliberately not"
           - "automated here, since it cuts the very network carrying this"
           - "session, and reversing it needs physical access to the device."
           - ""
-          - "(If you ran this playbook via custom/provisioning/setup.sh, it already"
+          - "(If you ran this playbook via custom/initial-first-run/setup.sh, it already"
           - "asks you about this next — just answer its prompt.)"
 
   handlers:

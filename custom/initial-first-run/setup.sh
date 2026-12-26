@@ -43,7 +43,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FIRSTRUN_DONE_FLAG="/opt/welkin/.firstrun-done"
 
 if [[ "$EUID" -ne 0 ]]; then
-    echo "setup.sh: must be run as root (sudo ./setup.sh <ble-account> <ssh-account>)" >&2
+    echo "setup.sh: must be run as root (sudo ./custom/initial-first-run/setup.sh)" >&2
     exit 1
 fi
 
