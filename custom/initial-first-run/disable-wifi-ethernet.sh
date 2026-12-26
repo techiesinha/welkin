@@ -25,6 +25,7 @@
 # Must be run as root.
 
 set -euo pipefail
+export LC_ALL=C.UTF-8
 
 if [[ "$EUID" -ne 0 ]]; then
     echo "disable-wifi-ethernet: must be run as root" >&2

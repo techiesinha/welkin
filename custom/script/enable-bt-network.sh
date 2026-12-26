@@ -160,22 +160,22 @@ cmd_up() {
     # call (which is comprehensive) and at the end of the success path.
     local _bt_trusted=false
     _cmd_up_err_cleanup() {
-        bluetoothctl discoverable off 2>/dev/null || true
-        bluetoothctl pairable off 2>/dev/null || true
+        timeout "$BT_CMD_TIMEOUT" bluetoothctl discoverable off 2>/dev/null || true
+        timeout "$BT_CMD_TIMEOUT" bluetoothctl pairable off 2>/dev/null || true
         if [[ "$_bt_trusted" == "true" ]]; then
-            bluetoothctl untrust "$addr" 2>/dev/null || true
-            bluetoothctl remove "$addr" 2>/dev/null || true
+            timeout "$BT_CMD_TIMEOUT" bluetoothctl untrust "$addr" 2>/dev/null || true
+            timeout "$BT_CMD_TIMEOUT" bluetoothctl remove "$addr" 2>/dev/null || true
         fi
     }
     trap '_cmd_up_err_cleanup' ERR
 
-    bluetoothctl power on
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl power on
     # Best-effort backstop: auto-close discoverability even if the
     # explicit "off" call below never runs (e.g. script killed
     # mid-way) — not fatal if unsupported.
-    bluetoothctl discoverable-timeout "$BT_DISCOVERABLE_TIMEOUT" 2>/dev/null || true
-    bluetoothctl pairable on
-    bluetoothctl discoverable on
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl discoverable-timeout "$BT_DISCOVERABLE_TIMEOUT" 2>/dev/null || true
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl pairable on
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl discoverable on
 
     # Pairing may require a confirmation on the phone itself — best
     # effort here; failure is logged, not fatal, since the actual
@@ -187,8 +187,8 @@ cmd_up() {
 
     # Radio should not stay visible/open longer than needed to
     # establish the link (Rule 8 — minimal standing exposure).
-    bluetoothctl discoverable off
-    bluetoothctl pairable off
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl discoverable off
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl pairable off
 
     # Hard stop: remove any OTHER device that managed to pair during
     # the window above — only the expected address may end up trusted.
@@ -196,7 +196,7 @@ cmd_up() {
 
     # Idempotent: ignore "already exists" if a prior session left a
     # stale profile of the same name.
-    nmcli connection add type bluetooth ifname '*' \
+    timeout "$NMCLI_DOWN_TIMEOUT" nmcli connection add type bluetooth ifname '*' \
         bluetooth.type panu bluetooth.bdaddr "$addr" \
         con-name "$conn" 2>/dev/null || true
     timeout "$NMCLI_UP_TIMEOUT" nmcli connection up "$conn"
@@ -275,17 +275,17 @@ cmd_down() {
         log_action "down: could not determine interface for $addr — check 'iptables -L INPUT -n -v' manually for a leftover SSH-allow rule"
     fi
 
-    nmcli connection down "$conn" 2>/dev/null || true
-    nmcli connection delete "$conn" 2>/dev/null || true
+    timeout "$NMCLI_DOWN_TIMEOUT" nmcli connection down "$conn" 2>/dev/null || true
+    timeout "$NMCLI_DOWN_TIMEOUT" nmcli connection delete "$conn" 2>/dev/null || true
 
-    bluetoothctl disconnect "$addr" 2>/dev/null || true
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl disconnect "$addr" 2>/dev/null || true
     # Fully forget the device — no persistent trust survives a
     # session, matching the decoupled BLE model (Rule 5/8).
-    bluetoothctl untrust "$addr" 2>/dev/null || true
-    bluetoothctl remove "$addr" 2>/dev/null || true
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl untrust "$addr" 2>/dev/null || true
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl remove "$addr" 2>/dev/null || true
 
-    bluetoothctl discoverable off 2>/dev/null || true
-    bluetoothctl pairable off 2>/dev/null || true
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl discoverable off 2>/dev/null || true
+    timeout "$BT_CMD_TIMEOUT" bluetoothctl pairable off 2>/dev/null || true
 
     # Only clear the marker if it's still this device's — never wipe
     # another device's active marker due to a stale/mistaken "down".

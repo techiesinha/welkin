@@ -18,4 +18,4 @@ export LC_ALL=C.UTF-8
 [[ "${PAM_TYPE:-}" == "close_session" ]] || exit 0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-"$SCRIPT_DIR/enable-bt-network.sh" logout
+timeout 90 "$SCRIPT_DIR/enable-bt-network.sh" logout || true

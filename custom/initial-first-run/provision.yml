@@ -236,6 +236,8 @@
           BT_TRUST_TIMEOUT={{ bt_trust_timeout }}
           BT_CONNECT_TIMEOUT={{ bt_connect_timeout }}
           NMCLI_UP_TIMEOUT={{ nmcli_up_timeout }}
+          BT_CMD_TIMEOUT={{ bt_cmd_timeout }}
+          NMCLI_DOWN_TIMEOUT={{ nmcli_down_timeout }}
           SUBPROCESS_BT_UP_TIMEOUT={{ subprocess_bt_up_timeout }}
           SUBPROCESS_BT_DOWN_TIMEOUT={{ subprocess_bt_down_timeout }}
           LOG_TIMESTAMP_FMT={{ log_timestamp_fmt }}
@@ -761,8 +763,8 @@
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
 
           log "PAN connection '$conn' went down (NetworkManager dispatcher) — tearing down now"
-          "$SCRIPT_DIR/enable-bt-network.sh" logout >>"$LOG_FILE" 2>&1 \
-              || log "WARNING: enable-bt-network.sh logout failed from dispatcher hook"
+          timeout 55 "$SCRIPT_DIR/enable-bt-network.sh" logout >>"$LOG_FILE" 2>&1 \
+              || log "WARNING: enable-bt-network.sh logout failed or timed out from dispatcher hook"
 
   post_tasks:
     - name: Provisioning complete — one manual step remains
