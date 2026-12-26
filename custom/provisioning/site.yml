@@ -218,13 +218,16 @@
 
     - name: Write runtime config (single source of truth for all constants)
       ansible.builtin.copy:
-        dest: "{{ welkin_install_dir }}/welkin.conf"
+        dest: "{{ welkin_install_dir }}/app.conf"
         owner: root
         group: "{{ welkin_ble_service_user }}"
         mode: "0640"
         content: |
           # Generated from custom/config.yml — do not edit by hand.
           APP_NAME={{ app_name }}
+          BLE_SERVICE={{ app_name | lower }}-ble
+          SESSION_UNIT_PREFIX={{ app_name | lower }}-session-
+          PAN_CONN_PREFIX={{ app_name | lower }}-pan
           GROUP_ADMIN={{ welkin_group_admin }}
           GROUP_VIEWER={{ welkin_group_viewer }}
           NAME_RE={{ name_re }}
@@ -285,9 +288,9 @@
     # (the first hand-written attempt had a jump-count bug that failed
     # even correct passwords; this is the corrected, tested version).
     # ------------------------------------------------------------------
-    - name: Write dedicated welkin-ble PAM service
+    - name: Write dedicated {{ app_name | lower }}-ble PAM service
       ansible.builtin.copy:
-        dest: /etc/pam.d/welkin-ble
+        dest: /etc/pam.d/{{ app_name | lower }}-ble
         owner: root
         group: root
         mode: "0644"
@@ -647,7 +650,7 @@
     # task loudly and never leaves a broken file in /etc/sudoers.d/.
     - name: Grant the BLE service account sudo rights to enable-bt-network.sh ONLY
       ansible.builtin.copy:
-        dest: /etc/sudoers.d/welkin-ble
+        dest: /etc/sudoers.d/{{ app_name | lower }}-ble
         owner: root
         group: root
         mode: "0440"
@@ -659,9 +662,9 @@
           # script, with exactly these two arguments, and nothing else.
           Defaults!{{ welkin_install_dir }}/custom/script/enable-bt-network.sh !requiretty
           {{ welkin_ble_service_user }} ALL=(root) NOPASSWD: {{ welkin_install_dir }}/custom/script/enable-bt-network.sh up *, {{ welkin_install_dir }}/custom/script/enable-bt-network.sh down *
-    - name: Install welkin-ble systemd unit
+    - name: Install {{ app_name | lower }}-ble systemd unit
       ansible.builtin.copy:
-        dest: /etc/systemd/system/welkin-ble.service
+        dest: /etc/systemd/system/{{ app_name | lower }}-ble.service
         owner: root
         group: root
         mode: "0644"
@@ -696,9 +699,9 @@
           WantedBy=multi-user.target
       notify: reload systemd
 
-    - name: Enable and start welkin-ble service
+    - name: Enable and start {{ app_name | lower }}-ble service
       ansible.builtin.systemd:
-        name: welkin-ble
+        name: "{{ app_name | lower }}-ble"
         enabled: true
         state: started
         daemon_reload: true
@@ -722,7 +725,7 @@
     # names the connection that just went down.
     - name: Install NetworkManager dispatcher hook for classic-BT disconnects
       ansible.builtin.copy:
-        dest: /etc/NetworkManager/dispatcher.d/90-welkin-pan-down
+        dest: /etc/NetworkManager/dispatcher.d/90-{{ app_name | lower }}-pan-down
         owner: root
         group: root
         mode: "0755"
