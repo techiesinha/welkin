@@ -307,7 +307,7 @@ cmd_logout() {
     local addr
     addr="$(read_state_value "$STATE_KEY_ADDR" "$STATE_FILE")"
     if [[ -z "$addr" ]]; then
-        log_action "teardown: no active session — nothing to do"
+        log_action "logout: no active session — nothing to do"
         return 0
     fi
     cmd_down "$addr"

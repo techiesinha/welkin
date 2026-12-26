@@ -5,12 +5,11 @@
 #
 # Called by pam_exec.so on SSH session close (/etc/pam.d/sshd,
 # configured by provision.yml). Tears down any active classic-BT PAN
-# session on logout so the user does not need to wait for the
-# session hard-cap timer or manually turn off BT on their phone.
+# session on logout.
 #
 # Idempotent: exits cleanly if no BT session is active.
-# The NM dispatcher hook and session timer remain as fallbacks for
-# cases where PAM close does not fire (killed session, power loss).
+# The NM dispatcher hook remains as a fallback for cases where PAM
+# close does not fire (killed session, power loss).
 
 set -euo pipefail
 export LC_ALL=C.UTF-8
