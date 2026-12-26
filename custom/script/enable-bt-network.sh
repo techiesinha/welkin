@@ -159,12 +159,16 @@ cmd_up() {
     # a failed 'up'. Cleared explicitly before any deliberate cmd_down
     # call (which is comprehensive) and at the end of the success path.
     local _bt_trusted=false
+    local _iptables_rule_added=false
     _cmd_up_err_cleanup() {
         timeout "$BT_CMD_TIMEOUT" bluetoothctl discoverable off 2>/dev/null || true
         timeout "$BT_CMD_TIMEOUT" bluetoothctl pairable off 2>/dev/null || true
         if [[ "$_bt_trusted" == "true" ]]; then
             timeout "$BT_CMD_TIMEOUT" bluetoothctl untrust "$addr" 2>/dev/null || true
             timeout "$BT_CMD_TIMEOUT" bluetoothctl remove "$addr" 2>/dev/null || true
+        fi
+        if [[ "$_iptables_rule_added" == "true" && -n "${iface:-}" ]]; then
+            iptables -D INPUT -i "$iface" -p tcp --dport "$SSH_PORT" -j ACCEPT 2>/dev/null || true
         fi
     }
     trap '_cmd_up_err_cleanup' ERR
@@ -221,6 +225,7 @@ cmd_up() {
         cmd_down "$addr"
         die "SSH firewall rule failed for $addr — torn back down"
     fi
+    _iptables_rule_added=true
 
     # Record addr/conn/iface for cmd_down and the NM dispatcher.
     {
