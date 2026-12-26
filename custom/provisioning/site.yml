@@ -477,11 +477,11 @@
     # package available), so this config's syntax hasn't been checked
     # with a real `logrotate -d` dry run — only written carefully
     # against logrotate(8)'s documented format. Verify with
-    # `logrotate -d /etc/logrotate.d/welkin` on real hardware before
+    # `logrotate -d /etc/logrotate.d/{{ app_name | lower }}` on real hardware before
     # trusting it unattended.
     - name: Configure log rotation for custom/log/*.log
       ansible.builtin.copy:
-        dest: /etc/logrotate.d/welkin
+        dest: /etc/logrotate.d/{{ app_name | lower }}
         owner: root
         group: root
         mode: "0644"
@@ -499,17 +499,17 @@
 
     - name: Write auditd watch rules for tamper-sensitive files
       ansible.builtin.copy:
-        dest: /etc/audit/rules.d/welkin.rules
+        dest: /etc/audit/rules.d/{{ app_name | lower }}.rules
         owner: root
         group: root
         mode: "0640"
         content: |
-          -w /etc/shadow -p wa -k welkin-identity
-          -w /etc/passwd -p wa -k welkin-identity
-          -w /etc/group -p wa -k welkin-identity
-          -w /etc/sudoers -p wa -k welkin-identity
-          -w /etc/sudoers.d/ -p wa -k welkin-identity
-          -w {{ welkin_install_dir }}/custom/script/ -p wa -k welkin-scripts
+          -w /etc/shadow -p wa -k {{ app_name | lower }}-identity
+          -w /etc/passwd -p wa -k {{ app_name | lower }}-identity
+          -w /etc/group -p wa -k {{ app_name | lower }}-identity
+          -w /etc/sudoers -p wa -k {{ app_name | lower }}-identity
+          -w /etc/sudoers.d/ -p wa -k {{ app_name | lower }}-identity
+          -w {{ welkin_install_dir }}/custom/script/ -p wa -k {{ app_name | lower }}-scripts
       notify: reload auditd rules
 
     - name: Ensure auditd is enabled and running

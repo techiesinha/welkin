@@ -21,10 +21,10 @@
 # side already works per Rule 5).
 #
 # BLE/classic-BT are mutually exclusive by construction, not just by
-# convention: "up" stops the whole welkin-ble systemd service (nobody
-# can reach the BLE auth gate at all while classic BT is active), and
+# convention: "up" stops the BLE service ($BLE_SERVICE, from app.conf) so
+# nobody can reach the BLE auth gate while classic BT is active, and
 # "down" restarts it. "up" also starts a hard-cap transient systemd
-# timer (welkin-session-*.timer) that calls "down" after MAX_SESSION_SECONDS
+# timer (${SESSION_UNIT_PREFIX}*.timer) that calls "down" after MAX_SESSION_SECONDS
 # regardless of activity — "down" cancels it if it hasn't fired yet.
 #
 # Usage:
@@ -61,7 +61,7 @@ fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
-# Session state file — shared with the NM dispatcher (90-welkin-pan-down).
+# Session state file — shared with the NM dispatcher hook (90-{app_name}-pan-down).
 # Written on 'up', read by 'down' and the dispatcher, deleted by 'down'.
 # Keys: addr, conn, iface.
 STATE_FILE="$LOG_DIR/pan-state"
@@ -234,10 +234,10 @@ cmd_up() {
     # BLE and classic BT never run at the same time (stated platform
     # constraint — avoids radio contention on the shared combo chip).
     # Dispatched via systemd-run rather than a direct `systemctl stop`:
-    # this script runs as a descendant of welkin-ble.service's own
-    # process tree (invoked via sudo from ble-gatt-service.py, which
-    # IS that service) — a direct `systemctl stop welkin-ble` from
-    # inside that same cgroup risks this very script being SIGTERM'd
+    # this script runs as a descendant of $BLE_SERVICE's own process
+    # tree (invoked via sudo from ble-gatt-service.py, which IS that
+    # service) — a direct `systemctl stop $BLE_SERVICE` from inside
+    # that same cgroup risks this very script being SIGTERM'd
     # by its own stop request before it finishes exiting, which would
     # make Python's subprocess.run see a killed/non-zero exit and
     # wrongly treat an otherwise-successful "up" as a failure.
@@ -309,7 +309,7 @@ cmd_down() {
 
     # Restart BLE now that classic BT is down. Goes through systemd-run
     # for the same cgroup-decoupling reason explained in cmd_up: callers
-    # may be descendants of welkin-ble.service itself (ble-gatt-service.py
+    # may be descendants of $BLE_SERVICE itself (ble-gatt-service.py
     # disconnect path), and a direct systemctl start from inside that
     # cgroup would race with the service's own lifecycle.
     systemd-run --no-block --quiet --collect "$SYSTEMCTL" start "$BLE_SERVICE" \
