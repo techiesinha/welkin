@@ -334,6 +334,20 @@
         line: "PermitRootLogin no"
       notify: restart sshd
 
+    # Tear down the classic-BT session on logout. pam_exec.so fires
+    # session-teardown.sh when PAM closes the SSH session — whether the
+    # user typed 'logout', the connection dropped, or the idle timer
+    # fired. Runs as root (sshd's parent process, which calls
+    # pam_close_session, is root). The NM dispatcher and session hard-cap
+    # timer remain as fallbacks for the cases PAM can't cover.
+    - name: Wire session-teardown.sh into PAM sshd session close
+      ansible.builtin.lineinfile:
+        path: /etc/pam.d/sshd
+        regexp: "pam_exec.*session-teardown"
+        line: "session optional pam_exec.so quiet {{ welkin_install_dir }}/custom/script/session-teardown.sh"
+        state: present
+      notify: restart sshd
+
     - name: Kill all user session processes on logout or disconnect
       ansible.builtin.lineinfile:
         path: /etc/systemd/logind.conf
