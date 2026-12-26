@@ -78,4 +78,4 @@ echo "=== Welkin first-run complete ==="
 echo "System provisioning done."
 echo "SSH in and run setup.sh to create accounts, verify BLE, and cut the network:"
 echo
-echo "  sudo $SCRIPT_DIR/setup.sh <ble-account> <ssh-account>"
+echo "  sudo $SCRIPT_DIR/setup.sh"
