@@ -581,10 +581,9 @@
     # block used to prompt the operator for a password every time,
     # then discard it and hard-fail the whole play, because
     # manage-users.sh's own error for "this exact admin already
-    # exists" ("<name>_ble already exists") doesn't match the
-    # substring this task's failed_when was watching for ("an admin
-    # already exists" — only emitted when a DIFFERENT admin already
-    # exists). The pre-check task below makes a same-name re-run a
+    # exists" ("already exists") doesn't match the substring this
+    # task's failed_when was watching for ("an admin already exists"
+    # — only emitted when a DIFFERENT admin already exists). The pre-check task below makes a same-name re-run a
     # clean, silent no-op instead: no wasted password prompt, no
     # failure, and the rest of the playbook (package/PAM/sshd/auditd
     # config) still re-applies normally either way.
