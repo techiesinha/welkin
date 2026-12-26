@@ -27,7 +27,7 @@
 #      install the tool that runs the playbook.
 #   2. Runs the provisioning playbook (provision.yml). Partway through,
 #      IT will stop and ask you to type and confirm a password for
-#      admin_ble. That's not this script asking — it's the
+#      the BLE auth account. That's not this script asking — it's the
 #      playbook's own ansible.builtin.pause tasks (see provision.yml's
 #      header comment for why that step is genuinely interactive and
 #      not something a script can fill in for you).
@@ -45,7 +45,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ "$EUID" -ne 0 ]]; then
-    echo "setup.sh: must be run as root (sudo ./setup.sh <admin-name>)" >&2
+    echo "setup.sh: must be run as root (sudo ./setup.sh <ble-account> <ssh-account>)" >&2
     exit 1
 fi
 

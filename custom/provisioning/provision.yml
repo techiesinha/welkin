@@ -668,9 +668,9 @@
           # Managed by custom/provisioning/provision.yml — do not edit by hand.
           # Rule 7/13: the BLE GATT service runs as an unprivileged
           # account and may escalate to root for exactly this one
-          # script, with exactly these two arguments, and nothing else.
+          # script with these subcommands only, and nothing else.
           Defaults!{{ install_dir }}/custom/script/enable-bt-network.sh !requiretty
-          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/custom/script/enable-bt-network.sh up *, {{ install_dir }}/custom/script/enable-bt-network.sh down *
+          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/custom/script/enable-bt-network.sh up *, {{ install_dir }}/custom/script/enable-bt-network.sh down *, {{ install_dir }}/custom/script/enable-bt-network.sh logout
     - name: Install {{ app_name | lower }}-ble systemd unit
       ansible.builtin.copy:
         dest: /etc/systemd/system/{{ app_name | lower }}-ble.service
@@ -688,7 +688,7 @@
           User={{ ble_service_user }}
           Group={{ ble_service_user }}
           ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ app_name | lower }}-ble
-          ExecStartPre={{ install_dir }}/custom/script/enable-bt-network.sh logout
+          ExecStartPre=/usr/bin/sudo {{ install_dir }}/custom/script/enable-bt-network.sh logout
           ExecStart=/usr/bin/python3 {{ install_dir }}/custom/script/ble-gatt-service.py
           Restart=on-failure
           RestartSec={{ ble_service_restart_sec }}
@@ -725,7 +725,7 @@
     # goes down, reacting in roughly a second.
     #
     # Safe to fire even when the connection was already torn down
-    # deliberately moments earlier: enable-bt-network.sh teardown is
+    # deliberately moments earlier: enable-bt-network.sh logout is
     # idempotent (every step is a no-op if there's nothing left to do),
     # and this script only acts at all if its own state file still
     # names the connection that just went down.
@@ -768,7 +768,7 @@
 
           log "PAN connection '$conn' went down (NetworkManager dispatcher) — tearing down now"
           "$SCRIPT_DIR/enable-bt-network.sh" logout >>"$LOG_FILE" 2>&1 \
-              || log "WARNING: enable-bt-network.sh teardown failed from dispatcher hook"
+              || log "WARNING: enable-bt-network.sh logout failed from dispatcher hook"
 
   post_tasks:
     - name: Provisioning complete — one manual step remains
