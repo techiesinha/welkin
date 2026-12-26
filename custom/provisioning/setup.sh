@@ -37,7 +37,7 @@
 #      disable-temporary-network.sh — the one genuinely irreversible
 #      step (cutting ordinary WiFi/Ethernet). It asks its own "type
 #      yes" confirmation too; that's deliberate double-asking for a
-#      step you can't undo without physical access to the Pi.
+#      step you can't undo without physical access to the device.
 
 set -euo pipefail
 
@@ -90,7 +90,7 @@ echo "Before going further: take out your phone, pair/connect over"
 echo "Bluetooth, and confirm BLE access actually works end to end."
 echo "Do NOT continue until you've verified this — once the ordinary"
 echo "network is disabled next, undoing it needs physical access to"
-echo "this Pi (monitor+keyboard, or re-flashing the SD card)."
+echo "this device (monitor+keyboard, or re-flashing the SD card)."
 echo
 read -r -p "Have you confirmed BLE access works from your phone? Type 'yes' to continue: " confirm
 if [[ "$confirm" != "yes" ]]; then
@@ -104,4 +104,4 @@ fi
 echo
 echo "=== Done ==="
 echo "admin_ble and admin_ssh are set up, and the ordinary network is now disabled."
-echo "From here on, this Pi is reachable only over Bluetooth."
+echo "From here on, this device is reachable only over Bluetooth."

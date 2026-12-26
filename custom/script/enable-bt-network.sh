@@ -118,7 +118,7 @@ reject_unexpected_pairings() {
     # bluetoothctl's "pairable"/"discoverable" states are controller-
     # wide, not scoped to one MAC address -- so during the window
     # they're on, ANY nearby device (phone, laptop, anything) could
-    # pair with the Pi, not just the one we're trying to pair with.
+    # pair with the device, not just the one we're trying to pair with.
     # This is the hard stop for that: once pairing is done, remove
     # anything that paired that ISN'T the one address we expected, so
     # no other device is left trusted.

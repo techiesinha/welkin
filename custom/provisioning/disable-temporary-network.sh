@@ -3,7 +3,7 @@
 #
 # disable-temporary-network.sh
 #
-# Permanently disables the Pi's ordinary WiFi/Ethernet networking
+# Permanently disables the device's ordinary WiFi/Ethernet networking
 # (Rule 9's "temporary network"), leaving Bluetooth — BLE plus the
 # PAN connection NetworkManager brings up for enable-bt-network.sh —
 # as the only way to reach this device from here on.
@@ -11,7 +11,7 @@
 # Deliberately NOT part of site.yml's automated run — see that
 # playbook's header comment. This command cuts the very network
 # carrying whatever SSH session is used to run it, and reversing it
-# needs physical access to the Pi (monitor+keyboard, or re-flashing).
+# needs physical access to the device (monitor+keyboard, or re-flashing).
 # That makes it a deliberate, unhurried, manual step, not something
 # to fold into an unattended playbook run. Run it by hand, AFTER —
 # not before — confirming BLE auth and enable-bt-network actually
@@ -33,7 +33,7 @@ fi
 
 cat <<'EOF'
 This will permanently disable ordinary WiFi/Ethernet networking.
-From then on, the ONLY way to reach this Pi is:
+From then on, the ONLY way to reach this device is:
   BLE auth -> enable-bt-network -> Bluetooth PAN (Rule 8).
 
 Have you already confirmed, from a real phone, that BLE auth and
@@ -64,4 +64,4 @@ nmcli -t -f TYPE,NAME connection show --active \
         nmcli connection down "$name"
     done
 
-echo "Ordinary networking disabled. This Pi is reachable only via BLE from here on."
+echo "Ordinary networking disabled. This device is reachable only via BLE from here on."

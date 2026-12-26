@@ -43,7 +43,6 @@ nmcli_up_timeout: 30
 # ----- BLE service subprocess timeouts (seconds) -----
 subprocess_bt_up_timeout: 60
 subprocess_bt_down_timeout: 30
-subprocess_suffix_timeout: 10
 
 # ----- BLE service systemd settings -----
 ble_service_restart_sec: 5        # seconds before systemd restarts the service on failure

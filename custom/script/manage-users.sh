@@ -17,17 +17,11 @@
 #       <account>      — BLE auth only: nologin shell, no sudo
 #   - Role comes from Linux group membership (admin / viewer).
 #     ble-gatt-service.py reads this after a successful PAM auth.
-#   - Accounts can be temporarily frozen with 'disable' (password-lock
-#     via usermod -L — a static string check, not date-based, so it
-#     works correctly on a device with no reliable clock).
 #
 # Usage:
 #   manage-users.sh add-admin <ble-account> <ssh-account>
 #   manage-users.sh add-viewer    <account>
 #   manage-users.sh remove        <account>
-#   manage-users.sh disable       <account>
-#   manage-users.sh enable        <account>
-#   manage-users.sh reset-password <account>
 #
 # Must be run as root.
 
@@ -129,8 +123,8 @@ cmd_add_admin() {
 
     # SSH account: real shell, sudo.
     if account_exists "$ssh_acct"; then
-        # Reuse a pre-existing account (e.g. the one created in Raspberry Pi
-        # Imager during flashing). Verify sudo membership — the one structural
+        # Reuse a pre-existing account (e.g. the one created by the device
+        # imaging tool during flashing). Verify sudo membership — the one structural
         # requirement — and add it if missing.
         if id -nG -- "$ssh_acct" | tr ' ' '\n' | grep -qx sudo; then
             log_action "add-admin: $ssh_acct already existed (sudo already set) — reused"
@@ -174,49 +168,17 @@ cmd_remove() {
     fi
 }
 
-cmd_disable() {
-    local account="$1"
-    if ! account_exists "$account"; then
-        die "account '$account' does not exist"
-    fi
-    usermod -L -- "$account"
-    log_action "disable: '$account'"
-    echo "Disabled '$account' (reversible — run 'enable $account' to restore)"
-}
-
-cmd_enable() {
-    local account="$1"
-    if ! account_exists "$account"; then
-        die "account '$account' does not exist"
-    fi
-    usermod -U -- "$account"
-    log_action "enable: '$account'"
-    echo "Enabled '$account'"
-}
-
-cmd_reset_password() {
-    local account="$1"
-    if ! account_exists "$account"; then
-        die "account '$account' does not exist"
-    fi
-    set_password_interactive "$account"
-    log_action "reset-password: '$account'"
-}
-
 require_root
 
 case "${1:-}" in
-    add-admin)      [[ $# -eq 3 ]] || die "usage: add-admin <ble-account> <ssh-account>"; cmd_add_admin "$2" "$3" ;;
-    add-viewer)     [[ $# -eq 2 ]] || die "usage: add-viewer <account>"; cmd_add_viewer "$2" ;;
-    remove)         [[ $# -eq 2 ]] || die "usage: remove <account>"; cmd_remove "$2" ;;
-    disable)        [[ $# -eq 2 ]] || die "usage: disable <account>"; cmd_disable "$2" ;;
-    enable)         [[ $# -eq 2 ]] || die "usage: enable <account>"; cmd_enable "$2" ;;
-    reset-password) [[ $# -eq 2 ]] || die "usage: reset-password <account>"; cmd_reset_password "$2" ;;
+    add-admin)  [[ $# -eq 3 ]] || die "usage: add-admin <ble-account> <ssh-account>"; cmd_add_admin "$2" "$3" ;;
+    add-viewer) [[ $# -eq 2 ]] || die "usage: add-viewer <account>"; cmd_add_viewer "$2" ;;
+    remove)     [[ $# -eq 2 ]] || die "usage: remove <account>"; cmd_remove "$2" ;;
     *)
         echo "Usage: $0 <command> [args]" >&2
         echo "  Commands: add-admin <ble-account> <ssh-account>" >&2
         echo "            add-viewer <account>" >&2
-        echo "            remove | disable | enable | reset-password <account>" >&2
+        echo "            remove <account>" >&2
         exit 1
         ;;
 esac
