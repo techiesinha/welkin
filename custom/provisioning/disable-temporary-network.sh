@@ -52,8 +52,13 @@ nmcli radio wifi off
 # Bring down any active wired profiles too (disconnects the
 # NetworkManager-managed connection; leaves the physical interface
 # itself untouched).
-nmcli -t -f NAME,TYPE connection show --active \
-    | awk -F: '$2 == "802-3-ethernet" { print $1 }' \
+# TYPE is listed first so grep can anchor on it without being confused
+# by colons that may appear in connection NAMEs. sed then strips the
+# TYPE prefix and unescapes any \: sequences nmcli emits for literal
+# colons in the name.
+nmcli -t -f TYPE,NAME connection show --active \
+    | grep '^802-3-ethernet:' \
+    | sed 's/^802-3-ethernet://; s/\\:/:/g' \
     | while IFS= read -r name; do
         nmcli connection down "$name"
     done

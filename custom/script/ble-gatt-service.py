@@ -71,13 +71,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, Optional
 
-import fcntl
+import fcntl  # type: ignore[import]  # Unix-only stdlib; not available on Windows
 import os
 import re
 import sys
 
-import grp
-import pam  # python-pam: relays PAM's yes/no answer only (Rule 2)
+import grp  # type: ignore[import]  # Unix-only stdlib; not available on Windows
+import pam  # type: ignore[import]  # python-pam: installed on-device via Ansible; not available in dev env
 
 # --------------------------------------------------------------------
 # Paths and constants
@@ -90,17 +90,43 @@ ENABLE_BT_SCRIPT = SCRIPT_DIR / "enable-bt-network.sh"
 GENERATE_SUFFIX_SCRIPT = SCRIPT_DIR / "generate-ble-suffix.sh"
 LOCK_FILE = LOG_DIR / "ble-gatt-service.lock"
 
-GROUP_ADMIN = "admin"
-GROUP_VIEWER = "viewer"
+_CONF_FILE = SCRIPT_DIR.parent.parent / "welkin.conf"
 
-# Stated platform limit, not something this code measured — the Pi's
-# BLE controller/BlueZ stack supports a maximum of 5 simultaneous BLE
-# connections. Enforced here as a clean, logged application-level cap
-# (SessionStore.at_capacity) so a 6th connection gets an explained
-# denial rather than whatever raw behavior the controller/BlueZ falls
-# back to at its own limit — the two aren't necessarily the same
-# failure mode, and this one is at least ours to control and log.
-MAX_BLE_CONNECTIONS = 5
+def _load_conf(path: Path) -> dict[str, str]:
+    conf: dict[str, str] = {}
+    try:
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith('#'):
+                key, sep, val = line.partition('=')
+                if sep:
+                    conf[key.strip()] = val.strip()
+    except OSError as exc:
+        print(f"welkin-ble: cannot read {path}: {exc}", file=sys.stderr)
+        sys.exit(1)
+    return conf
+
+def _str(conf: dict[str, str], key: str) -> str:
+    if key not in conf:
+        print(f"welkin-ble: {_CONF_FILE}: missing key '{key}'", file=sys.stderr)
+        sys.exit(1)
+    return conf[key]
+
+def _int(conf: dict[str, str], key: str) -> int:
+    val = _str(conf, key)
+    try:
+        return int(val)
+    except ValueError:
+        print(f"welkin-ble: {_CONF_FILE}: '{key}' = '{val}' is not an integer", file=sys.stderr)
+        sys.exit(1)
+
+_conf = _load_conf(_CONF_FILE)
+GROUP_ADMIN                = _str(_conf, "GROUP_ADMIN")
+GROUP_VIEWER               = _str(_conf, "GROUP_VIEWER")
+MAX_BLE_CONNECTIONS        = _int(_conf, "MAX_BLE_CONNECTIONS")
+SUBPROCESS_BT_UP_TIMEOUT   = _int(_conf, "SUBPROCESS_BT_UP_TIMEOUT")
+SUBPROCESS_BT_DOWN_TIMEOUT = _int(_conf, "SUBPROCESS_BT_DOWN_TIMEOUT")
+SUBPROCESS_SUFFIX_TIMEOUT  = _int(_conf, "SUBPROCESS_SUFFIX_TIMEOUT")
 
 # Dedicated PAM service name (not "login" or "sshd") so BLE auth
 # attempts are distinguishable in system logs (Rule 14) and so its
@@ -134,13 +160,10 @@ def verify_pam_service_configured() -> None:
     pam_d_file = Path("/etc/pam.d") / PAM_SERVICE
     if not pam_d_file.is_file():
         print(
-            f"welkin-ble: refusing to start — {pam_d_file} does not exist. "
-            f"PAM_SERVICE is '{PAM_SERVICE}' in this script but site.yml's "
-            "'Write dedicated welkin-ble PAM service' task writes a "
-            "differently-named file (or hasn't run yet) — without this "
-            "check, PAM would silently authenticate through "
-            "/etc/pam.d/other instead, which on a stock Debian system "
-            "means no pam_faillock lockout tuning for BLE auth at all.",
+            f"welkin-ble: {pam_d_file} missing — refusing to start.\n"
+            f"PAM_SERVICE='{PAM_SERVICE}' has no /etc/pam.d file.\n"
+            "Run site.yml first; without it PAM falls back to\n"
+            "/etc/pam.d/other and pam_faillock is silently skipped.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -172,10 +195,8 @@ def acquire_single_instance_lock() -> None:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         print(
-            "welkin-ble: another instance is already running "
-            f"(lock held on {LOCK_FILE}) — this service is managed by "
-            "systemd; use 'systemctl restart welkin-ble' instead of "
-            "running this script by hand.",
+            f"welkin-ble: already running (lock: {LOCK_FILE}).\n"
+            "Use 'systemctl restart welkin-ble', not this script.",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -255,9 +276,9 @@ def get_role(username: str) -> Optional[str]:
         viewer_members = []
 
     if username in admin_members:
-        return "admin"
+        return GROUP_ADMIN
     if username in viewer_members:
-        return "viewer"
+        return GROUP_VIEWER
     return None
 
 
@@ -281,6 +302,12 @@ class SessionStore:
 
     def clear(self, device_addr: str) -> None:
         self._sessions.pop(device_addr, None)
+
+    def peek(self, device_addr: str) -> Optional[Session]:
+        """Read-only lookup — does not create a slot if the device is unknown.
+        Use for characteristic reads/writes where unauthenticated access
+        must not consume a session slot."""
+        return self._sessions.get(device_addr)
 
     def at_capacity(self, device_addr: str) -> bool:
         """Hard cap on concurrent BLE connections (platform limit —
@@ -404,8 +431,8 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
 def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
     """data-pull read — any authenticated role, admin or viewer
     (Rule 7/8). Returns None if the connection hasn't authenticated."""
-    session = sessions.get(device_addr)
-    if session.role is None:
+    session = sessions.peek(device_addr)
+    if session is None or session.role is None:
         logger.warning("data-pull rejected: device=%s not authenticated", device_addr)
         return None
 
@@ -420,15 +447,18 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
     (2) its role is admin. Either check failing rejects the write
     outright — matching Rule 7's write-handler requirement exactly.
     """
-    session = sessions.get(device_addr)
-    if session.role is None:
+    session = sessions.peek(device_addr)
+    if session is None or session.role is None:
         logger.warning("enable-bt-network rejected: device=%s not authenticated", device_addr)
         return False
-    if session.role != "admin":
+    if session.role != GROUP_ADMIN:
         logger.warning(
             "enable-bt-network rejected: user='%s' role=%s is not admin", session.username, session.role
         )
         return False
+    if session.bt_network_up:
+        logger.info("enable-bt-network: already up for device=%s — ignoring duplicate write", device_addr)
+        return True
 
     try:
         subprocess.run(
@@ -436,7 +466,11 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
             check=True,
             capture_output=True,
             text=True,
+            timeout=SUBPROCESS_BT_UP_TIMEOUT,
         )
+    except subprocess.TimeoutExpired:
+        logger.error("enable-bt-network up timed out for device=%s", device_addr)
+        return False
     except subprocess.CalledProcessError as exc:
         logger.error("enable-bt-network up failed for device=%s: %s", device_addr, exc.stderr)
         return False
@@ -453,6 +487,7 @@ def handle_disconnect(device_addr: str) -> None:
     session entirely regardless — auth invalidates on disconnect
     (Rule 5), not on a timer.
     """
+    device_addr = normalize_device_identifier(device_addr)
     session = sessions.get(device_addr)
     if session.bt_network_up:
         try:
@@ -461,8 +496,15 @@ def handle_disconnect(device_addr: str) -> None:
                 check=True,
                 capture_output=True,
                 text=True,
+                timeout=SUBPROCESS_BT_DOWN_TIMEOUT,
             )
             logger.info("enable-bt-network torn down on disconnect: device=%s", device_addr)
+        except subprocess.TimeoutExpired:
+            logger.error(
+                "enable-bt-network down timed out for device=%s — BT PAN may still be up; "
+                "idle-checker or NM dispatcher will clean up",
+                device_addr,
+            )
         except subprocess.CalledProcessError as exc:
             logger.error("enable-bt-network down failed for device=%s: %s", device_addr, exc.stderr)
 
@@ -483,7 +525,7 @@ def get_local_name() -> str:
     """Broadcast name WELKIN_<suffix> (Rule 11), suffix derived fresh
     every start via generate-ble-suffix.sh — never stored."""
     result = subprocess.run(
-        [str(GENERATE_SUFFIX_SCRIPT)], capture_output=True, text=True, check=True
+        [str(GENERATE_SUFFIX_SCRIPT)], capture_output=True, text=True, check=True, timeout=SUBPROCESS_SUFFIX_TIMEOUT
     )
     suffix = result.stdout.strip()
     return f"WELKIN_{suffix}"
@@ -500,7 +542,14 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     from bluezero import peripheral, adapter  # type: ignore
 
     local_name = get_local_name()
-    adapter_address = list(adapter.Adapter.available())[0].address
+    adapters = list(adapter.Adapter.available())
+    if not adapters:
+        print(
+            "welkin-ble: no Bluetooth adapter found (powered? BlueZ running?)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    adapter_address = adapters[0].address
 
     ble_peripheral = peripheral.Peripheral(adapter_address, local_name=local_name)
 

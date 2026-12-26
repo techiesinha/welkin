@@ -67,8 +67,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOG_DIR="$SCRIPT_DIR/../log"
 LOG_FILE="$LOG_DIR/manage-users.log"
 
-GROUP_ADMIN="admin"
-GROUP_VIEWER="viewer"
+CONFIG_FILE="$SCRIPT_DIR/../../welkin.conf"
+if [[ ! -r "$CONFIG_FILE" ]]; then
+    echo "manage-users: config not found: $CONFIG_FILE — run setup.sh first" >&2
+    exit 1
+fi
+# shellcheck source=/dev/null
+source "$CONFIG_FILE"
 
 # --- logging (Rule 14: custom scripts log their own actions to
 # custom/log/<name>; never log secrets/passwords, only metadata) ---
@@ -107,12 +112,13 @@ validate_name() {
     if [[ -z "$name" ]]; then
         die "account name stem cannot be empty"
     fi
-    # Lowercase letters/digits/underscore/hyphen, must start with a
-    # letter, max 27 chars — leaves room for the longest suffix
-    # (_admin's "_ssh"/"_ble" is 4 chars) within the traditional
-    # 32-character Linux username limit, with a small margin.
-    if [[ ! "$name" =~ ^[a-z][a-z0-9_-]{0,26}$ ]]; then
-        die "'$name' is not a valid account name stem — use lowercase letters, digits, '_' or '-', starting with a letter, 27 characters or fewer"
+    # Regex from welkin.conf (NAME_RE): lowercase letters/digits/
+    # underscore/hyphen, starts with a letter, max 27 chars — leaves
+    # room for the _ble/_ssh suffix within Linux's 32-char username
+    # limit. Variable unquoted on the right side of =~ deliberately:
+    # quoting it would make bash treat it as a literal string, not regex.
+    if [[ ! "$name" =~ $NAME_RE ]]; then
+        die "invalid name '$name' — a-z/0-9/_/- only, starts with a letter, max 27 chars"
     fi
 }
 
@@ -193,7 +199,7 @@ set_password_interactive() {
     local account="$1"
     echo "Setting password for $account:"
     if ! passwd -- "$account"; then
-        die "password not set for '$account' — passwd rejected it or was interrupted; try again"
+        die "password not set for '$account' — passwd rejected or interrupted"
     fi
 }
 
@@ -223,7 +229,7 @@ cmd_add_ble_admin() {
     local existing
     existing="$(current_admin)"
     if [[ -n "$existing" && "$existing" != "$name" ]]; then
-        die "an admin already exists (${existing}_ble/${existing}_ssh) — there is no admin-swap command by design (Rule 7); remove it first with 'remove ${existing}' if it genuinely needs replacing"
+        die "admin already exists (${existing}) — run 'remove ${existing}' first"
     fi
     create_ble_account "$name" "$GROUP_ADMIN"
 
@@ -278,7 +284,7 @@ try_remove_one() {
         return 0
     fi
     echo "manage-users: could not remove '$acct': $err" >&2
-    echo "manage-users: this usually means '$acct' has an active login session or running process — log it out (or reboot), then retry" >&2
+    echo "manage-users: '$acct' may have an active session — log out (or reboot) then retry" >&2
     return 1
 }
 
@@ -308,7 +314,7 @@ cmd_remove() {
         die "no account found for '$name' (${name}_ble / ${name}_ssh)"
     fi
     if [[ "$failed_any" -ne 0 ]]; then
-        die "'$name': one or more accounts could not be removed (see above) — re-run 'remove $name' once resolved"
+        die "'$name': removal incomplete (see above) — re-run 'remove $name' once resolved"
     fi
     echo "Removed account(s) for '$name'"
 }
@@ -359,7 +365,9 @@ case "${1:-}" in
     enable)          [[ $# -eq 2 ]] || die "usage: enable <account>"; cmd_enable "$2" ;;
     reset-password)  [[ $# -eq 2 ]] || die "usage: reset-password <account>"; cmd_reset_password "$2" ;;
     *)
-        echo "Usage: $0 {add-ble-admin|add-viewer|remove|disable|enable|reset-password} <name>" >&2
+        echo "Usage: $0 <command> <name>" >&2
+        echo "  Commands: add-ble-admin | add-viewer | remove" >&2
+        echo "            disable | enable | reset-password" >&2
         exit 1
         ;;
 esac
