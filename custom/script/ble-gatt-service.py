@@ -54,7 +54,7 @@ _PROG      = Path(__file__).stem  # used in bootstrap error messages before conf
 def _load_conf(path: Path) -> dict[str, str]:
     conf: dict[str, str] = {}
     try:
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding='utf-8').splitlines():
             line = line.strip()
             if line and not line.startswith('#'):
                 key, sep, val = line.partition('=')
@@ -290,7 +290,7 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
     try:
         subprocess.run(
             ["sudo", str(ENABLE_BT_SCRIPT), "up", device_addr],
-            check=True, capture_output=True, text=True,
+            check=True, capture_output=True, text=True, encoding='utf-8',
             timeout=SUBPROCESS_BT_UP_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
@@ -313,7 +313,7 @@ def handle_disconnect(device_addr: str) -> None:
         try:
             subprocess.run(
                 ["sudo", str(ENABLE_BT_SCRIPT), "logout"],
-                check=True, capture_output=True, text=True,
+                check=True, capture_output=True, text=True, encoding='utf-8',
                 timeout=SUBPROCESS_BT_DOWN_TIMEOUT,
             )
         except subprocess.TimeoutExpired:

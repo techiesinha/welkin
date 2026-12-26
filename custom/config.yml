@@ -31,6 +31,8 @@ bt_pair_timeout: 20
 bt_trust_timeout: 10
 bt_connect_timeout: 20
 nmcli_up_timeout: 30
+bt_cmd_timeout: 10        # individual bluetoothctl commands (power, discoverable, disconnect, etc.)
+nmcli_down_timeout: 10    # nmcli connection down / delete
 
 # ----- BLE service subprocess timeouts (seconds) -----
 subprocess_bt_up_timeout: 90
