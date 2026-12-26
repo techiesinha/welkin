@@ -41,35 +41,35 @@ surface, and not running anything that doesn't need to run.
 
 ## Files
 
-- **`custom/script/ble-gatt-service.py`** — the BLE GATT server. Handles
+- **`setup/script/ble-gatt-service.py`** — the BLE GATT server. Handles
   PAM authentication, role lookup, and the dead-man's switch teardown on
   BLE disconnect. Exposes three characteristics: `auth` (write),
   `data-pull` (read, any role), `enable-bt-network` (write, admin only).
-- **`custom/script/enable-bt-network.sh`** — brings up or tears down the
+- **`setup/script/enable-bt-network.sh`** — brings up or tears down the
   classic-BT PAN for one authenticated device. Hard cap of 1 concurrent
   classic-BT session. Opens a per-interface SSH firewall rule on `up`,
   removes it on `down`.
-- **`custom/script/manage-users.sh`** — creates and manages the two account
+- **`setup/script/manage-users.sh`** — creates and manages the two account
   types. Admin requires a BLE auth account (nologin, in the `admin` group)
   and an SSH account (real shell, sudo). Viewer requires only a BLE auth
   account (in the `viewer` group). Account names are your choice.
-- **`custom/initial-first-run/firstrun.sh`** — non-interactive phase: installs
+- **`setup/initial-first-run/firstrun.sh`** — non-interactive phase: installs
   packages, configures PAM/SSH/firewall, creates the BLE service account, deploys
   scripts to `/opt/welkin/`, starts the BLE GATT unit. Needs no account names.
   Can run unattended on first boot via Pi Imager's custom first-run mechanism.
   Called automatically by `setup.sh` if not already done.
-- **`custom/initial-first-run/setup.sh`** — interactive phase and single entry
+- **`setup/initial-first-run/setup.sh`** — interactive phase and single entry
   point for first-time provisioning. Calls `firstrun.sh` if needed, then handles
   admin account creation (interactive password entry), BLE verification, network
   cutover, and cleanup. Deletes the entire `initial-first-run/` directory when
   done — provisioning scripts have no further purpose on the device.
-- **`custom/initial-first-run/provision.yml`** — the Ansible playbook. Tasks
+- **`setup/initial-first-run/provision.yml`** — the Ansible playbook. Tasks
   tagged `account-setup` require account names and are run only by `setup.sh`.
   All other tasks run via `firstrun.sh` with no account names needed.
-- **`custom/initial-first-run/disable-wifi-ethernet.sh`** — disables ordinary
+- **`setup/initial-first-run/disable-wifi-ethernet.sh`** — disables ordinary
   WiFi/Ethernet. Called by `setup.sh` after BLE verification. Irreversible
   without physical access to the device.
-- **`custom/config.yml`** — the single source of truth for all configurable
+- **`setup/config.yml`** — the single source of truth for all configurable
   values (timeouts, limits, port numbers, PAM policy). Edit this and re-run
   `setup.sh` to apply any change.
 
@@ -174,7 +174,7 @@ cd ~/welkin
 ### Step 4 — run setup
 
 ```bash
-sudo ./custom/initial-first-run/setup.sh
+sudo ./setup/initial-first-run/setup.sh
 ```
 
 The script prompts for two account names and then runs everything. Here is the
@@ -266,7 +266,7 @@ This path runs `firstrun.sh` unattended before you SSH in. It is optional and
 more involved than the standard path above.
 
 **Requirements:**
-- The full repo (at minimum `custom/initial-first-run/`) must be present on
+- The full repo (at minimum `setup/initial-first-run/`) must be present on
   the SD card's root filesystem before first boot. Pi Imager embeds only the
   first-run script itself — it does not include the rest of the repo. Without
   `provision.yml` on the device, `firstrun.sh` fails immediately.
@@ -298,7 +298,7 @@ more involved than the standard path above.
 
    # Strip the trailing exit line, append welkin's script, re-add exit.
    grep -v '^exit' "$BOOTFS/firstrun.sh" > /tmp/firstrun-combined.sh
-   cat welkin/custom/initial-first-run/firstrun.sh >> /tmp/firstrun-combined.sh
+   cat welkin/setup/initial-first-run/firstrun.sh >> /tmp/firstrun-combined.sh
    echo 'exit 0' >> /tmp/firstrun-combined.sh
    cp /tmp/firstrun-combined.sh "$BOOTFS/firstrun.sh"
    ```
@@ -318,7 +318,7 @@ more involved than the standard path above.
    ```bash
    ssh <username>@<hostname>.local
    cd ~/welkin
-   sudo ./custom/initial-first-run/setup.sh
+   sudo ./setup/initial-first-run/setup.sh
    ```
 
    It will prompt for account names and skip Phase 1 (already done).
@@ -355,13 +355,13 @@ ordinary networking, mount the SD card on a laptop and either:
 
 ```bash
 # Add a viewer (BLE auth only, no SSH)
-sudo /opt/welkin/custom/script/manage-users.sh add-viewer <account>
+sudo /opt/welkin/setup/script/manage-users.sh add-viewer <account>
 
 # Add an admin (requires a BLE auth account and an SSH account)
-sudo /opt/welkin/custom/script/manage-users.sh add-admin <ble-account> <ssh-account>
+sudo /opt/welkin/setup/script/manage-users.sh add-admin <ble-account> <ssh-account>
 
 # Remove an account permanently (run twice for an admin pair)
-sudo /opt/welkin/custom/script/manage-users.sh remove <account>
+sudo /opt/welkin/setup/script/manage-users.sh remove <account>
 ```
 
 Account names can be anything valid on Linux (`[a-z][a-z0-9_-]{0,31}`).
@@ -391,11 +391,11 @@ permissions for anyone else (`0750` for directories and scripts, `0640` for
 The SSH admin is the system administrator and `sudo` is their intended access path.
 Without `sudo` they cannot list `/opt/welkin/` or read any file inside it.
 
-Log files (`/opt/welkin/custom/log/`) follow the same pattern — `0660 root:welkin-blesvc`.
+Log files (`/opt/welkin/logs/`) follow the same pattern — `0660 root:welkin-blesvc`.
 To read logs as the SSH admin:
 
 ```bash
-sudo tail -f /opt/welkin/custom/log/enable-bt-network.log
+sudo tail -f /opt/welkin/logs/enable-bt-network.log
 sudo journalctl -u welkin-ble
 ```
 

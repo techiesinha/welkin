@@ -42,9 +42,6 @@ import pam  # type: ignore[import]  # python-pam: installed on-device via Ansibl
 # --------------------------------------------------------------------
 
 SCRIPT_DIR = Path(__file__).resolve().parent
-LOG_DIR    = SCRIPT_DIR.parent / "log"
-LOCK_FILE  = LOG_DIR / "ble-gatt-service.lock"
-
 ENABLE_BT_SCRIPT = SCRIPT_DIR / "enable-bt-network.sh"
 
 _CONF_FILE = SCRIPT_DIR.parent.parent / "app.conf"
@@ -91,6 +88,8 @@ MAX_BLE_CONNECTIONS        = _int(_conf, "MAX_BLE_CONNECTIONS")
 SUBPROCESS_BT_UP_TIMEOUT   = _int(_conf, "SUBPROCESS_BT_UP_TIMEOUT")
 SUBPROCESS_BT_DOWN_TIMEOUT = _int(_conf, "SUBPROCESS_BT_DOWN_TIMEOUT")
 LOG_TIMESTAMP_FMT          = _str(_conf, "LOG_TIMESTAMP_FMT")
+LOG_DIR                    = Path(_str(_conf, "LOG_DIR"))
+LOCK_FILE                  = LOG_DIR / "ble-gatt-service.lock"
 
 # Suffix generation constants (see get_device_suffix below).
 HASH_ROUNDS   = 10

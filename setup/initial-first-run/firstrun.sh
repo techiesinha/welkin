@@ -32,7 +32,7 @@
 #      Note: Pi Imager embeds the first-run script standalone in the boot
 #      partition. If you use that path, this script must be able to reach
 #      provision.yml at $SCRIPT_DIR/provision.yml — meaning the full repo
-#      (or at least custom/initial-first-run/) must be on the device at the
+#      (or at least setup/initial-first-run/) must be on the device at the
 #      path you chose when writing the SD card.
 #
 # Must be run as root.

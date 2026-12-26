@@ -41,8 +41,6 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOG_DIR="$SCRIPT_DIR/../log"
-LOG_FILE="$LOG_DIR/enable-bt-network.log"
 
 LOCALE_FILE="$SCRIPT_DIR/locale.conf"
 if [[ ! -r "$LOCALE_FILE" ]]; then
@@ -60,9 +58,11 @@ fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
+# LOG_DIR comes from app.conf (generated from config.yml log_dir).
 # Session state file — shared with the NM dispatcher hook (90-{app_name}-pan-down).
 # Written on 'up', read by 'down' and the dispatcher, deleted by 'down'.
 # Keys: addr, conn, iface.
+LOG_FILE="$LOG_DIR/enable-bt-network.log"
 STATE_FILE="$LOG_DIR/pan-state"
 
 

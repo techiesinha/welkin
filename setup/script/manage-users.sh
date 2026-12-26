@@ -28,8 +28,6 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-LOG_DIR="$SCRIPT_DIR/../log"
-LOG_FILE="$LOG_DIR/manage-users.log"
 
 CONFIG_FILE="$SCRIPT_DIR/../../app.conf"
 if [[ ! -r "$CONFIG_FILE" ]]; then
@@ -38,6 +36,9 @@ if [[ ! -r "$CONFIG_FILE" ]]; then
 fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
+
+# LOG_DIR comes from app.conf (generated from config.yml log_dir).
+LOG_FILE="$LOG_DIR/manage-users.log"
 
 log_action() {
     mkdir -p "$LOG_DIR"

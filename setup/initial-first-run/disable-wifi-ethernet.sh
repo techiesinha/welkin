@@ -19,7 +19,7 @@
 #
 # Not part of the Rule 13 custom script registry: unlike those four,
 # this never gets copied to the permanent on-device install path
-# (/opt/welkin/custom/script) — it runs once, from the repo checkout,
+# (/opt/welkin/setup/script) — it runs once, from the repo checkout,
 # during provisioning, and has no further purpose afterward.
 #
 # Must be run as root.

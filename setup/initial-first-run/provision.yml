@@ -1,4 +1,4 @@
----
+﻿---
 # Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
 # Welkin provisioning playbook (RULES.md Rule 9).
@@ -8,14 +8,14 @@
 # disabled it yet. You SSH into the account you created with the
 # device imaging tool.
 #
-# Normal entry point: custom/initial-first-run/setup.sh — a single wrapper that
+# Normal entry point: setup/initial-first-run/setup.sh — a single wrapper that
 # installs Ansible if it's missing, runs this playbook, then walks
 # you through the BLE-confirmation and network-disable steps that
 # follow it. Run this file directly only if you want to run just the
 # account/package/config provisioning on its own, without any of
 # setup.sh's surrounding steps:
 #
-#   ansible-playbook -i localhost, -c local custom/initial-first-run/provision.yml \
+#   ansible-playbook -i localhost, -c local setup/initial-first-run/provision.yml \
 #       --ask-become-pass \
 #       -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
 #
@@ -36,7 +36,7 @@
 #
 # What this playbook deliberately does NOT do: disable the ordinary
 # network. That is a separate, manual step you run yourself
-# afterward (see custom/initial-first-run/disable-wifi-ethernet.sh) once
+# afterward (see setup/initial-first-run/disable-wifi-ethernet.sh) once
 # you've confirmed BLE access actually works — not as the last task
 # here, because a task that cuts the very network carrying this SSH
 # session out from under itself is exactly the kind of "finish the
@@ -57,7 +57,7 @@
     - ../config.yml
   vars:
     # Computed from the playbook path — cannot live in config.yml.
-    repo_custom_dir: "{{ playbook_dir }}/.."
+    repo_setup_dir: "{{ playbook_dir }}/.."
 
   pre_tasks:
     - name: Require admin_ble_name and admin_ssh_name
@@ -200,8 +200,8 @@
         mode: "0750"
       loop:
         - "{{ install_dir }}"
-        - "{{ install_dir }}/custom"
-        - "{{ install_dir }}/custom/script"
+        - "{{ install_dir }}/setup"
+        - "{{ install_dir }}/setup/script"
 
     # The log directory additionally needs to be WRITABLE by the
     # service account (it creates/appends its own log file and lock
@@ -209,7 +209,7 @@
     # loosening the script directory above to match.
     - name: Ensure the log directory exists and is writable by the service account
       ansible.builtin.file:
-        path: "{{ install_dir }}/custom/log"
+        path: "{{ log_dir }}"
         state: directory
         owner: root
         group: "{{ ble_service_user }}"
@@ -222,7 +222,7 @@
         group: "{{ ble_service_user }}"
         mode: "0640"
         content: |
-          # Generated from custom/config.yml — do not edit by hand.
+          # Generated from setup/config.yml — do not edit by hand.
           APP_NAME={{ app_name }}
           BLE_SERVICE={{ app_name | lower }}-ble
           PAN_CONN_PREFIX={{ app_name | lower }}-pan
@@ -240,12 +240,13 @@
           NMCLI_DOWN_TIMEOUT={{ nmcli_down_timeout }}
           SUBPROCESS_BT_UP_TIMEOUT={{ subprocess_bt_up_timeout }}
           SUBPROCESS_BT_DOWN_TIMEOUT={{ subprocess_bt_down_timeout }}
+          LOG_DIR={{ log_dir }}
           LOG_TIMESTAMP_FMT={{ log_timestamp_fmt }}
 
-    - name: Copy custom scripts
+    - name: Copy setup scripts
       ansible.builtin.copy:
-        src: "{{ repo_custom_dir }}/script/"
-        dest: "{{ install_dir }}/custom/script/"
+        src: "{{ repo_setup_dir }}/script/"
+        dest: "{{ install_dir }}/setup/script/"
         owner: root
         group: "{{ ble_service_user }}"
         mode: "0750"
@@ -345,7 +346,7 @@
       ansible.builtin.lineinfile:
         path: /etc/pam.d/sshd
         regexp: "pam_exec.*session-teardown"
-        line: "session optional pam_exec.so quiet {{ install_dir }}/custom/script/session-teardown.sh"
+        line: "session optional pam_exec.so quiet {{ install_dir }}/setup/script/session-teardown.sh"
         state: present
       notify: reload sshd
 
@@ -463,7 +464,7 @@
         line: "SystemMaxUse={{ journald_max_use }}"
       notify: restart journald
 
-    # custom/log/*.log (manage-users.sh, enable-bt-network.sh — Rule 14)
+    # logs/*.log (manage-users.sh, enable-bt-network.sh — Rule 14)
     # had no rotation at all until now: an oversight found while auditing
     # for native-config replacements. journald_max_use above bounds
     # journald's own disk use, but these are separate flat files it
@@ -480,14 +481,14 @@
     # against logrotate(8)'s documented format. Verify with
     # `logrotate -d /etc/logrotate.d/{{ app_name | lower }}` on real hardware before
     # trusting it unattended.
-    - name: Configure log rotation for custom/log/*.log
+    - name: Configure log rotation for logs/*.log
       ansible.builtin.copy:
         dest: /etc/logrotate.d/{{ app_name | lower }}
         owner: root
         group: root
         mode: "0644"
         content: |
-          {{ install_dir }}/custom/log/*.log {
+          {{ log_dir }}/*.log {
               weekly
               rotate {{ logrotate_rotate }}
               compress
@@ -509,7 +510,7 @@
           -w /etc/group -p wa -k {{ app_name | lower }}-identity
           -w /etc/sudoers -p wa -k {{ app_name | lower }}-identity
           -w /etc/sudoers.d/ -p wa -k {{ app_name | lower }}-identity
-          -w {{ install_dir }}/custom/script/ -p wa -k {{ app_name | lower }}-scripts
+          -w {{ install_dir }}/setup/script/ -p wa -k {{ app_name | lower }}-scripts
       notify: reload auditd rules
 
     - name: Ensure auditd is enabled and running
@@ -628,7 +629,7 @@
         - name: Run add-admin, feeding the confirmed password to passwd
           ansible.builtin.command:
             argv:
-              - "{{ install_dir }}/custom/script/manage-users.sh"
+              - "{{ install_dir }}/setup/script/manage-users.sh"
               - add-admin
               - "{{ admin_ble_name }}"
               - "{{ admin_ssh_name }}"
@@ -661,12 +662,12 @@
         mode: "0440"
         validate: "visudo -cf %s"
         content: |
-          # Managed by custom/initial-first-run/provision.yml — do not edit by hand.
+          # Managed by setup/initial-first-run/provision.yml — do not edit by hand.
           # Rule 7/13: the BLE GATT service runs as an unprivileged
           # account and may escalate to root for exactly this one
           # script with these subcommands only, and nothing else.
-          Defaults!{{ install_dir }}/custom/script/enable-bt-network.sh !requiretty
-          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/custom/script/enable-bt-network.sh up *, {{ install_dir }}/custom/script/enable-bt-network.sh down *, {{ install_dir }}/custom/script/enable-bt-network.sh logout
+          Defaults!{{ install_dir }}/setup/script/enable-bt-network.sh !requiretty
+          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/setup/script/enable-bt-network.sh up *, {{ install_dir }}/setup/script/enable-bt-network.sh down *, {{ install_dir }}/setup/script/enable-bt-network.sh logout
     - name: Install {{ app_name | lower }}-ble systemd unit
       ansible.builtin.copy:
         dest: /etc/systemd/system/{{ app_name | lower }}-ble.service
@@ -684,8 +685,8 @@
           User={{ ble_service_user }}
           Group={{ ble_service_user }}
           ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ app_name | lower }}-ble
-          ExecStartPre=/usr/bin/sudo {{ install_dir }}/custom/script/enable-bt-network.sh logout
-          ExecStart=/usr/bin/python3 {{ install_dir }}/custom/script/ble-gatt-service.py
+          ExecStartPre=/usr/bin/sudo {{ install_dir }}/setup/script/enable-bt-network.sh logout
+          ExecStart=/usr/bin/python3 {{ install_dir }}/setup/script/ble-gatt-service.py
           Restart=on-failure
           RestartSec={{ ble_service_restart_sec }}
 
@@ -695,7 +696,7 @@
           # gaining root, breaking the enable-bt-network.sh call entirely.
           PrivateTmp=true
           ProtectSystem=strict
-          ReadWritePaths={{ install_dir }}/custom/log
+          ReadWritePaths={{ log_dir }}
           ProtectHome=true
           ProtectKernelTunables=true
           ProtectKernelModules=true
@@ -733,19 +734,21 @@
         mode: "0755"
         content: |
           #!/usr/bin/env bash
-          # Managed by custom/initial-first-run/provision.yml — do not edit by hand.
+          # Managed by setup/initial-first-run/provision.yml — do not edit by hand.
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
-          SCRIPT_DIR="{{ install_dir }}/custom/script"
-          STATE_FILE="$SCRIPT_DIR/../log/pan-state"
-          LOG_FILE="$SCRIPT_DIR/../log/pan-disconnect-hook.log"
+          SCRIPT_DIR="{{ install_dir }}/setup/script"
 
           # shellcheck source=/dev/null
           source "{{ install_dir }}/app.conf"
 
+          # LOG_DIR comes from app.conf (config.yml log_dir).
+          STATE_FILE="$LOG_DIR/pan-state"
+          LOG_FILE="$LOG_DIR/pan-disconnect-hook.log"
+
           log() {
-              mkdir -p "$SCRIPT_DIR/../log"
+              mkdir -p "$LOG_DIR"
               printf '%s | %s\n' "$(date -u +"$LOG_TIMESTAMP_FMT")" "$1" >> "$LOG_FILE"
           }
 
@@ -776,12 +779,12 @@
           - ""
           - "Before going further: confirm BLE auth and enable-bt-network"
           - "actually work from a real phone. ONLY once that's confirmed,"
-          - "run custom/initial-first-run/disable-wifi-ethernet.sh by hand to"
+          - "run setup/initial-first-run/disable-wifi-ethernet.sh by hand to"
           - "permanently disable the ordinary network — deliberately not"
           - "automated here, since it cuts the very network carrying this"
           - "session, and reversing it needs physical access to the device."
           - ""
-          - "(If you ran this playbook via custom/initial-first-run/setup.sh, it already"
+          - "(If you ran this playbook via setup/initial-first-run/setup.sh, it already"
           - "asks you about this next — just answer its prompt.)"
 
   handlers:
