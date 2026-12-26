@@ -108,6 +108,7 @@ read_state_value() {
 
 write_state_atomically() {
     local tmpfile
+    mkdir -p "$LOG_DIR"
     tmpfile="$(mktemp "${STATE_FILE}.XXXXXX")"
     cat > "$tmpfile"
     mv "$tmpfile" "$STATE_FILE"

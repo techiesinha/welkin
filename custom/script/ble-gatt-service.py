@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -360,6 +361,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # Log to stdout — systemd journal captures it via journalctl -u <BLE_SERVICE>.
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s", LOG_TIMESTAMP_FMT))
+    handler.formatter.converter = time.gmtime
     logger.addHandler(handler)
     logger.setLevel(logging.INFO)
 

@@ -33,7 +33,7 @@ bt_connect_timeout: 20
 nmcli_up_timeout: 30
 
 # ----- BLE service subprocess timeouts (seconds) -----
-subprocess_bt_up_timeout: 60
+subprocess_bt_up_timeout: 90
 subprocess_bt_down_timeout: 30
 
 # ----- BLE service systemd settings -----
