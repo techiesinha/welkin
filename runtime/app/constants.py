@@ -298,7 +298,7 @@ class _GattChar:
 
 AUTH_CHAR:       Final[_GattChar] = _GattChar(
     uuid  = "e70ac142-2c7d-425b-9620-09860829faa7",
-    label = "Login",          # write username:password; read OK / OK <ip> / FAIL
+    label = "Login (text: user:pass)",   # hint shown in nRF Connect before the write dialog
 )
 DATA_PULL_CHAR:  Final[_GattChar] = _GattChar(
     uuid  = "452788f7-ab8d-42a1-a4be-1a6260f75e4d",
@@ -306,7 +306,7 @@ DATA_PULL_CHAR:  Final[_GattChar] = _GattChar(
 )
 BT_NETWORK_CHAR: Final[_GattChar] = _GattChar(
     uuid  = "5635520c-690d-4d88-b787-190567ea9ead",
-    label = "BT Network",     # write anything (admin only) to open SSH over BT PAN
+    label = "Admin SSH",      # write anything (admin only) to open SSH over BT PAN
 )
 
 
