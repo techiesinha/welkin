@@ -1,7 +1,7 @@
 ﻿---
 # Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
-# Welkin provisioning playbook (RULES.md Rule 9).
+# Welkin provisioning playbook (CLAUDE.md Rule 9).
 #
 # Run ONCE, by hand, over the temporary network (Rule 9) — ordinary
 # WiFi/Ethernet, still active at this point because nothing has
@@ -203,6 +203,14 @@
         - "{{ install_dir }}/setup"
         - "{{ install_dir }}/setup/script"
 
+    - name: Ensure the data directory exists
+      ansible.builtin.file:
+        path: "{{ install_dir }}/data"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
     # The log directory additionally needs to be WRITABLE by the
     # service account (it creates/appends its own log file and lock
     # file there) — kept as its own task, separate mode, rather than
@@ -247,6 +255,15 @@
       ansible.builtin.copy:
         src: "{{ repo_setup_dir }}/script/"
         dest: "{{ install_dir }}/setup/script/"
+        owner: root
+        group: "{{ ble_service_user }}"
+        mode: "0750"
+        directory_mode: "0750"
+
+    - name: Deploy runtime application
+      ansible.builtin.copy:
+        src: "{{ repo_setup_dir }}/../runtime/"
+        dest: "{{ install_dir }}/runtime/"
         owner: root
         group: "{{ ble_service_user }}"
         mode: "0750"
@@ -346,7 +363,7 @@
       ansible.builtin.lineinfile:
         path: /etc/pam.d/sshd
         regexp: "pam_exec.*session-teardown"
-        line: "session optional pam_exec.so quiet {{ install_dir }}/setup/script/session-teardown.sh"
+        line: "session optional pam_exec.so quiet {{ install_dir }}/runtime/app/security/session-teardown.sh"
         state: present
       notify: reload sshd
 
@@ -464,7 +481,7 @@
         line: "SystemMaxUse={{ journald_max_use }}"
       notify: restart journald
 
-    # logs/*.log (manage-users.sh, enable-bt-network.sh — Rule 14)
+    # logs/*.log (manage-users.sh, bt_pan.py — Rule 14)
     # had no rotation at all until now: an oversight found while auditing
     # for native-config replacements. journald_max_use above bounds
     # journald's own disk use, but these are separate flat files it
@@ -511,6 +528,7 @@
           -w /etc/sudoers -p wa -k {{ app_name | lower }}-identity
           -w /etc/sudoers.d/ -p wa -k {{ app_name | lower }}-identity
           -w {{ install_dir }}/setup/script/ -p wa -k {{ app_name | lower }}-scripts
+          -w {{ install_dir }}/runtime/app/ -p wa -k {{ app_name | lower }}-scripts
       notify: reload auditd rules
 
     - name: Ensure auditd is enabled and running
@@ -654,7 +672,7 @@
     # service with no terminal to type a password into.
     # `validate: visudo -cf %s` means a syntax mistake here fails this
     # task loudly and never leaves a broken file in /etc/sudoers.d/.
-    - name: Grant the BLE service account sudo rights to enable-bt-network.sh ONLY
+    - name: Grant the BLE service account sudo rights to bt_pan.py ONLY
       ansible.builtin.copy:
         dest: /etc/sudoers.d/{{ app_name | lower }}-ble
         owner: root
@@ -666,8 +684,8 @@
           # Rule 7/13: the BLE GATT service runs as an unprivileged
           # account and may escalate to root for exactly this one
           # script with these subcommands only, and nothing else.
-          Defaults!{{ install_dir }}/setup/script/enable-bt-network.sh !requiretty
-          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/setup/script/enable-bt-network.sh up *, {{ install_dir }}/setup/script/enable-bt-network.sh down *, {{ install_dir }}/setup/script/enable-bt-network.sh logout
+          Defaults!{{ install_dir }}/runtime/app/os/bt_pan.py !requiretty
+          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/runtime/app/os/bt_pan.py up *, {{ install_dir }}/runtime/app/os/bt_pan.py down *, {{ install_dir }}/runtime/app/os/bt_pan.py logout
     - name: Install {{ app_name | lower }}-ble systemd unit
       ansible.builtin.copy:
         dest: /etc/systemd/system/{{ app_name | lower }}-ble.service
@@ -685,8 +703,8 @@
           User={{ ble_service_user }}
           Group={{ ble_service_user }}
           ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ app_name | lower }}-ble
-          ExecStartPre=/usr/bin/sudo {{ install_dir }}/setup/script/enable-bt-network.sh logout
-          ExecStart=/usr/bin/python3 {{ install_dir }}/setup/script/ble-gatt-service.py
+          ExecStartPre=/usr/bin/sudo {{ install_dir }}/runtime/app/os/bt_pan.py logout
+          ExecStart=/usr/bin/python3 {{ install_dir }}/runtime/app/service/ble-gatt-service.py
           Restart=on-failure
           RestartSec={{ ble_service_restart_sec }}
 
@@ -738,8 +756,6 @@
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
-          SCRIPT_DIR="{{ install_dir }}/setup/script"
-
           # shellcheck source=/dev/null
           source "{{ install_dir }}/app.conf"
 
@@ -766,8 +782,8 @@
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
 
           log "PAN connection '$conn' went down (NetworkManager dispatcher) — tearing down now"
-          timeout 55 "$SCRIPT_DIR/enable-bt-network.sh" logout >>"$LOG_FILE" 2>&1 \
-              || log "WARNING: enable-bt-network.sh logout failed or timed out from dispatcher hook"
+          timeout 55 /usr/bin/python3 "{{ install_dir }}/runtime/app/os/bt_pan.py" logout >>"$LOG_FILE" 2>&1 \
+              || log "WARNING: bt_pan.py logout failed or timed out from dispatcher hook"
 
   post_tasks:
     - name: Provisioning complete — one manual step remains

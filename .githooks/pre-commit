@@ -31,12 +31,14 @@ staged_files="$(git diff --cached --name-only --diff-filter=ACM)"
 
 fail=0
 
-# --- 1. RULES.md, any case, anywhere ---
+# --- 1. RULES.md (old name), any case, anywhere ---
+# RULES.md was renamed to CLAUDE.md, which IS tracked in this repo.
+# Block the old name so a stale copy of the file can't be re-committed.
 while IFS= read -r f; do
     [[ -z "$f" ]] && continue
     base="$(basename -- "$f")"
     if [[ "${base,,}" == "rules.md" ]]; then
-        echo "pre-commit: blocked — '$f' looks like the project's RULES.md, which must never be committed to this repo." >&2
+        echo "pre-commit: blocked — '$f' is the old name for CLAUDE.md, which is already in the repo under its new name. Do not add it again." >&2
         fail=1
     fi
 done <<< "$staged_files"
