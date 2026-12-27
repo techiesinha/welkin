@@ -169,17 +169,55 @@ cmd_remove() {
     fi
 }
 
+cmd_disable() {
+    local account="$1"
+    validate_account "$account"
+    if ! account_exists "$account"; then
+        die "account '$account' does not exist"
+    fi
+    usermod -L -- "$account"
+    log_action "disable: locked $account"
+    echo "Account '$account' disabled (password locked)"
+}
+
+cmd_enable() {
+    local account="$1"
+    validate_account "$account"
+    if ! account_exists "$account"; then
+        die "account '$account' does not exist"
+    fi
+    usermod -U -- "$account"
+    log_action "enable: unlocked $account"
+    echo "Account '$account' enabled (password unlocked)"
+}
+
+cmd_reset_password() {
+    local account="$1"
+    validate_account "$account"
+    if ! account_exists "$account"; then
+        die "account '$account' does not exist"
+    fi
+    set_password_interactive "$account"
+    log_action "reset-password: password changed for $account"
+}
+
 require_root
 
 case "${1:-}" in
-    add-admin)  [[ $# -eq 3 ]] || die "usage: add-admin <ble-account> <ssh-account>"; cmd_add_admin "$2" "$3" ;;
-    add-viewer) [[ $# -eq 2 ]] || die "usage: add-viewer <account>"; cmd_add_viewer "$2" ;;
-    remove)     [[ $# -eq 2 ]] || die "usage: remove <account>"; cmd_remove "$2" ;;
+    add-admin)      [[ $# -eq 3 ]] || die "usage: add-admin <ble-account> <ssh-account>"; cmd_add_admin "$2" "$3" ;;
+    add-viewer)     [[ $# -eq 2 ]] || die "usage: add-viewer <account>"; cmd_add_viewer "$2" ;;
+    remove)         [[ $# -eq 2 ]] || die "usage: remove <account>"; cmd_remove "$2" ;;
+    disable)        [[ $# -eq 2 ]] || die "usage: disable <account>"; cmd_disable "$2" ;;
+    enable)         [[ $# -eq 2 ]] || die "usage: enable <account>"; cmd_enable "$2" ;;
+    reset-password) [[ $# -eq 2 ]] || die "usage: reset-password <account>"; cmd_reset_password "$2" ;;
     *)
         echo "Usage: $0 <command> [args]" >&2
         echo "  Commands: add-admin <ble-account> <ssh-account>" >&2
         echo "            add-viewer <account>" >&2
         echo "            remove <account>" >&2
+        echo "            disable <account>" >&2
+        echo "            enable <account>" >&2
+        echo "            reset-password <account>" >&2
         exit 1
         ;;
 esac
