@@ -73,6 +73,15 @@
           ansible-playbook ... -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
 
   tasks:
+    # runtime/config.json is the single source of truth for runtime paths
+    # (run_dir, security_log, crash_log). Load it here so the logrotate
+    # and systemd unit tasks below can reference those paths without
+    # duplicating them in setup/config.yml.
+    - name: Load runtime configuration (single source of truth for runtime paths)
+      ansible.builtin.include_vars:
+        file: "{{ repo_setup_dir }}/../runtime/config.json"
+        name: runtime_cfg
+
     # ------------------------------------------------------------------
     # Standard packages (Rule 4: standard tools first, always)
     # ------------------------------------------------------------------
@@ -207,28 +216,6 @@
         owner: root
         group: root
         mode: "0755"
-
-    # Both runtime apps (ble-gatt-service, bt_pan) and setup scripts
-    # write to /var/log/welkin/ — the standard OS location for
-    # application logs, keeping runtime and setup logs out of the
-    # install tree and separate from each other by filename convention.
-    - name: Ensure /var/log/welkin directory exists
-      ansible.builtin.file:
-        path: /var/log/welkin
-        state: directory
-        owner: root
-        group: "{{ ble_service_user }}"
-        mode: "0770"
-
-    # Lock file and PAN session state live here — not in /var/log/welkin,
-    # because they are transient runtime state, not log data.
-    - name: Ensure runtime run directory exists
-      ansible.builtin.file:
-        path: "{{ run_dir }}"
-        state: directory
-        owner: root
-        group: "{{ ble_service_user }}"
-        mode: "0770"
 
     - name: Copy setup scripts
       ansible.builtin.copy:
@@ -493,7 +480,7 @@
         group: root
         mode: "0644"
         content: |
-          {{ security_log }} {{ crash_log }} {
+          {{ runtime_cfg.security_log }} {{ runtime_cfg.crash_log }} {
               weekly
               rotate {{ logrotate_rotate }}
               compress
@@ -719,7 +706,7 @@
           # gaining root, breaking the bt_pan.py call entirely.
           PrivateTmp=true
           ProtectSystem=strict
-          ReadWritePaths=/var/log/welkin {{ run_dir }}
+          ReadWritePaths=/var/log/welkin {{ runtime_cfg.run_dir }}
           ProtectHome=true
           ProtectKernelTunables=true
           ProtectKernelModules=true
@@ -761,7 +748,7 @@
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
-          STATE_FILE="{{ run_dir }}/pan-state"
+          STATE_FILE="{{ runtime_cfg.run_dir }}/pan-state"
 
           action="${2:-}"
           [[ "$action" == "down" ]] || exit 0
