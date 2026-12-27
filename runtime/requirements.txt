@@ -1,0 +1,22 @@
+# Third-party runtime dependencies.
+#
+# Version policy: ~= (compatible release) allows patch updates within the same
+# minor version but blocks any minor or major bump that could change an API.
+#
+# After first successful provisioning on real hardware, replace these with
+# exact == pins from `pip show bluezero python-pam` to make reprovisioning
+# fully reproducible. Leave the ~= bounds as a comment showing the tested range.
+#
+# To update deliberately: change the version here, reprovision, run the BLE
+# service manually and verify auth + data-pull + enable-bt-network all work,
+# then commit the new pin.
+
+# BLE GATT server. API used: Peripheral, add_service, add_characteristic,
+# publish, Adapter.available, write_callback/read_callback kwargs.
+# bluezero has had breaking callback-signature changes between minor versions —
+# do not remove the upper bound.
+bluezero~=0.9.0
+
+# PAM authentication. API used: pam.pam().authenticate(user, pw, service=...).
+# This interface has been stable across 2.x; still bounded to block 3.0+.
+python-pam~=2.0.0
