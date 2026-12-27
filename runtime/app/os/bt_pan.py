@@ -178,7 +178,9 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
             parts = line.split()
             if len(parts) >= 2:
                 dev = parts[1].upper()
-                if dev and dev != expected_upper:
+                if not MAC_RE.match(dev):
+                    continue
+                if dev != expected_upper:
                     logger.warning(
                         "SECURITY: unexpected device %s paired during pairing window "
                         "(expected only %s) — removing it", dev, expected_upper,
