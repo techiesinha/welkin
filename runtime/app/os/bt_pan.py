@@ -37,7 +37,7 @@ from subprocess import run, DEVNULL, CalledProcessError, TimeoutExpired
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from app.readers.config import Config, load as load_config  # noqa: E402
-from app.codes import TEXT_ENCODING                               # noqa: E402
+from app.constants import TEXT_ENCODING                           # noqa: E402
 
 # ---- script identity ----
 _SCRIPT_NAME = "bt-pan"

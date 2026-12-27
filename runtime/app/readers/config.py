@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from app.codes import TEXT_ENCODING
+from app.constants import TEXT_ENCODING
 
 _CONFIG_FILE = Path(__file__).resolve().parent.parent.parent / "config.json"
 
