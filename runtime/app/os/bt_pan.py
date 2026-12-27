@@ -36,6 +36,7 @@ from subprocess import run, DEVNULL, CalledProcessError, TimeoutExpired
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from app.readers.config import Config, load as load_config  # noqa: E402
+from app.codes import TEXT_ENCODING                               # noqa: E402
 
 # ---- script identity ----
 _SCRIPT_NAME = "bt-pan"
@@ -64,7 +65,7 @@ def _log(cfg: Config, msg: str) -> None:
     cfg.log_dir.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime(cfg.log_timestamp_fmt)
     log_file = cfg.log_dir / "bt-pan.log"
-    with log_file.open("a", encoding="utf-8") as f:
+    with log_file.open("a", encoding=TEXT_ENCODING) as f:
         f.write(f"{stamp} | {msg}\n")
 
 
@@ -110,7 +111,7 @@ def _nmcli(cfg: Config, *args: str, timeout: int | None = None,
     t = timeout if timeout is not None else cfg.nmcli_down_timeout
     try:
         result = run(["nmcli", *args], timeout=t, check=check,
-                     capture_output=True, text=True, encoding="utf-8",
+                     capture_output=True, text=True, encoding=TEXT_ENCODING,
                      env={"LC_ALL": "C.UTF-8",
                           "PATH": os.environ.get("PATH", "/usr/bin:/bin")})
         return result.stdout
@@ -135,7 +136,7 @@ def _read_state_value(key: str, path: Path) -> str:
     """Read one key=value line from the state file. Returns '' if missing."""
     if not path.is_file():
         return ""
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding=TEXT_ENCODING).splitlines():
         k, _, v = line.partition("=")
         if k == key:
             return v
@@ -146,7 +147,7 @@ def _write_state_atomically(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name)
     try:
-        os.write(fd, content.encode("utf-8"))
+        os.write(fd, content.encode(TEXT_ENCODING))
         os.close(fd)
         os.replace(tmp, path)
     except Exception:
@@ -162,7 +163,7 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
     try:
         result = run(["bluetoothctl", "devices", "Paired"],
                      timeout=cfg.bt_cmd_timeout, capture_output=True,
-                     text=True, encoding="utf-8",
+                     text=True, encoding=TEXT_ENCODING,
                      env={"LC_ALL": "C.UTF-8",
                           "PATH": os.environ.get("PATH", "/usr/bin:/bin")})
         for line in result.stdout.splitlines():
