@@ -13,6 +13,7 @@ from pathlib import Path
 
 from app.readers.config import Config
 from app.os import sensors
+from app import codes
 
 # CPU temperature thresholds in degrees Celsius (Pi 3B+ hardware-defined).
 _CPU_TEMP_LOW      =  0
@@ -41,32 +42,32 @@ class HealthSnapshot:
 
 
 def _check_radio(usb_id: str) -> str:
-    return "R" if sensors.usb_device_present(usb_id) else "r"
+    return codes.RADIO_UP if sensors.usb_device_present(usb_id) else codes.RADIO_DOWN
 
 
 def _check_software(process: str, status_file: Path, max_age: int) -> str:
     process_ok = sensors.process_running(process)
     age = sensors.file_age_seconds(status_file)
     file_ok = age is not None and age < max_age
-    return "S" if process_ok and file_ok else "s"
+    return codes.SOFTWARE_UP if process_ok and file_ok else codes.SOFTWARE_DOWN
 
 
 def _check_gps(device: Path) -> str:
-    return "G" if sensors.read_gps_fix(device) else "g"
+    return codes.GPS_LOCKED if sensors.read_gps_fix(device) else codes.GPS_NO_FIX
 
 
 def _read_cpu_temp() -> str:
     millideg = sensors.read_cpu_millidegrees()
     if millideg is None:
-        return "N"
+        return codes.CPU_NORMAL
     temp = millideg // 1000
     if temp < _CPU_TEMP_LOW:
-        return "L"
+        return codes.CPU_LOW
     if temp >= _CPU_TEMP_CRITICAL:
-        return "C"
+        return codes.CPU_CRITICAL
     if temp >= _CPU_TEMP_HEATING:
-        return "H"
-    return "N"
+        return codes.CPU_HEATING
+    return codes.CPU_NORMAL
 
 
 def _read_uptime() -> str:
@@ -92,21 +93,21 @@ def _read_uptime() -> str:
 
 def _compute_alert(radio: str, software: str, gps: str, battery: str, cpu: str) -> str:
     if any([
-        radio    == "r",
-        software == "s",
-        gps      == "g",
-        battery in ("0", "1"),
-        cpu     in ("H", "C"),
+        radio    == codes.RADIO_DOWN,
+        software == codes.SOFTWARE_DOWN,
+        gps      == codes.GPS_NO_FIX,
+        battery  in codes.ALERT_TRIGGER_BATTERY,
+        cpu      in codes.ALERT_TRIGGER_CPU,
     ]):
-        return "!"
-    return " "
+        return codes.ALERT_FAULT
+    return codes.ALERT_OK
 
 
 def snapshot(cfg: Config) -> HealthSnapshot:
     radio    = _check_radio(cfg.sdr_usb_id)
     software = _check_software(cfg.decoder_process, cfg.decoder_status_file, cfg.decoder_status_max_age)
     gps      = _check_gps(cfg.gps_device)
-    battery  = "?"
+    battery  = codes.BATTERY_UNKNOWN
     cpu      = _read_cpu_temp()
     uptime   = _read_uptime()
     alert    = _compute_alert(radio, software, gps, battery, cpu)
