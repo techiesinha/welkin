@@ -111,7 +111,7 @@
 
     - name: Install Python packages not available as apt packages
       ansible.builtin.pip:
-        requirements: "{{ install_dir }}/runtime/requirements.txt"
+        requirements: "{{ repo_setup_dir }}/../runtime/requirements.txt"
         break_system_packages: true
 
     # ------------------------------------------------------------------

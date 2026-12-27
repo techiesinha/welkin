@@ -1,0 +1,12 @@
+# Force LF line endings for all text files, regardless of the developer's
+# platform. Shell scripts with CRLF endings fail on Linux with a
+# "bad interpreter: no such file or directory" error on the shebang line.
+# Python and YAML files likewise expect LF on the target device.
+
+*.sh    text eol=lf
+*.py    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.json  text eol=lf
+*.md    text eol=lf
+*.txt   text eol=lf
