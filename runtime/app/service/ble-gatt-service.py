@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import base64
 import fcntl    # type: ignore[import]  # Unix-only stdlib
-import grp      # type: ignore[import]  # Unix-only stdlib
 import hashlib
 import logging
 import os
@@ -35,14 +34,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-import pam  # type: ignore[import]  # python-pam: installed on-device via Ansible
-
 # Allow `from app.*` imports when invoked by systemd, where runtime/ may not
 # be in sys.path (same pattern as bt_pan.py called via sudo).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from app.readers.config import load as load_config  # noqa: E402
-from app.logic import reader                         # noqa: E402
+from app.codes import TEXT_ENCODING                              # noqa: E402
+from app.readers.config import load as load_config          # noqa: E402
+from app.logic import reader                                # noqa: E402
+from app.security.auth import authenticate, get_role, \
+    GROUP_ADMIN, GROUP_VIEWER                               # noqa: E402
 
 # --------------------------------------------------------------------
 # Config and derived constants
@@ -56,19 +56,26 @@ LOG_DIR           = _cfg.log_dir
 LOG_TIMESTAMP_FMT = _cfg.log_timestamp_fmt
 LOCK_FILE         = LOG_DIR / "ble-gatt-service.lock"
 
-# Role group names are fixed project identifiers, not operator-configurable.
-GROUP_ADMIN  = "admin"
-GROUP_VIEWER = "viewer"
-
 # BCM43438 (Pi 3B+) comfortably handles 3 simultaneous BLE connections.
 MAX_BLE_CONNECTIONS = 3
 
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
+# Counts reflect how many slots of each timeout appear on each code path.
+_BT_UP_CMD_SLOTS     = 4   # bt_cmd_timeout calls on the cmd_up path
+_BT_UP_MARGIN        = 30  # extra buffer for systemd-run and kernel overhead
+_BT_DOWN_CMD_SLOTS   = 5   # bt_cmd_timeout calls on the cmd_down path
+_BT_DOWN_NMCLI_SLOTS = 2   # nmcli_down_timeout calls on the cmd_down path
+_BT_DOWN_MARGIN      = 20
+
 _SUBPROCESS_BT_UP_TIMEOUT = (
     _cfg.bt_pair_timeout + _cfg.bt_trust_timeout + _cfg.bt_connect_timeout +
-    _cfg.nmcli_up_timeout + _cfg.bt_cmd_timeout * 4 + 30
+    _cfg.nmcli_up_timeout + _cfg.bt_cmd_timeout * _BT_UP_CMD_SLOTS + _BT_UP_MARGIN
 )
-_SUBPROCESS_BT_DOWN_TIMEOUT = _cfg.bt_cmd_timeout * 5 + _cfg.nmcli_down_timeout * 2 + 20
+_SUBPROCESS_BT_DOWN_TIMEOUT = (
+    _cfg.bt_cmd_timeout * _BT_DOWN_CMD_SLOTS +
+    _cfg.nmcli_down_timeout * _BT_DOWN_NMCLI_SLOTS +
+    _BT_DOWN_MARGIN
+)
 
 ENABLE_BT_SCRIPT = Path(__file__).resolve().parent.parent / "os" / "bt_pan.py"
 
@@ -82,11 +89,6 @@ SERVICE_UUID                = "e5ce1355-94da-4738-8117-cdfb110a7814"
 AUTH_CHAR_UUID              = "e70ac142-2c7d-425b-9620-09860829faa7"
 DATA_PULL_CHAR_UUID         = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
 ENABLE_BT_NETWORK_CHAR_UUID = "5635520c-690d-4d88-b787-190567ea9ead"
-
-# PAM service name must match /etc/pam.d/<BLE_SERVICE> (written by provision.yml).
-# If they drift, PAM silently falls back to /etc/pam.d/other and pam_faillock
-# is bypassed. The systemd unit's ExecStartPre catches this at startup.
-PAM_SERVICE = BLE_SERVICE
 
 logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
 
@@ -162,36 +164,6 @@ _MAC_RE              = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 _DBUS_DEVICE_PATH_RE = re.compile(r"dev_([0-9A-Fa-f]{2}(?:_[0-9A-Fa-f]{2}){5})$")
 
 
-def authenticate(username: str, password: str) -> bool:
-    """Delegates entirely to PAM — makes no auth decision itself (Rule 2)."""
-    try:
-        return bool(pam.pam().authenticate(username, password, service=PAM_SERVICE))
-    except Exception:
-        # Broad catch is intentional: python-pam wraps libpam (a C API) and can
-        # raise for inputs we don't control (e.g. NUL bytes in username/password).
-        # Any unexpected failure must be treated as auth failure, never as a grant.
-        logger.warning("authenticate(): PAM raised for user='%s' — treating as auth failure", username)
-        return False
-
-
-def get_role(username: str) -> Optional[str]:
-    """Role from Linux group membership only — never decided by this code (Rule 7)."""
-    try:
-        admin_members = grp.getgrnam(GROUP_ADMIN).gr_mem
-    except KeyError:
-        admin_members = []
-    try:
-        viewer_members = grp.getgrnam(GROUP_VIEWER).gr_mem
-    except KeyError:
-        viewer_members = []
-
-    if username in admin_members:
-        return GROUP_ADMIN
-    if username in viewer_members:
-        return GROUP_VIEWER
-    return None
-
-
 def normalize_device_identifier(device: str) -> str:
     """BlueZ passes D-Bus object paths (/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF),
     not bare MACs. bt_pan.py expects AA:BB:CC:DD:EE:FF — extract it."""
@@ -212,7 +184,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         return False
 
     try:
-        text = raw_value.decode("utf-8")
+        text = raw_value.decode(TEXT_ENCODING)
         username, sep, password = text.partition(":")
     except UnicodeDecodeError:
         logger.warning("auth write from %s: payload not valid UTF-8", device_addr)
@@ -224,7 +196,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
 
     session = sessions.get(device_addr)
 
-    if not authenticate(username, password):
+    if not authenticate(username, password, BLE_SERVICE):
         logger.warning("auth FAILED for user='%s' device=%s", username, device_addr)
         # Only revoke role/username — do NOT clear bt_network_up. A failed re-auth
         # on an already-up connection must still trigger teardown on disconnect.
@@ -287,7 +259,7 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
     try:
         subprocess.run(
             [sys.executable, str(ENABLE_BT_SCRIPT), "up", device_addr],
-            check=True, capture_output=True, text=True, encoding='utf-8',
+            check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
             timeout=_SUBPROCESS_BT_UP_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
@@ -310,7 +282,7 @@ def handle_disconnect(device_addr: str) -> None:
         try:
             subprocess.run(
                 [sys.executable, str(ENABLE_BT_SCRIPT), "logout"],
-                check=True, capture_output=True, text=True, encoding='utf-8',
+                check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
                 timeout=_SUBPROCESS_BT_DOWN_TIMEOUT,
             )
         except subprocess.TimeoutExpired:

@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
+from app.codes import TEXT_ENCODING
+
 _CONFIG_FILE = Path(__file__).resolve().parent.parent.parent.parent / "config.json"
 
 
@@ -56,7 +58,7 @@ def _require_int(data: dict, key: str) -> int:
 
 def load() -> Config:
     try:
-        data = json.loads(_CONFIG_FILE.read_text(encoding="utf-8"))
+        data = json.loads(_CONFIG_FILE.read_text(encoding=TEXT_ENCODING))
     except FileNotFoundError:
         print(f"config.json not found at {_CONFIG_FILE}", file=sys.stderr)
         sys.exit(1)

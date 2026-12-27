@@ -35,3 +35,6 @@ CPU_CRITICAL = "C"   # 80°C+
 # Alert triggers — any of these values in their field fires ALERT_FAULT
 ALERT_TRIGGER_BATTERY = {"0", "1"}
 ALERT_TRIGGER_CPU     = {CPU_HEATING, CPU_CRITICAL}
+
+# Text encoding used throughout the runtime — BLE packet, log files, subprocess output.
+TEXT_ENCODING = "utf-8"
