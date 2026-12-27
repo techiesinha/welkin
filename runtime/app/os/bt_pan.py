@@ -3,7 +3,7 @@
 bt_pan.py — classic Bluetooth PAN management (up / down / logout).
 
 Sudoers-restricted helper that brings classic BT PAN networking up or
-down (RULES.md Rules 8 and 13).  Called by:
+down (CLAUDE.md Rules 8 and 13).  Called by:
   up/down  — ble-gatt-service.py (after PAM auth and role check, Rule 7)
   logout   — session-teardown.sh (PAM close), NM dispatcher, BLE disconnect,
              BLE service ExecStartPre
@@ -24,11 +24,11 @@ Usage (must run as root):
 
 from __future__ import annotations
 
+import logging
 import os
-import re
 import sys
 import tempfile
-from datetime import datetime, timezone
+import time
 from pathlib import Path
 from subprocess import run, DEVNULL, CalledProcessError, TimeoutExpired
 
@@ -37,7 +37,7 @@ from subprocess import run, DEVNULL, CalledProcessError, TimeoutExpired
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from app.readers.config import Config, load as load_config  # noqa: E402
-from app.constants import TEXT_ENCODING                           # noqa: E402
+from app.constants import TEXT_ENCODING, MAC_RE                   # noqa: E402
 
 # ---- script identity ----
 _SCRIPT_NAME = "bt-pan"
@@ -45,33 +45,31 @@ _SCRIPT_NAME = "bt-pan"
 # ---- full path to systemctl (required by systemd-run; not PATH-resolved) ----
 _SYSTEMCTL = "/bin/systemctl"
 
-# ---- MAC address validation (classic Bluetooth and BLE) ----
-_MAC_RE = re.compile(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$')
-
 # ---- session state file keys ----
 _KEY_ADDR  = "addr"
 _KEY_CONN  = "conn"
 _KEY_IFACE = "iface"
 
-# ---- terminal output messages ----
-_MSG_UP   = "Bluetooth networking up"
-_MSG_DOWN = "Bluetooth networking down"
+# Module-level logger; _setup_logging() adds the FileHandler after cfg is loaded.
+logger = logging.getLogger("welkin.bt-pan")
+logger.propagate = False
+logger.setLevel(logging.INFO)
 
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-def _log(cfg: Config, msg: str) -> None:
-    cfg.log_dir.mkdir(parents=True, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime(cfg.log_timestamp_fmt)
-    log_file = cfg.log_dir / "bt-pan.log"
-    with log_file.open("a", encoding=TEXT_ENCODING) as f:
-        f.write(f"{stamp} | {msg}\n")
+def _setup_logging(cfg: Config) -> None:
+    cfg.security_log.parent.mkdir(parents=True, exist_ok=True)
+    handler = logging.FileHandler(cfg.security_log, encoding=TEXT_ENCODING)
+    fmt = logging.Formatter(
+        "%(asctime)s | %(levelname)s | %(message)s",
+        datefmt=cfg.log_timestamp_fmt,
+    )
+    fmt.converter = time.gmtime  # type: ignore[assignment]
+    handler.setFormatter(fmt)
+    logger.addHandler(handler)
 
 
 def _die(msg: str) -> None:
-    print(f"{_SCRIPT_NAME}: {msg}", file=sys.stderr)
+    logger.error("%s: %s", _SCRIPT_NAME, msg)
     sys.exit(1)
 
 
@@ -81,7 +79,7 @@ def _require_root() -> None:
 
 
 def _validate_mac(addr: str) -> None:
-    if not _MAC_RE.match(addr):
+    if not MAC_RE.match(addr):
         _die(f"invalid address '{addr}' (expected AA:BB:CC:DD:EE:FF)")
 
 
@@ -98,7 +96,7 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
         run(["bluetoothctl", *args], timeout=t, check=check,
             stdout=DEVNULL, stderr=DEVNULL, env={**os.environ, "LC_ALL": "C.UTF-8"})
         return True
-    except (CalledProcessError, TimeoutExpired):
+    except (CalledProcessError, TimeoutExpired, FileNotFoundError):
         if ignore_errors:
             return False
         raise
@@ -114,7 +112,7 @@ def _nmcli(cfg: Config, *args: str, timeout: int | None = None,
                      capture_output=True, text=True, encoding=TEXT_ENCODING,
                      env={**os.environ, "LC_ALL": "C.UTF-8"})
         return result.stdout
-    except (CalledProcessError, TimeoutExpired):
+    except (CalledProcessError, TimeoutExpired, FileNotFoundError):
         if ignore_errors:
             return ""
         raise
@@ -128,7 +126,7 @@ def _lookup_iface(cfg: Config, conn: str) -> str:
 
 
 def _state_file(cfg: Config) -> Path:
-    return cfg.log_dir / "pan-state"
+    return cfg.run_dir / "pan-state"
 
 
 def _read_state_value(key: str, path: Path) -> str:
@@ -147,7 +145,6 @@ def _write_state_atomically(path: Path, content: str) -> None:
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name)
     try:
         os.write(fd, content.encode(TEXT_ENCODING))
-        os.close(fd)
         os.replace(tmp, path)
     except Exception:
         try:
@@ -155,10 +152,16 @@ def _write_state_atomically(path: Path, content: str) -> None:
         except OSError:
             pass
         raise
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass
 
 
 def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
     """Remove any device that paired during the pairing window except expected."""
+    expected_upper = expected.upper()
     try:
         result = run(["bluetoothctl", "devices", "Paired"],
                      timeout=cfg.bt_cmd_timeout, capture_output=True,
@@ -167,28 +170,39 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
         for line in result.stdout.splitlines():
             parts = line.split()
             if len(parts) >= 2:
-                dev = parts[1]
-                if dev and dev != expected:
-                    _log(cfg,
-                         f"SECURITY: unexpected device {dev} paired during "
-                         f"pairing window (expected only {expected}) — removing it")
+                dev = parts[1].upper()
+                if dev and dev != expected_upper:
+                    logger.warning(
+                        "SECURITY: unexpected device %s paired during pairing window "
+                        "(expected only %s) — removing it", dev, expected_upper,
+                    )
                     _bt(cfg, "untrust", dev, ignore_errors=True)
                     _bt(cfg, "remove",  dev, ignore_errors=True)
-    except (CalledProcessError, TimeoutExpired):
+    except Exception:
+        logger.warning("_reject_unexpected_pairings: failed to query paired devices", exc_info=True)
         pass
 
 
+_IPTABLES_TIMEOUT = 5  # seconds; quick OS command, no network involved
+
+
 def _iptables_open(iface: str, port: int) -> bool:
-    result = run(["iptables", "-I", "INPUT", "1", "-i", iface,
-                  "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
-                 capture_output=True)
-    return result.returncode == 0
+    try:
+        result = run(["iptables", "-I", "INPUT", "1", "-i", iface,
+                      "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
+                     capture_output=True, timeout=_IPTABLES_TIMEOUT)
+        return result.returncode == 0
+    except Exception:
+        return False
 
 
 def _iptables_close(iface: str, port: int) -> None:
-    run(["iptables", "-D", "INPUT", "-i", iface,
-         "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
-        stdout=DEVNULL, stderr=DEVNULL)
+    try:
+        run(["iptables", "-D", "INPUT", "-i", iface,
+             "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
+            stdout=DEVNULL, stderr=DEVNULL, timeout=_IPTABLES_TIMEOUT)
+    except Exception:
+        pass
 
 
 # ---------------------------------------------------------------------------
@@ -201,7 +215,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
     active_addr = _read_state_value(_KEY_ADDR, sf)
     if active_addr and active_addr != addr:
-        _log(cfg, f"up: rejected {addr} — a session is already active (max 1 connection)")
+        logger.warning("up: rejected %s — a session is already active (max 1 connection)", addr)
         _die("BT already active for another device — only 1 connection at a time")
 
     _bt_trusted        = False
@@ -218,8 +232,10 @@ def cmd_up(cfg: Config, addr: str) -> None:
         try:
             _bt(cfg, "pair", addr, timeout=cfg.bt_pair_timeout)
         except (CalledProcessError, TimeoutExpired):
-            _log(cfg, f"up: pair({addr}) returned non-zero or timed out "
-                 "(may already be paired, or awaiting phone confirmation)")
+            logger.warning(
+                "up: pair(%s) returned non-zero or timed out "
+                "(may already be paired, or awaiting phone confirmation)", addr,
+            )
 
         _bt(cfg, "trust", addr, timeout=cfg.bt_trust_timeout)
         _bt_trusted = True
@@ -230,25 +246,29 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
         _reject_unexpected_pairings(cfg, addr)
 
-        _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
+        add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
                "bluetooth.type", "panu", "bluetooth.bdaddr", addr,
                "con-name", conn,
                timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+        if not add_out.strip():
+            logger.warning("up: nmcli connection add returned empty output for %s — connection may already exist, continuing", addr)
         _nmcli(cfg, "connection", "up", conn, timeout=cfg.nmcli_up_timeout)
 
         _iface = _lookup_iface(cfg, conn)
         if not _iface:
-            _log(cfg,
-                 f"up: FAILED to determine network interface for '{conn}' — "
-                 "tearing back down (fail safe: never leave SSH reachable "
-                 "without a known, lockable interface)")
+            logger.error(
+                "up: FAILED to determine network interface for '%s' — "
+                "tearing back down (fail safe: never leave SSH reachable "
+                "without a known, lockable interface)", conn,
+            )
             cmd_down(cfg, addr)
             _die(f"no PAN interface found for {addr} — torn back down")
 
         if not _iptables_open(_iface, cfg.ssh_port):
-            _log(cfg,
-                 f"up: FAILED to open SSH firewall rule for {_iface} — "
-                 "tearing back down (fail safe)")
+            logger.error(
+                "up: FAILED to open SSH firewall rule for %s — tearing back down (fail safe)",
+                _iface,
+            )
             cmd_down(cfg, addr)
             _die(f"SSH firewall rule failed for {addr} — torn back down")
         _iptables_rule_added = True
@@ -263,21 +283,23 @@ def cmd_up(cfg: Config, addr: str) -> None:
                       _SYSTEMCTL, "stop", cfg.ble_service],
                      stdout=DEVNULL, stderr=DEVNULL)
         if result.returncode != 0:
-            _log(cfg, f"up: WARNING — systemd-run stop {cfg.ble_service} returned exit {result.returncode}")
+            logger.error(
+                "up: systemd-run stop %s returned exit %d", cfg.ble_service, result.returncode,
+            )
 
-        _log(cfg,
-             f"up: PAN connected to {addr} "
-             f"(nmcli '{conn}', iface '{_iface}') — "
-             f"SSH opened on {_iface}, BLE stopped")
-        print(f"{_MSG_UP}: {addr}")
+        logger.info(
+            "up: PAN connected to %s (nmcli '%s', iface '%s') — SSH opened on %s, BLE stopped",
+            addr, conn, _iface, _iface,
+        )
 
-    except Exception:
+    except BaseException:
         # ERR cleanup — mirror the bash ERR trap.
         _bt(cfg, "discoverable", "off", ignore_errors=True)
         _bt(cfg, "pairable",     "off", ignore_errors=True)
         if _bt_trusted:
             _bt(cfg, "untrust", addr, ignore_errors=True)
             _bt(cfg, "remove",  addr, ignore_errors=True)
+        _nmcli(cfg, "connection", "delete", conn, ignore_errors=True)
         if _iptables_rule_added and _iface:
             _iptables_close(_iface, cfg.ssh_port)
         raise
@@ -296,9 +318,10 @@ def cmd_down(cfg: Config, addr: str) -> None:
     if iface:
         _iptables_close(iface, cfg.ssh_port)
     else:
-        _log(cfg,
-             f"down: could not determine interface for {addr} — "
-             "check 'iptables -L INPUT -n -v' manually for a leftover SSH-allow rule")
+        logger.warning(
+            "down: could not determine interface for %s — "
+            "check 'iptables -L INPUT -n -v' manually for a leftover SSH-allow rule", addr,
+        )
 
     _nmcli(cfg, "connection", "down",   conn,
            timeout=cfg.nmcli_down_timeout, ignore_errors=True)
@@ -322,19 +345,21 @@ def cmd_down(cfg: Config, addr: str) -> None:
                   _SYSTEMCTL, "start", cfg.ble_service],
                  stdout=DEVNULL, stderr=DEVNULL)
     if result.returncode != 0:
-        _log(cfg, f"down: WARNING — systemd-run start {cfg.ble_service} returned exit {result.returncode}")
+        logger.error(
+            "down: systemd-run start %s returned exit %d", cfg.ble_service, result.returncode,
+        )
 
-    _log(cfg,
-         f"down: torn down {addr} "
-         f"(nmcli '{conn}' removed, pairing forgotten, SSH rule removed, BLE restarted)")
-    print(f"{_MSG_DOWN}: {addr}")
+    logger.info(
+        "down: torn down %s (nmcli '%s' removed, pairing forgotten, SSH rule removed, BLE restarted)",
+        addr, conn,
+    )
 
 
 def cmd_logout(cfg: Config) -> None:
     sf   = _state_file(cfg)
     addr = _read_state_value(_KEY_ADDR, sf)
     if not addr:
-        _log(cfg, "logout: no active session — nothing to do")
+        logger.info("logout: no active session — nothing to do")
         return
     cmd_down(cfg, addr)
 
@@ -346,11 +371,11 @@ def cmd_logout(cfg: Config) -> None:
 def main() -> None:
     _require_root()
     cfg = load_config()
+    _setup_logging(cfg)
 
     args = sys.argv[1:]
     if not args:
-        print(f"Usage: {_SCRIPT_NAME} {{up <addr>|down <addr>|logout}}", file=sys.stderr)
-        sys.exit(1)
+        _die("usage: {up <addr>|down <addr>|logout}")
 
     cmd = args[0]
 
@@ -372,8 +397,7 @@ def main() -> None:
         cmd_logout(cfg)
 
     else:
-        print(f"Usage: {_SCRIPT_NAME} {{up <addr>|down <addr>|logout}}", file=sys.stderr)
-        sys.exit(1)
+        _die("usage: {up <addr>|down <addr>|logout}")
 
 
 if __name__ == "__main__":

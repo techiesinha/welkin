@@ -13,14 +13,18 @@ from __future__ import annotations
 
 import grp     # type: ignore[import]  # Unix-only stdlib
 import logging
+import sys
 from typing import Optional
 
-import pam  # type: ignore[import]  # python-pam: installed on-device via Ansible
+try:
+    import pam  # type: ignore[import]  # python-pam: installed on-device via Ansible
+except ImportError:
+    logging.getLogger(__name__).critical(
+        "python-pam not installed — install it via Ansible (provision.yml) before running"
+    )
+    sys.exit(1)
 
-# Role identifiers are fixed project constants, not operator-configurable.
-# They map 1-to-1 with Linux group names created by the Ansible playbook.
-GROUP_ADMIN  = "admin"
-GROUP_VIEWER = "viewer"
+from app.constants import GROUP_ADMIN, GROUP_VIEWER  # noqa: E402  # re-exported for callers
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +45,7 @@ def authenticate(username: str, password: str, pam_service: str) -> bool:
         logger.warning(
             "authenticate(): PAM raised for user='%s' — treating as auth failure",
             username,
+            exc_info=True,
         )
         return False
 

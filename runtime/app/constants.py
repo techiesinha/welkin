@@ -14,6 +14,7 @@ Requires Python 3.11+ (Raspberry Pi OS Bookworm).
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Final, Literal, TypeAlias
 
@@ -218,3 +219,22 @@ ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
 # ---------------------------------------------------------------------------
 
 TEXT_ENCODING: Final[str] = "utf-8"
+
+
+# ---------------------------------------------------------------------------
+# MAC address validation — classic Bluetooth and BLE.
+# AA:BB:CC:DD:EE:FF format; used by bt_pan.py and ble-gatt-service.py.
+# ---------------------------------------------------------------------------
+
+MAC_RE: Final = re.compile(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$')
+
+
+# ---------------------------------------------------------------------------
+# Role group names — Linux group names created by the Ansible playbook.
+# These map 1-to-1 with the group_admin / group_viewer vars in config.yml.
+# All role checks import from here; never hardcode the string "admin"/"viewer"
+# elsewhere (Rule 18).
+# ---------------------------------------------------------------------------
+
+GROUP_ADMIN:  Final[str] = "admin"
+GROUP_VIEWER: Final[str] = "viewer"

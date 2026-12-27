@@ -29,20 +29,16 @@ export LC_ALL=C.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-CONFIG_FILE="$SCRIPT_DIR/../../app.conf"
-if [[ ! -r "$CONFIG_FILE" ]]; then
-    echo "manage-users: config not found: $CONFIG_FILE — run setup.sh first" >&2
-    exit 1
-fi
-# shellcheck source=/dev/null
-source "$CONFIG_FILE"
-
-# SETUP_LOG_DIR comes from app.conf (generated from config.yml setup_log_dir).
-LOG_FILE="$SETUP_LOG_DIR/manage-users.log"
+GROUP_ADMIN="admin"
+GROUP_VIEWER="viewer"
+NAME_RE='^[a-z][a-z0-9_-]{0,31}$'
+LOG_FILE="/var/log/welkin/setup-audit.log"
+LOG_TIMESTAMP_FMT="%Y-%m-%dT%H:%M:%SZ"
 
 log_action() {
-    mkdir -p "$SETUP_LOG_DIR"
-    printf '%s | %s\n' "$(date -u +"$LOG_TIMESTAMP_FMT")" "$1" >> "$LOG_FILE"
+    local level="$1" msg="$2"
+    mkdir -p "$(dirname "$LOG_FILE")"
+    printf '%s | %s | %s\n' "$(date -u +"$LOG_TIMESTAMP_FMT")" "$level" "$msg" >> "$LOG_FILE"
 }
 
 die() {
@@ -119,7 +115,7 @@ cmd_add_admin() {
     fi
     useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_ADMIN" -- "$ble_acct"
     set_password_interactive "$ble_acct"
-    log_action "add-admin: created $ble_acct (ble auth, group $GROUP_ADMIN)"
+    log_action INFO "add-admin: created $ble_acct (ble auth, group $GROUP_ADMIN)"
 
     # SSH account: real shell, sudo.
     if account_exists "$ssh_acct"; then
@@ -127,17 +123,17 @@ cmd_add_admin() {
         # imaging tool during flashing). Verify sudo membership — the one structural
         # requirement — and add it if missing.
         if id -nG -- "$ssh_acct" | tr ' ' '\n' | grep -qx sudo; then
-            log_action "add-admin: $ssh_acct already existed (sudo already set) — reused"
+            log_action INFO "add-admin: $ssh_acct already existed (sudo already set) — reused"
             echo "Reused existing $ssh_acct (sudo already set)."
         else
             usermod -aG sudo -- "$ssh_acct"
-            log_action "add-admin: $ssh_acct already existed — added to sudo"
+            log_action INFO "add-admin: $ssh_acct already existed — added to sudo"
             echo "Reused existing $ssh_acct (added to sudo)."
         fi
     else
         useradd --create-home --shell /bin/bash -G sudo -- "$ssh_acct"
         set_password_interactive "$ssh_acct"
-        log_action "add-admin: created $ssh_acct (ssh, group sudo)"
+        log_action INFO "add-admin: created $ssh_acct (ssh, group sudo)"
     fi
 
     echo "Admin accounts ready: $ble_acct (BLE auth), $ssh_acct (SSH)"
@@ -152,17 +148,18 @@ cmd_add_viewer() {
     fi
     useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_VIEWER" -- "$account"
     set_password_interactive "$account"
-    log_action "add-viewer: created $account (group $GROUP_VIEWER)"
+    log_action INFO "add-viewer: created $account (group $GROUP_VIEWER)"
     echo "Viewer account created: $account"
 }
 
 cmd_remove() {
     local account="$1"
+    validate_account "$account"
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
     fi
     if try_remove_one "$account"; then
-        log_action "remove: deleted $account"
+        log_action INFO "remove: deleted $account"
         echo "Removed '$account'"
     else
         die "'$account' could not be removed (see above) — re-run once resolved"
@@ -176,7 +173,7 @@ cmd_disable() {
         die "account '$account' does not exist"
     fi
     usermod -L -- "$account"
-    log_action "disable: locked $account"
+    log_action INFO "disable: locked $account"
     echo "Account '$account' disabled (password locked)"
 }
 
@@ -187,7 +184,7 @@ cmd_enable() {
         die "account '$account' does not exist"
     fi
     usermod -U -- "$account"
-    log_action "enable: unlocked $account"
+    log_action INFO "enable: unlocked $account"
     echo "Account '$account' enabled (password unlocked)"
 }
 
@@ -198,7 +195,7 @@ cmd_reset_password() {
         die "account '$account' does not exist"
     fi
     set_password_interactive "$account"
-    log_action "reset-password: password changed for $account"
+    log_action INFO "reset-password: password changed for $account"
 }
 
 require_root

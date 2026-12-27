@@ -8,11 +8,14 @@ Nothing above this layer touches the OS directly.
 
 from __future__ import annotations
 
+import logging
 import subprocess
 import time
 from pathlib import Path
 
 from app.constants import TEXT_ENCODING
+
+logger = logging.getLogger(__name__)
 
 _CPU_TEMP_PATH = Path("/sys/class/thermal/thermal_zone0/temp")
 _UPTIME_PATH   = Path("/proc/uptime")
@@ -25,6 +28,7 @@ def read_cpu_millidegrees() -> int | None:
     try:
         return int(_CPU_TEMP_PATH.read_text().strip())
     except Exception:
+        logger.warning("read_cpu_millidegrees: failed to read %s", _CPU_TEMP_PATH, exc_info=True)
         return None
 
 
@@ -32,6 +36,7 @@ def read_uptime_seconds() -> float | None:
     try:
         return float(_UPTIME_PATH.read_text().split()[0])
     except Exception:
+        logger.warning("read_uptime_seconds: failed to read %s", _UPTIME_PATH, exc_info=True)
         return None
 
 
@@ -43,6 +48,7 @@ def usb_device_present(usb_id: str) -> bool:
         )
         return usb_id.lower() in result.stdout.lower()
     except Exception:
+        logger.warning("usb_device_present: lsusb failed for id=%s", usb_id, exc_info=True)
         return False
 
 
@@ -53,6 +59,7 @@ def process_running(name: str) -> bool:
         )
         return result.returncode == 0
     except Exception:
+        logger.warning("process_running: pgrep failed for process=%s", name, exc_info=True)
         return False
 
 
@@ -74,4 +81,5 @@ def read_gps_fix(device: Path) -> bool:
                     return len(parts) > 6 and parts[6] not in ("", "0")
         return False
     except Exception:
+        logger.warning("read_gps_fix: failed to read GPS device %s", device, exc_info=True)
         return False
