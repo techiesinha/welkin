@@ -203,6 +203,14 @@
         - "{{ install_dir }}/setup"
         - "{{ install_dir }}/setup/script"
 
+    - name: Ensure the setup log directory exists
+      ansible.builtin.file:
+        path: "{{ setup_log_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
     - name: Ensure the data directory exists
       ansible.builtin.file:
         path: "{{ install_dir }}/data"
@@ -249,6 +257,7 @@
           SUBPROCESS_BT_UP_TIMEOUT={{ subprocess_bt_up_timeout }}
           SUBPROCESS_BT_DOWN_TIMEOUT={{ subprocess_bt_down_timeout }}
           LOG_DIR={{ log_dir }}
+          SETUP_LOG_DIR={{ setup_log_dir }}
           LOG_TIMESTAMP_FMT={{ log_timestamp_fmt }}
 
     - name: Copy setup scripts
@@ -498,9 +507,9 @@
     # against logrotate(8)'s documented format. Verify with
     # `logrotate -d /etc/logrotate.d/{{ app_name | lower }}` on real hardware before
     # trusting it unattended.
-    - name: Configure log rotation for logs/*.log
+    - name: Configure log rotation for runtime logs
       ansible.builtin.copy:
-        dest: /etc/logrotate.d/{{ app_name | lower }}
+        dest: /etc/logrotate.d/{{ app_name | lower }}-runtime
         owner: root
         group: root
         mode: "0644"
@@ -513,6 +522,23 @@
               missingok
               notifempty
               create 0660 root {{ ble_service_user }}
+          }
+
+    - name: Configure log rotation for setup logs
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/{{ app_name | lower }}-setup
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          {{ setup_log_dir }}/*.log {
+              weekly
+              rotate {{ logrotate_rotate }}
+              compress
+              delaycompress
+              missingok
+              notifempty
+              create 0640 root root
           }
 
     - name: Write auditd watch rules for tamper-sensitive files

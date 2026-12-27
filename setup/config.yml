@@ -10,6 +10,7 @@ app_name: Welkin
 # ----- deployment -----
 install_dir: /opt/welkin
 log_dir: /opt/welkin/runtime/logs
+setup_log_dir: /opt/welkin/setup/logs
 ble_service_user: welkin-blesvc
 
 # ----- role groups -----
