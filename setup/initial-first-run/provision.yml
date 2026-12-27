@@ -73,15 +73,6 @@
           ansible-playbook ... -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
 
   tasks:
-    # runtime/config.json is the single source of truth for runtime paths
-    # (run_dir, security_log, crash_log). Load it here so the logrotate
-    # and systemd unit tasks below can reference those paths without
-    # duplicating them in setup/config.yml.
-    - name: Load runtime configuration (single source of truth for runtime paths)
-      ansible.builtin.include_vars:
-        file: "{{ repo_setup_dir }}/../runtime/config.json"
-        name: runtime_cfg
-
     # ------------------------------------------------------------------
     # Standard packages (Rule 4: standard tools first, always)
     # ------------------------------------------------------------------
@@ -225,7 +216,7 @@
     # logs and lets root-run scripts (bt_pan.py, manage-users.sh) write too.
     - name: Ensure log directory exists with correct ownership
       ansible.builtin.file:
-        path: "{{ runtime_cfg.security_log | dirname }}"
+        path: "{{ security_log | dirname }}"
         state: directory
         owner: root
         group: "{{ ble_service_user }}"
@@ -236,7 +227,7 @@
     # can traverse it but not create subdirectories inside it.
     - name: Ensure runtime run directory exists
       ansible.builtin.file:
-        path: "{{ runtime_cfg.run_dir }}"
+        path: "{{ run_dir }}"
         state: directory
         owner: root
         group: "{{ ble_service_user }}"
@@ -505,7 +496,7 @@
         group: root
         mode: "0644"
         content: |
-          {{ runtime_cfg.security_log }} {{ runtime_cfg.crash_log }} {
+          {{ security_log }} {{ crash_log }} {
               weekly
               rotate {{ logrotate_rotate }}
               compress
@@ -731,7 +722,7 @@
           # gaining root, breaking the bt_pan.py call entirely.
           PrivateTmp=true
           ProtectSystem=strict
-          ReadWritePaths=/var/log/welkin {{ runtime_cfg.run_dir }}
+          ReadWritePaths=/var/log/welkin {{ run_dir }}
           ProtectHome=true
           ProtectKernelTunables=true
           ProtectKernelModules=true
@@ -773,7 +764,7 @@
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
-          STATE_FILE="{{ runtime_cfg.run_dir }}/pan-state"
+          STATE_FILE="{{ run_dir }}/pan-state"
 
           action="${2:-}"
           [[ "$action" == "down" ]] || exit 0

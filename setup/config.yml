@@ -10,9 +10,12 @@ app_name: Welkin
 
 # ----- deployment -----
 install_dir: /opt/welkin
-# run_dir, security_log, crash_log live in runtime/config.json — single source of truth.
-# provision.yml loads runtime/config.json to reference them. The runtime creates
-# those directories itself on startup; no directory creation task is needed here.
+# These three paths also appear in runtime/config.json. They must be kept in
+# sync manually if either value ever changes — setup/ and runtime/ are isolated
+# trees with no cross-reference between them (Rule 1).
+run_dir: /opt/welkin/runtime/run
+security_log: /var/log/welkin/runtime-security.log
+crash_log: /var/log/welkin/runtime-crash.log
 setup_log_file: /var/log/welkin/setup-audit.log
 ble_service_user: welkin-blesvc
 
