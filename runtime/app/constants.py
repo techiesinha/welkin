@@ -268,37 +268,67 @@ SUFFIX_LENGTH: Final[int] =  5
 
 
 # ---------------------------------------------------------------------------
-# GATT service and characteristic UUIDs — protocol-level identifiers.
-# Generated once via uuid.uuid4(); changing any UUID breaks existing clients.
+# GATT service UUID — protocol-level identifier.
+# Generated once via uuid.uuid4(); changing it breaks existing clients.
 # ---------------------------------------------------------------------------
 
-SERVICE_UUID:                Final[str] = "e5ce1355-94da-4738-8117-cdfb110a7814"
-AUTH_CHAR_UUID:              Final[str] = "e70ac142-2c7d-425b-9620-09860829faa7"
-DATA_PULL_CHAR_UUID:         Final[str] = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
-ENABLE_BT_NETWORK_CHAR_UUID: Final[str] = "5635520c-690d-4d88-b787-190567ea9ead"
+SERVICE_UUID: Final[str] = "e5ce1355-94da-4738-8117-cdfb110a7814"
+
+
+# ---------------------------------------------------------------------------
+# GATT characteristic definitions — UUID and human-readable label kept as one
+# inseparable object (same pattern as _CpuBand).
+#
+# UUID: generated once via uuid.uuid4(); changing any UUID breaks existing
+#   clients. Never reuse a UUID across characteristics.
+# label: shown by nRF Connect and any standards-compliant BLE scanner app via
+#   the User Description descriptor (0x2901). Changing it is safe — it carries
+#   no protocol meaning, only display meaning.
+#
+# Always reference a characteristic as AUTH_CHAR.uuid / AUTH_CHAR.label —
+# never use a bare UUID string or a bare label string in GATT wiring code.
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class _GattChar:
+    """GATT characteristic: UUID and display label kept as one inseparable unit."""
+    uuid:  str
+    label: str
+
+
+AUTH_CHAR:       Final[_GattChar] = _GattChar(
+    uuid  = "e70ac142-2c7d-425b-9620-09860829faa7",
+    label = "Login",          # write username:password; read OK / OK <ip> / FAIL
+)
+DATA_PULL_CHAR:  Final[_GattChar] = _GattChar(
+    uuid  = "452788f7-ab8d-42a1-a4be-1a6260f75e4d",
+    label = "Status",         # read (or receive notify) for the 20-byte station packet
+)
+BT_NETWORK_CHAR: Final[_GattChar] = _GattChar(
+    uuid  = "5635520c-690d-4d88-b787-190567ea9ead",
+    label = "BT Network",     # write anything (admin only) to open SSH over BT PAN
+)
 
 
 # ---------------------------------------------------------------------------
 # GATT User Description descriptor — standard Bluetooth descriptor 0x2901.
-# A read-only descriptor attached to each characteristic. BLE scanner apps
-# (nRF Connect etc.) display its value as a human-readable label instead of
-# the raw characteristic UUID, so users see "Login", "Status", "BT Network"
-# rather than UUIDs.
-# Changing these strings is safe — they carry no protocol meaning.
+# Read-only; attached to every characteristic. Scanner apps display its value
+# as the characteristic label (AUTH_CHAR.label etc.) instead of the raw UUID.
 # ---------------------------------------------------------------------------
 
 USER_DESC_UUID: Final[str] = "00002901-0000-1000-8000-00805f9b34fb"
 
-AUTH_CHAR_DESC:        Final[str] = "Login"       # write username:password; read OK / FAIL
-DATA_PULL_CHAR_DESC:   Final[str] = "Status"      # read the 20-byte station packet
-BT_NETWORK_CHAR_DESC:  Final[str] = "BT Network"  # write anything (admin only) to open SSH
-
 
 # ---------------------------------------------------------------------------
-# Auth characteristic read responses — returned when the auth characteristic
+# Auth characteristic read responses — returned when the Login characteristic
 # is read after a write attempt. Plain ASCII so scanner apps display as text.
-# "OK" = authenticated; "FAIL" = not authenticated or bad credentials.
+#
+# AUTH_OK        viewer auth success: "OK"
+# AUTH_OK_ADMIN  admin auth success:  "OK <ip>" — ip appended at runtime from
+#                pan_static_ip so the admin knows exactly where to SSH
+# AUTH_FAIL      not authenticated or bad credentials
 # ---------------------------------------------------------------------------
 
-AUTH_OK:   Final[bytes] = b"OK"
-AUTH_FAIL: Final[bytes] = b"FAIL"
+AUTH_OK:        Final[bytes] = b"OK"
+AUTH_OK_ADMIN:  Final[str]   = "OK {ip}"   # format string; .format(ip=...) at call site
+AUTH_FAIL:      Final[bytes] = b"FAIL"

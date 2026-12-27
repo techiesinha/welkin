@@ -32,7 +32,7 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 # Allow `from app.*` imports when invoked by systemd, where runtime/ may not
 # be in sys.path (same pattern as bt_pan.py called via sudo).
@@ -41,9 +41,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 from app.constants import (                                   # noqa: E402
     TEXT_ENCODING, MAC_RE,
     HASH_ROUNDS, SUFFIX_LENGTH,
-    SERVICE_UUID, AUTH_CHAR_UUID, DATA_PULL_CHAR_UUID, ENABLE_BT_NETWORK_CHAR_UUID,
-    USER_DESC_UUID, AUTH_CHAR_DESC, DATA_PULL_CHAR_DESC, BT_NETWORK_CHAR_DESC,
-    AUTH_OK, AUTH_FAIL,
+    SERVICE_UUID, AUTH_CHAR, DATA_PULL_CHAR, BT_NETWORK_CHAR,
+    USER_DESC_UUID, AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL,
 )
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
@@ -95,7 +94,11 @@ _CHR_DATA_PULL_ID = 2  # data-pull characteristic
 _CHR_BT_NET_ID    = 3  # enable-bt-network characteristic
 _DSC_USER_DESC_ID = 1  # each characteristic has one User Description descriptor
 
-# HASH_ROUNDS, SUFFIX_LENGTH, and all UUID constants are imported from constants.py.
+# HASH_ROUNDS, SUFFIX_LENGTH, and all GATT constants are imported from constants.py.
+
+# Set in main() after Peripheral is created; used by callbacks to push notifications.
+# None until the BLE service has started.
+_ble_peripheral: "Optional[Any]" = None
 
 logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
 
@@ -391,23 +394,41 @@ def _gatt_auth_write(value: list, options: dict) -> None:
         )
         return
     try:
-        handle_auth_write(device_addr, bytes(value))
+        success = handle_auth_write(device_addr, bytes(value))
     except Exception:
         logger.error("auth write callback raised for device=%s", device_addr, exc_info=True)
+        return
+
+    # On success, immediately push the current status packet as a notification so
+    # the client sees data without needing a separate read (requires the client to
+    # have subscribed to notifications on the Status characteristic beforehand).
+    if success and _ble_peripheral is not None:
+        try:
+            packet = reader.read(_cfg)
+            _ble_peripheral.update_value(_BLE_SVC_ID, _CHR_DATA_PULL_ID, list(packet))
+        except Exception:
+            logger.warning(
+                "auto-push after auth failed for device=%s — client can still read manually",
+                device_addr, exc_info=True,
+            )
 
 
 def _gatt_auth_read(options: dict) -> list:
-    """Return AUTH_OK if this device has an active session, AUTH_FAIL otherwise.
+    """Return auth status as plain text: "OK <ip>" for admin, "OK" for viewer, "FAIL" otherwise.
 
-    The user writes username:password, then reads this characteristic to get
-    "OK" or "FAIL" — plain text visible in any BLE scanner app.
+    Admin gets the SSH IP appended so they know where to connect immediately,
+    without looking it up. Viewer gets a plain OK — they have no SSH path.
     """
     device_addr = normalize_device_identifier(options.get("device", ""))
     if not MAC_RE.match(device_addr):
         return list(AUTH_FAIL)
     session = sessions.peek(device_addr)
-    result = AUTH_OK if (session is not None and session.role is not None) else AUTH_FAIL
-    return list(result)
+    if session is None or session.role is None:
+        return list(AUTH_FAIL)
+    if session.role == GROUP_ADMIN:
+        ip = _cfg.pan_static_ip.split("/")[0]
+        return list(AUTH_OK_ADMIN.format(ip=ip).encode(TEXT_ENCODING))
+    return list(AUTH_OK)
 
 
 def _gatt_data_pull_read(options: dict) -> list:
@@ -453,49 +474,51 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         logger.critical("%s: no Bluetooth adapter found (powered? BlueZ running?)", BLE_SERVICE)
         sys.exit(1)
 
-    ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
-    ble_peripheral.add_service(srv_id=_BLE_SVC_ID, uuid=SERVICE_UUID, primary=True)
+    global _ble_peripheral
+    _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
+    _ble_peripheral.add_service(srv_id=_BLE_SVC_ID, uuid=SERVICE_UUID, primary=True)
 
-    # Auth characteristic: write username:password to log in; read back "OK" or "FAIL".
-    ble_peripheral.add_characteristic(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_AUTH_ID, uuid=AUTH_CHAR_UUID,
+    # Login: write username:password to authenticate; read back OK / OK <ip> / FAIL.
+    # UNVERIFIED: add_descriptor API — verify against installed bluezero on real hardware.
+    _ble_peripheral.add_characteristic(
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_AUTH_ID, uuid=AUTH_CHAR.uuid,
         value=[], notifying=False,
         flags=["encrypt-authenticated-write", "encrypt-authenticated-read"],
         write_callback=_gatt_auth_write,
         read_callback=_gatt_auth_read,
     )
-    # User Description descriptor: BLE scanner apps display "Login" as the label.
-    # UNVERIFIED: add_descriptor API — verify against the installed bluezero version on real hardware.
-    ble_peripheral.add_descriptor(
+    _ble_peripheral.add_descriptor(
         srv_id=_BLE_SVC_ID, chr_id=_CHR_AUTH_ID, dsc_id=_DSC_USER_DESC_ID,
         uuid=USER_DESC_UUID,
-        value=list(AUTH_CHAR_DESC.encode(TEXT_ENCODING)),
+        value=list(AUTH_CHAR.label.encode(TEXT_ENCODING)),
         flags=["read"],
     )
 
-    ble_peripheral.add_characteristic(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_DATA_PULL_ID, uuid=DATA_PULL_CHAR_UUID,
+    # Status: read on-demand or receive as a notification pushed after successful auth.
+    _ble_peripheral.add_characteristic(
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_DATA_PULL_ID, uuid=DATA_PULL_CHAR.uuid,
         value=[], notifying=False,
-        flags=["encrypt-authenticated-read"],
+        flags=["encrypt-authenticated-read", "notify"],
         read_callback=_gatt_data_pull_read,
     )
-    ble_peripheral.add_descriptor(
+    _ble_peripheral.add_descriptor(
         srv_id=_BLE_SVC_ID, chr_id=_CHR_DATA_PULL_ID, dsc_id=_DSC_USER_DESC_ID,
         uuid=USER_DESC_UUID,
-        value=list(DATA_PULL_CHAR_DESC.encode(TEXT_ENCODING)),
+        value=list(DATA_PULL_CHAR.label.encode(TEXT_ENCODING)),
         flags=["read"],
     )
 
-    ble_peripheral.add_characteristic(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_BT_NET_ID, uuid=ENABLE_BT_NETWORK_CHAR_UUID,
+    # BT Network: write anything (admin only) to open SSH over classic BT PAN.
+    _ble_peripheral.add_characteristic(
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_BT_NET_ID, uuid=BT_NETWORK_CHAR.uuid,
         value=[], notifying=False,
         flags=["encrypt-authenticated-write"],
         write_callback=_gatt_enable_bt_network_write,
     )
-    ble_peripheral.add_descriptor(
+    _ble_peripheral.add_descriptor(
         srv_id=_BLE_SVC_ID, chr_id=_CHR_BT_NET_ID, dsc_id=_DSC_USER_DESC_ID,
         uuid=USER_DESC_UUID,
-        value=list(BT_NETWORK_CHAR_DESC.encode(TEXT_ENCODING)),
+        value=list(BT_NETWORK_CHAR.label.encode(TEXT_ENCODING)),
         flags=["read"],
     )
 
@@ -505,7 +528,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # across all versions — test against the actual BlueZ version on the target system.
 
     try:
-        ble_peripheral.publish()
+        _ble_peripheral.publish()
     finally:
         for addr in list(sessions._sessions):
             handle_disconnect(addr)
