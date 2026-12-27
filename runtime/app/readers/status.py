@@ -1,12 +1,12 @@
 """
-status.py — reads the 11-byte application STATUS_FILE.
+status.py — reads the 7-byte application STATUS_FILE.
 
 Single responsibility: read the file at the configured path and return
-exactly 11 bytes. Knows nothing about BLE, health checks, or the format
+exactly 7 bytes. Knows nothing about BLE, health checks, or the format
 of the data inside the file — that is entirely the application's concern.
 
 If the file is missing, unreadable, or wrong length, returns a safe
-11-byte fallback so the BLE packet is always exactly 20 bytes.
+7-byte fallback so the BLE packet is always exactly 20 bytes.
 """
 
 from __future__ import annotations

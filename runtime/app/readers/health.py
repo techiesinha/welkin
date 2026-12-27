@@ -1,22 +1,18 @@
 """
-health.py — live hardware and software health checks.
+health.py — hardware and software health checks.
 
-Single responsibility: read live sensor state at the moment of the call.
-Returns one typed HealthSnapshot. No BLE, no formatting, no file assembly.
-
-All checks are non-blocking — each has a hard timeout so a hung sensor
-never stalls the BLE poll.
+Single responsibility: interpret raw OS values into health status characters.
+Calls os/sensors.py for raw data — does not touch the OS directly.
+Returns a typed HealthSnapshot. No BLE, no formatting, no file assembly.
 """
 
 from __future__ import annotations
 
-import os
-import subprocess
-import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from config import Config
+from app.readers.config import Config
+from app.os import sensors
 
 # CPU temperature thresholds in degrees Celsius (Pi 3B+ hardware-defined).
 _CPU_TEMP_LOW      =  0
@@ -45,59 +41,25 @@ class HealthSnapshot:
 
 
 def _check_radio(usb_id: str) -> str:
-    try:
-        result = subprocess.run(
-            ["lsusb"], capture_output=True, text=True,
-            encoding="utf-8", timeout=5,
-        )
-        return "R" if usb_id.lower() in result.stdout.lower() else "r"
-    except Exception:
-        return "r"
+    return "R" if sensors.usb_device_present(usb_id) else "r"
 
 
 def _check_software(process: str, status_file: Path, max_age: int) -> str:
-    try:
-        proc = subprocess.run(
-            ["pgrep", "-x", process], capture_output=True, timeout=5,
-        )
-        process_ok = proc.returncode == 0
-    except Exception:
-        process_ok = False
-
-    try:
-        age = time.time() - status_file.stat().st_mtime
-        file_ok = age < max_age
-    except OSError:
-        file_ok = False
-
+    process_ok = sensors.process_running(process)
+    age = sensors.file_age_seconds(status_file)
+    file_ok = age is not None and age < max_age
     return "S" if process_ok and file_ok else "s"
 
 
 def _check_gps(device: Path) -> str:
-    # Read one NMEA sentence from the GPS serial device.
-    # $GPGGA fix quality field: 0 = no fix, 1+ = fix.
-    try:
-        with open(device, "rb") as f:
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline:
-                line = f.readline().decode("ascii", errors="ignore").strip()
-                if line.startswith("$GPGGA"):
-                    parts = line.split(",")
-                    if len(parts) > 6 and parts[6] not in ("", "0"):
-                        return "G"
-                    return "g"
-        return "g"
-    except Exception:
-        return "g"
+    return "G" if sensors.read_gps_fix(device) else "g"
 
 
 def _read_cpu_temp() -> str:
-    try:
-        raw = Path("/sys/class/thermal/thermal_zone0/temp").read_text().strip()
-        temp = int(raw) // 1000
-    except Exception:
+    millideg = sensors.read_cpu_millidegrees()
+    if millideg is None:
         return "N"
-
+    temp = millideg // 1000
     if temp < _CPU_TEMP_LOW:
         return "L"
     if temp >= _CPU_TEMP_CRITICAL:
@@ -108,12 +70,10 @@ def _read_cpu_temp() -> str:
 
 
 def _read_uptime() -> str:
-    try:
-        raw = float(Path("/proc/uptime").read_text().split()[0])
-    except Exception:
+    seconds_f = sensors.read_uptime_seconds()
+    if seconds_f is None:
         return "00s"
-
-    seconds = int(raw)
+    seconds = int(seconds_f)
 
     if seconds < _MINUTE:
         return f"{min(seconds, 99):02d}s"
@@ -135,8 +95,8 @@ def _compute_alert(radio: str, software: str, gps: str, battery: str, cpu: str) 
         radio    == "r",
         software == "s",
         gps      == "g",
-        battery  == "0" or battery == "1",
-        cpu      in ("H", "C"),
+        battery in ("0", "1"),
+        cpu     in ("H", "C"),
     ]):
         return "!"
     return " "

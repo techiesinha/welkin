@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-_CONFIG_FILE = Path(__file__).resolve().parent / "config.json"
+_CONFIG_FILE = Path(__file__).resolve().parent.parent.parent.parent / "config.json"
 
 
 class Config(NamedTuple):
