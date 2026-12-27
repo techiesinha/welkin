@@ -8,10 +8,13 @@ Returns a typed HealthSnapshot. No BLE, no formatting, no file assembly.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
 from app import constants
+
+logger = logging.getLogger(__name__)
 from app.readers.config import Config
 from app.os import sensors
 
@@ -55,7 +58,8 @@ def _check_gps(device: Path) -> constants.GpsCode:
 def _read_cpu_temp() -> constants.CpuCode:
     millideg = sensors.read_cpu_millidegrees()
     if millideg is None:
-        return constants.CPU_NORMAL
+        logger.warning("CPU temperature sensor unreadable — reporting %s (safe failure direction triggers alert)", constants.CPU_HEATING)
+        return constants.CPU_HEATING
     return constants.cpu_code_for_temp(millideg // 1000)
 
 
@@ -87,13 +91,13 @@ def _compute_alert(
     battery:  constants.BatteryCode,
     cpu:      constants.CpuCode,
 ) -> constants.AlertCode:
-    if any([
+    if any((
         radio    == constants.RADIO_DOWN,
         software == constants.SOFTWARE_DOWN,
         gps      == constants.GPS_NO_FIX,
         battery  in constants.ALERT_TRIGGER_BATTERY,
         cpu      in constants.ALERT_TRIGGER_CPU,
-    ]):
+    )):
         return constants.ALERT_FAULT
     return constants.ALERT_OK
 

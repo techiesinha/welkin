@@ -9,7 +9,7 @@
 #   - Restricts SSH (idle timeout, no root login)
 #   - Applies iptables default-deny baseline
 #   - Creates the BLE service account (welkin-blesvc)
-#   - Deploys scripts to /opt/welkin and generates app.conf
+#   - Deploys scripts to /opt/welkin
 #   - Installs and starts the BLE GATT systemd unit
 #   - Installs the NetworkManager dispatcher hook
 #

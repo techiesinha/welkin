@@ -2,10 +2,9 @@
 #
 # pre-commit — blocks two things from ever reaching a commit in this repo:
 #
-#   1. RULES.md (or any file named like it, any case, anywhere in the tree).
-#      It's the project's internal rule spec, lives OUTSIDE this repo on
-#      purpose (/home/claude/RULES.md, a sibling of welkin/), and has no
-#      business being committed even if someone later copies it in.
+#   1. RULES.md or CLAUDE.md (any case, anywhere in the tree).
+#      CLAUDE.md is the project's internal rule spec — intentionally
+#      gitignored and never committed. Block both names as a safety net.
 #
 #   2. Anything that looks like a secret: private key headers, common
 #      cloud-provider key formats, and filenames matching the same
@@ -31,14 +30,14 @@ staged_files="$(git diff --cached --name-only --diff-filter=ACM)"
 
 fail=0
 
-# --- 1. RULES.md (old name), any case, anywhere ---
-# RULES.md was renamed to CLAUDE.md, which IS tracked in this repo.
-# Block the old name so a stale copy of the file can't be re-committed.
+# --- 1. RULES.md / CLAUDE.md, any case, anywhere ---
+# CLAUDE.md is gitignored and must never be committed.
+# Block both names so neither a renamed copy nor the old RULES.md name can slip in.
 while IFS= read -r f; do
     [[ -z "$f" ]] && continue
     base="$(basename -- "$f")"
-    if [[ "${base,,}" == "rules.md" ]]; then
-        echo "pre-commit: blocked — '$f' is the old name for CLAUDE.md, which is already in the repo under its new name. Do not add it again." >&2
+    if [[ "${base,,}" == "rules.md" || "${base,,}" == "claude.md" ]]; then
+        echo "pre-commit: blocked — '$f' is a local-only design rules file and must not be committed (gitignored)." >&2
         fail=1
     fi
 done <<< "$staged_files"

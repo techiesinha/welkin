@@ -123,7 +123,7 @@
     # whole GATT service — all of bluezero/D-Bus/PAM/Python, not just
     # the one command that genuinely needs root — ran AS ROOT. That
     # contradicted what was already documented everywhere else
-    # (enable-bt-network.sh's own header, RULES.md Rule 13's registry
+    # (CLAUDE.md Rule 13's registry
     # entry for it, both call it a "sudoers-restricted helper" for a
     # service that itself is NOT root) — and no sudoers rule granting
     # that narrow access existed either, so even the intended model
@@ -203,14 +203,6 @@
         - "{{ install_dir }}/setup"
         - "{{ install_dir }}/setup/script"
 
-    - name: Ensure the setup log directory exists
-      ansible.builtin.file:
-        path: "{{ setup_log_dir }}"
-        state: directory
-        owner: root
-        group: root
-        mode: "0750"
-
     - name: Ensure the data directory exists
       ansible.builtin.file:
         path: "{{ install_dir }}/data"
@@ -219,46 +211,27 @@
         group: root
         mode: "0755"
 
-    # The log directory additionally needs to be WRITABLE by the
-    # service account (it creates/appends its own log file and lock
-    # file there) — kept as its own task, separate mode, rather than
-    # loosening the script directory above to match.
-    - name: Ensure the log directory exists and is writable by the service account
+    # Both runtime apps (ble-gatt-service, bt_pan) and setup scripts
+    # write to /var/log/welkin/ — the standard OS location for
+    # application logs, keeping runtime and setup logs out of the
+    # install tree and separate from each other by filename convention.
+    - name: Ensure /var/log/welkin directory exists
       ansible.builtin.file:
-        path: "{{ log_dir }}"
+        path: /var/log/welkin
         state: directory
         owner: root
         group: "{{ ble_service_user }}"
         mode: "0770"
 
-    - name: Write runtime config (single source of truth for all constants)
-      ansible.builtin.copy:
-        dest: "{{ install_dir }}/app.conf"
+    # Lock file and PAN session state live here — not in /var/log/welkin,
+    # because they are transient runtime state, not log data.
+    - name: Ensure runtime run directory exists
+      ansible.builtin.file:
+        path: "{{ run_dir }}"
+        state: directory
         owner: root
         group: "{{ ble_service_user }}"
-        mode: "0640"
-        content: |
-          # Generated from setup/config.yml — do not edit by hand.
-          APP_NAME={{ app_name }}
-          BLE_SERVICE={{ app_name | lower }}-ble
-          PAN_CONN_PREFIX={{ app_name | lower }}-pan
-          GROUP_ADMIN={{ group_admin }}
-          GROUP_VIEWER={{ group_viewer }}
-          NAME_RE={{ name_re }}
-          SSH_PORT={{ ssh_port }}
-          MAX_BLE_CONNECTIONS={{ max_ble_connections }}
-          BT_DISCOVERABLE_TIMEOUT={{ bt_discoverable_timeout }}
-          BT_PAIR_TIMEOUT={{ bt_pair_timeout }}
-          BT_TRUST_TIMEOUT={{ bt_trust_timeout }}
-          BT_CONNECT_TIMEOUT={{ bt_connect_timeout }}
-          NMCLI_UP_TIMEOUT={{ nmcli_up_timeout }}
-          BT_CMD_TIMEOUT={{ bt_cmd_timeout }}
-          NMCLI_DOWN_TIMEOUT={{ nmcli_down_timeout }}
-          SUBPROCESS_BT_UP_TIMEOUT={{ subprocess_bt_up_timeout }}
-          SUBPROCESS_BT_DOWN_TIMEOUT={{ subprocess_bt_down_timeout }}
-          LOG_DIR={{ log_dir }}
-          SETUP_LOG_DIR={{ setup_log_dir }}
-          LOG_TIMESTAMP_FMT={{ log_timestamp_fmt }}
+        mode: "0770"
 
     - name: Copy setup scripts
       ansible.builtin.copy:
@@ -288,9 +261,10 @@
         line: "{{ item.key }} = {{ item.value }}"
         create: true
       loop:
-        - { key: "minlen",   value: "{{ pwquality_minlen }}" }
-        - { key: "dcredit", value: "{{ pwquality_dcredit }}" }
-        - { key: "ocredit", value: "{{ pwquality_ocredit }}" }
+        - { key: "minlen",           value: "{{ pwquality_minlen }}" }
+        - { key: "dcredit",         value: "{{ pwquality_dcredit }}" }
+        - { key: "ocredit",         value: "{{ pwquality_ocredit }}" }
+        - { key: "enforce_for_root", value: "1" }
 
     - name: Ensure pam_pwquality is wired into common-password
       ansible.builtin.lineinfile:
@@ -322,7 +296,7 @@
         mode: "0644"
         content: |
           auth        required      pam_faillock.so preauth silent deny={{ faillock_deny }} unlock_time={{ faillock_unlock_time }}
-          auth        [success=1 default=ignore]  pam_unix.so nullok
+          auth        [success=1 default=ignore]  pam_unix.so
           auth        [default=die] pam_faillock.so authfail deny={{ faillock_deny }} unlock_time={{ faillock_unlock_time }}
           auth        sufficient    pam_faillock.so authsucc
           auth        required      pam_deny.so
@@ -507,6 +481,11 @@
     # against logrotate(8)'s documented format. Verify with
     # `logrotate -d /etc/logrotate.d/{{ app_name | lower }}` on real hardware before
     # trusting it unattended.
+    # ble-gatt-service.py holds its log files open for the lifetime of
+    # the systemd service — copytruncate is required so logrotate
+    # copies the file before truncating in place, rather than renaming
+    # it out from under the running process (which would cause the
+    # service to keep writing into the now-invisible renamed copy).
     - name: Configure log rotation for runtime logs
       ansible.builtin.copy:
         dest: /etc/logrotate.d/{{ app_name | lower }}-runtime
@@ -514,13 +493,14 @@
         group: root
         mode: "0644"
         content: |
-          {{ log_dir }}/*.log {
+          {{ security_log }} {{ crash_log }} {
               weekly
               rotate {{ logrotate_rotate }}
               compress
               delaycompress
               missingok
               notifempty
+              copytruncate
               create 0660 root {{ ble_service_user }}
           }
 
@@ -531,7 +511,7 @@
         group: root
         mode: "0644"
         content: |
-          {{ setup_log_dir }}/*.log {
+          {{ setup_log_file }} {
               weekly
               rotate {{ logrotate_rotate }}
               compress
@@ -740,7 +720,7 @@
           # gaining root, breaking the enable-bt-network.sh call entirely.
           PrivateTmp=true
           ProtectSystem=strict
-          ReadWritePaths={{ log_dir }}
+          ReadWritePaths=/var/log/welkin {{ run_dir }}
           ProtectHome=true
           ProtectKernelTunables=true
           ProtectKernelModules=true
@@ -782,17 +762,7 @@
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
-          # shellcheck source=/dev/null
-          source "{{ install_dir }}/app.conf"
-
-          # LOG_DIR comes from app.conf (config.yml log_dir).
-          STATE_FILE="$LOG_DIR/pan-state"
-          LOG_FILE="$LOG_DIR/pan-disconnect-hook.log"
-
-          log() {
-              mkdir -p "$LOG_DIR"
-              printf '%s | %s\n' "$(date -u +"$LOG_TIMESTAMP_FMT")" "$1" >> "$LOG_FILE"
-          }
+          STATE_FILE="{{ run_dir }}/pan-state"
 
           action="${2:-}"
           [[ "$action" == "down" ]] || exit 0
@@ -807,9 +777,10 @@
           conn="$(awk -F'=' '$1=="conn"{print substr($0,length("conn")+2)}' "$STATE_FILE")"
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
 
-          log "PAN connection '$conn' went down (NetworkManager dispatcher) — tearing down now"
-          timeout 55 /usr/bin/python3 "{{ install_dir }}/runtime/app/os/bt_pan.py" logout >>"$LOG_FILE" 2>&1 \
-              || log "WARNING: bt_pan.py logout failed or timed out from dispatcher hook"
+          logger -t "welkin-pan-hook" -p user.info "PAN '$conn' went down — running bt_pan.py logout"
+          timeout 55 /usr/bin/python3 "{{ install_dir }}/runtime/app/os/bt_pan.py" logout \
+              >/dev/null 2>&1 \
+              || logger -t "welkin-pan-hook" -p user.warning "bt_pan.py logout failed or timed out"
 
   post_tasks:
     - name: Provisioning complete — one manual step remains

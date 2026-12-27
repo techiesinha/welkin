@@ -27,7 +27,9 @@ class Config(NamedTuple):
     decoder_status_max_age: int
     gps_device:             Path
     status_file:            Path
-    log_dir:                Path
+    security_log:           Path
+    crash_log:              Path
+    run_dir:                Path
     max_ble_connections:    int
     ssh_port:               int
     pan_conn_prefix:        str
@@ -76,7 +78,9 @@ def load() -> Config:
         decoder_status_max_age  = _require_int(data, "decoder_status_max_age"),
         gps_device              = Path(_require_str(data, "gps_device")),
         status_file             = Path(_require_str(data, "status_file")),
-        log_dir                 = Path(_require_str(data, "log_dir")),
+        security_log            = Path(_require_str(data, "security_log")),
+        crash_log               = Path(_require_str(data, "crash_log")),
+        run_dir                 = Path(_require_str(data, "run_dir")),
         max_ble_connections     = _require_int(data, "max_ble_connections"),
         ssh_port                = _require_int(data, "ssh_port"),
         pan_conn_prefix         = _require_str(data, "pan_conn_prefix"),

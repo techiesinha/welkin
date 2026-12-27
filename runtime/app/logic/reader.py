@@ -44,14 +44,14 @@ def read(cfg: Config) -> bytes:
     # Bytes 1-13: Welkin owns entirely
     health_str = f"{h.alert}{h.radio}{h.software}{h.gps} {h.battery} {h.cpu} {h.uptime} "
 
-    assert len(health_str) == _HEALTH_LENGTH, \
-        f"health_str length {len(health_str)} != {_HEALTH_LENGTH}"
-    assert len(s) == _STATUS_LENGTH, \
-        f"status length {len(s)} != {_STATUS_LENGTH}"
+    if len(health_str) != _HEALTH_LENGTH:
+        raise RuntimeError(f"health_str length {len(health_str)} != {_HEALTH_LENGTH}")
+    if len(s) != _STATUS_LENGTH:
+        raise RuntimeError(f"status length {len(s)} != {_STATUS_LENGTH}")
 
     packet = health_str.encode(TEXT_ENCODING) + s
 
-    assert len(packet) == _PACKET_LENGTH, \
-        f"packet length {len(packet)} != {_PACKET_LENGTH}"
+    if len(packet) != _PACKET_LENGTH:
+        raise RuntimeError(f"packet length {len(packet)} != {_PACKET_LENGTH}")
 
     return packet

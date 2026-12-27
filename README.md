@@ -78,7 +78,7 @@ without changing any other part of the system.
    in the application code.
 2. PAM authenticates and returns yes/no. Role (admin or viewer) is read
    from Linux group membership.
-3. Admin only: a second BLE write triggers `enable-bt-network.sh`, which
+3. Admin only: a second BLE write triggers `bt_pan.py up`, which
    pairs and connects classic Bluetooth, opens a narrow SSH firewall rule
    on that interface only, and stops the BLE service for the duration.
 4. SSH is now reachable over the Bluetooth PAN. BLE is stopped for the
@@ -93,7 +93,7 @@ without changing any other part of the system.
 
 ## Files
 
-- **`setup/script/ble-gatt-service.py`** — the BLE GATT server. Handles
+- **`runtime/app/service/ble-gatt-service.py`** — the BLE GATT server. Handles
   PAM authentication, role lookup, and the dead-man's switch teardown on
   BLE disconnect. Exposes three characteristics: `auth` (write),
   `data-pull` (read, any role), `enable-bt-network` (write, admin only).
@@ -105,9 +105,9 @@ without changing any other part of the system.
   Bytes: `!`/` ` alert, `R`/`r` radio (SDR hardware), `S`/`s` software
   (ADS-B decoder), `G`/`g` GPS lock, battery level (`0`–`9`/`F`), CPU
   temp (`L`/`N`/`H`/`C`), uptime (e.g. `36h`), aircraft seen last hour,
-  max range in km. Uppercase = good, lowercase = problem. See RULES.md
+  max range in km. Uppercase = good, lowercase = problem. See CLAUDE.md
   Rule 17 for the full byte map and field definitions.
-- **`setup/script/enable-bt-network.sh`** — brings up or tears down the
+- **`runtime/app/os/bt_pan.py`** — brings up or tears down the
   classic-BT PAN for one authenticated device. Hard cap of 1 concurrent
   classic-BT session. Opens a per-interface SSH firewall rule on `up`,
   removes it on `down`.
@@ -439,12 +439,12 @@ sudo systemctl reload ssh
 ## Access control
 
 Everything under `/opt/welkin/` is owned by `root`, group `welkin-blesvc`, with no
-permissions for anyone else (`0750` for directories and scripts, `0640` for
-`app.conf`, `0770` for the log directory). In practice this means:
+permissions for anyone else (`0750` for directories and scripts, `0770` for the
+log and run directories). In practice this means:
 
 | Account | Can see scripts? | Can run scripts? |
 |---|---|---|
-| `welkin-blesvc` (BLE service) | Yes — member of its own group | Yes — but only via its sudoers rule (exactly `enable-bt-network.sh up/down/logout`) |
+| `welkin-blesvc` (BLE service) | Yes — member of its own group | Yes — but only via its sudoers rule (exactly `bt_pan.py up/down/logout`) |
 | SSH admin | Only via `sudo` | Only via `sudo` |
 | Viewer BLE account | No — nologin shell, not in group | No |
 | Admin BLE account | No — nologin shell, not in group | No |
@@ -453,11 +453,11 @@ permissions for anyone else (`0750` for directories and scripts, `0640` for
 The SSH admin is the system administrator and `sudo` is their intended access path.
 Without `sudo` they cannot list `/opt/welkin/` or read any file inside it.
 
-Log files (`/opt/welkin/logs/`) follow the same pattern — `0660 root:welkin-blesvc`.
+Log files (`/var/log/welkin/`) follow the same pattern — `0660 root:welkin-blesvc`.
 To read logs as the SSH admin:
 
 ```bash
-sudo tail -f /opt/welkin/logs/enable-bt-network.log
+sudo tail -f /var/log/welkin/runtime-security.log
 sudo journalctl -u welkin-ble
 ```
 

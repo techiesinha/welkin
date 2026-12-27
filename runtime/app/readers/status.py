@@ -16,16 +16,19 @@ from pathlib import Path
 _STATUS_LENGTH  = 7
 _FALLBACK_BYTES = b"000 000"
 
-assert len(_FALLBACK_BYTES) == _STATUS_LENGTH
-
-
 def read(status_file: Path) -> bytes:
     try:
         data = status_file.read_bytes()
     except OSError:
         return _FALLBACK_BYTES
 
+    if data.endswith(b"\n"):
+        data = data[:-1]
+
     if len(data) != _STATUS_LENGTH:
+        return _FALLBACK_BYTES
+
+    if not all(0x20 <= b <= 0x7E for b in data):
         return _FALLBACK_BYTES
 
     return data

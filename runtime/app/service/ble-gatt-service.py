@@ -38,11 +38,10 @@ from typing import Optional
 # be in sys.path (same pattern as bt_pan.py called via sudo).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from app.constants import TEXT_ENCODING                          # noqa: E402
-from app.readers.config import load as load_config          # noqa: E402
+from app.constants import TEXT_ENCODING, MAC_RE                  # noqa: E402
+from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
-from app.security.auth import authenticate, get_role, \
-    GROUP_ADMIN, GROUP_VIEWER                               # noqa: E402
+from app.security.auth import authenticate, get_role, GROUP_ADMIN  # noqa: E402
 
 # --------------------------------------------------------------------
 # Config and derived constants
@@ -50,17 +49,21 @@ from app.security.auth import authenticate, get_role, \
 
 _cfg = load_config()
 
-APP_NAME          = _cfg.app_name
-BLE_SERVICE       = _cfg.ble_service
-LOG_DIR           = _cfg.log_dir
-LOG_TIMESTAMP_FMT = _cfg.log_timestamp_fmt
-LOCK_FILE         = LOG_DIR / "ble-gatt-service.lock"
+APP_NAME    = _cfg.app_name
+BLE_SERVICE = _cfg.ble_service
+LOCK_FILE   = _cfg.run_dir / "ble-gatt-service.lock"
+
+# Security logger: file only, never propagates to journal.
+# Receives all auth outcomes, role decisions, and PAN lifecycle events.
+_security_logger = logging.getLogger(f"{APP_NAME.lower()}.security")
+_security_logger.propagate = False
+_security_logger.setLevel(logging.INFO)
 
 MAX_BLE_CONNECTIONS = _cfg.max_ble_connections
 
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
 # Counts reflect how many slots of each timeout appear on each code path.
-_BT_UP_CMD_SLOTS     = 4   # bt_cmd_timeout calls on the cmd_up path
+_BT_UP_CMD_SLOTS     = 6   # bt_cmd_timeout calls on the cmd_up path: power on, discoverable-timeout, pairable on, discoverable on, discoverable off, pairable off
 _BT_UP_MARGIN        = 30  # extra buffer for systemd-run and kernel overhead
 _BT_DOWN_CMD_SLOTS   = 5   # bt_cmd_timeout calls on the cmd_down path
 _BT_DOWN_NMCLI_SLOTS = 2   # nmcli_down_timeout calls on the cmd_down path
@@ -98,19 +101,18 @@ logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
 
 def acquire_single_instance_lock() -> None:
     """Prevent a second instance from racing the running one for the BlueZ adapter."""
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
     lock_fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        print(
-            f"{BLE_SERVICE}: already running (lock: {LOCK_FILE}).\n"
-            f"Use 'systemctl restart {BLE_SERVICE}', not this script.",
-            file=sys.stderr,
+        logger.critical(
+            "%s: already running (lock: %s) — use 'systemctl restart %s', not this script",
+            BLE_SERVICE, LOCK_FILE, BLE_SERVICE,
         )
         sys.exit(1)
     os.ftruncate(lock_fd, 0)
-    os.write(lock_fd, str(os.getpid()).encode())
+    os.write(lock_fd, str(os.getpid()).encode(TEXT_ENCODING))
     # fd intentionally leaked — closing it would release the flock.
 
 
@@ -159,14 +161,13 @@ class SessionStore:
 
 sessions = SessionStore()
 
-_MAC_RE              = re.compile(r"^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 _DBUS_DEVICE_PATH_RE = re.compile(r"dev_([0-9A-Fa-f]{2}(?:_[0-9A-Fa-f]{2}){5})$")
 
 
 def normalize_device_identifier(device: str) -> str:
     """BlueZ passes D-Bus object paths (/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF),
     not bare MACs. bt_pan.py expects AA:BB:CC:DD:EE:FF — extract it."""
-    if _MAC_RE.match(device):
+    if MAC_RE.match(device):
         return device
     m = _DBUS_DEVICE_PATH_RE.search(device)
     if m:
@@ -176,7 +177,7 @@ def normalize_device_identifier(device: str) -> str:
 
 def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
     if sessions.at_capacity(device_addr):
-        logger.warning(
+        _security_logger.warning(
             "auth rejected: device=%s — at the %d-connection BLE capacity limit",
             device_addr, MAX_BLE_CONNECTIONS,
         )
@@ -186,17 +187,17 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         text = raw_value.decode(TEXT_ENCODING)
         username, sep, password = text.partition(":")
     except UnicodeDecodeError:
-        logger.warning("auth write from %s: payload not valid UTF-8", device_addr)
+        _security_logger.warning("auth write from %s: payload not valid UTF-8", device_addr)
         return False
 
     if not sep or not username or not password:
-        logger.warning("auth write from %s: malformed payload (expected username:password)", device_addr)
+        _security_logger.warning("auth write from %s: malformed payload (expected username:password)", device_addr)
         return False
 
     session = sessions.get(device_addr)
 
     if not authenticate(username, password, BLE_SERVICE):
-        logger.warning("auth FAILED for user='%s' device=%s", username, device_addr)
+        _security_logger.warning("auth FAILED for user='%s' device=%s", username, device_addr)
         # Only revoke role/username — do NOT clear bt_network_up. A failed re-auth
         # on an already-up connection must still trigger teardown on disconnect.
         session.role = None
@@ -205,7 +206,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
 
     role = get_role(username)
     if role is None:
-        logger.error(
+        _security_logger.error(
             "user='%s' passed PAM but has no role group membership — treating as denied",
             username,
         )
@@ -217,7 +218,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
     # any devices. Reject identically to a bad password — no distinction visible
     # to the blocked device.
     if sessions.active_role_elsewhere(device_addr, role):
-        logger.warning(
+        _security_logger.warning(
             "auth rejected: user='%s' role=%s device=%s — a different role is already active on another device",
             username, role, device_addr,
         )
@@ -227,14 +228,14 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
 
     session.role = role
     session.username = username
-    logger.info("auth OK: user='%s' role=%s device=%s", username, role, device_addr)
+    _security_logger.info("auth OK: user='%s' role=%s device=%s", username, role, device_addr)
     return True
 
 
 def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
     session = sessions.peek(device_addr)
     if session is None or session.role is None:
-        logger.warning("data-pull rejected: device=%s not authenticated", device_addr)
+        _security_logger.warning("data-pull rejected: device=%s not authenticated", device_addr)
         return None
     logger.info("data-pull served: user='%s' role=%s device=%s", session.username, session.role, device_addr)
     return reader.read(_cfg)
@@ -243,10 +244,10 @@ def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
 def handle_enable_bt_network_write(device_addr: str) -> bool:
     session = sessions.peek(device_addr)
     if session is None or session.role is None:
-        logger.warning("enable-bt-network rejected: device=%s not authenticated", device_addr)
+        _security_logger.warning("enable-bt-network rejected: device=%s not authenticated", device_addr)
         return False
     if session.role != GROUP_ADMIN:
-        logger.warning(
+        _security_logger.warning(
             "enable-bt-network rejected: user='%s' role=%s is not admin",
             session.username, session.role,
         )
@@ -267,9 +268,12 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
     except subprocess.CalledProcessError as exc:
         logger.error("enable-bt-network up failed for device=%s: %s", device_addr, exc.stderr)
         return False
+    except FileNotFoundError as exc:
+        logger.error("enable-bt-network up: cannot exec sudo for device=%s: %s", device_addr, exc)
+        return False
 
     session.bt_network_up = True
-    logger.info("enable-bt-network UP: admin='%s' device=%s", session.username, device_addr)
+    _security_logger.info("enable-bt-network UP: admin='%s' device=%s", session.username, device_addr)
     return True
 
 
@@ -288,8 +292,13 @@ def handle_disconnect(device_addr: str) -> None:
             logger.error("enable-bt-network logout timed out for device=%s — NM dispatcher will clean up", device_addr)
         except subprocess.CalledProcessError as exc:
             logger.error("enable-bt-network logout failed for device=%s: %s", device_addr, exc.stderr)
-
-    logger.info("BLE disconnect: device=%s (session cleared)", device_addr)
+        except FileNotFoundError as exc:
+            logger.error("enable-bt-network logout: cannot exec sudo for device=%s: %s", device_addr, exc)
+            _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED)", device_addr)
+        else:
+            _security_logger.info("BLE disconnect: device=%s (bt_network_up — torn down)", device_addr)
+    else:
+        logger.info("BLE disconnect: device=%s (session cleared)", device_addr)
     sessions.clear(device_addr)
 
 
@@ -306,39 +315,71 @@ def get_device_suffix() -> str:
     try:
         serial = serial_path.read_bytes().rstrip(b'\x00').decode('ascii', errors='replace')
     except OSError as exc:
-        logger.error("cannot read device serial: %s", exc)
+        logger.critical("cannot read device serial: %s", exc)
         sys.exit(1)
     if not serial:
-        logger.error("device serial number is empty")
+        logger.critical("device serial number is empty")
         sys.exit(1)
 
-    digest = serial
+    digest_bytes = serial.encode(TEXT_ENCODING)
     for _ in range(HASH_ROUNDS):
-        digest = hashlib.sha256(digest.encode()).hexdigest()
+        digest_bytes = hashlib.sha256(digest_bytes).digest()
 
-    return base64.b32encode(digest.encode()).decode().rstrip('=')[-SUFFIX_LENGTH:]
+    return base64.b32encode(digest_bytes).decode().rstrip('=')[-SUFFIX_LENGTH:]
 
 
 def get_local_name() -> str:
     return f"{APP_NAME.upper()}_{get_device_suffix()}"
 
 
+def _setup_logging(cfg: Config) -> None:
+    """Wire up three log destinations:
+      - stdout → systemd journal (all INFO+ from operational logger)
+      - crash_log → file, ERROR/CRITICAL only (subprocess failures, unrecoverable startup errors)
+      - security_log → file, INFO+, no propagation (all auth and session events)
+    """
+    cfg.security_log.parent.mkdir(parents=True, exist_ok=True)
+    cfg.crash_log.parent.mkdir(parents=True, exist_ok=True)
+
+    fmt = logging.Formatter(
+        "%(asctime)s | %(levelname)s | %(message)s",
+        datefmt=cfg.log_timestamp_fmt,
+    )
+    fmt.converter = time.gmtime  # type: ignore[assignment]
+
+    # Root logger: stdout (journal) + ERROR-only file (crash log).
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+
+    stdout_handler = logging.StreamHandler(sys.stdout)
+    stdout_handler.setFormatter(fmt)
+    root.addHandler(stdout_handler)
+
+    crash_handler = logging.FileHandler(cfg.crash_log, encoding=TEXT_ENCODING)
+    crash_handler.setLevel(logging.ERROR)
+    crash_handler.setFormatter(fmt)
+    root.addHandler(crash_handler)
+
+    # Security logger: file only, never reaches journal.
+    sec_handler = logging.FileHandler(cfg.security_log, encoding=TEXT_ENCODING)
+    sec_handler.setFormatter(fmt)
+    _security_logger.addHandler(sec_handler)
+
+
 def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
+    _setup_logging(_cfg)
     acquire_single_instance_lock()
 
-    # Log to stdout — systemd journal captures it via journalctl -u <BLE_SERVICE>.
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(logging.Formatter("%(asctime)s | %(levelname)s | %(message)s", LOG_TIMESTAMP_FMT))
-    handler.formatter.converter = time.gmtime
-    logger.addHandler(handler)
-    logger.setLevel(logging.INFO)
-
-    from bluezero import peripheral, adapter  # type: ignore
+    try:
+        from bluezero import peripheral, adapter  # type: ignore
+    except ImportError as exc:
+        logger.critical("bluezero not installed — install it via Ansible (provision.yml): %s", exc)
+        sys.exit(1)
 
     local_name = get_local_name()
     adapters = list(adapter.Adapter.available())
     if not adapters:
-        print(f"{BLE_SERVICE}: no Bluetooth adapter found (powered? BlueZ running?)", file=sys.stderr)
+        logger.critical("%s: no Bluetooth adapter found (powered? BlueZ running?)", BLE_SERVICE)
         sys.exit(1)
 
     ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
@@ -376,7 +417,11 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # bluezero does not expose a single built-in "on any device disconnect" hook
     # across all versions — test against the actual BlueZ version on the target system.
 
-    ble_peripheral.publish()
+    try:
+        ble_peripheral.publish()
+    finally:
+        for addr in list(sessions._sessions):
+            handle_disconnect(addr)
 
 
 if __name__ == "__main__":  # pragma: no cover

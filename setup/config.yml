@@ -1,44 +1,25 @@
 ---
 # Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
-# Welkin configuration — single source of truth.
-# Edit this file and re-run setup.sh to apply any change.
+# Welkin setup configuration — Ansible vars for one-time provisioning.
+# Controls system-level config: PAM policy, SSH, packages, service accounts.
+# Runtime behaviour (BT timeouts, BLE settings) lives in runtime/config.json.
 
 # ----- application identity -----
 app_name: Welkin
 
 # ----- deployment -----
 install_dir: /opt/welkin
-log_dir: /opt/welkin/runtime/logs
-setup_log_dir: /opt/welkin/setup/logs
+run_dir: /opt/welkin/runtime/run
+security_log: /var/log/welkin/runtime-security.log
+crash_log: /var/log/welkin/runtime-crash.log
+setup_log_file: /var/log/welkin/setup-audit.log
 ble_service_user: welkin-blesvc
 
 # ----- role groups -----
 group_admin: admin
 group_viewer: viewer
 
-# ----- account name validation -----
-# Full account name up to Linux's 32-char username limit.
-name_re: "^[a-z][a-z0-9_-]{0,31}$"
-
-# ----- network -----
-ssh_port: 22
-
-# ----- BLE -----
-max_ble_connections: 3
-
-# ----- Bluetooth operation timeouts (seconds) -----
-bt_discoverable_timeout: 10
-bt_pair_timeout: 20
-bt_trust_timeout: 10
-bt_connect_timeout: 20
-nmcli_up_timeout: 30
-bt_cmd_timeout: 10        # individual bluetoothctl commands (power, discoverable, disconnect, etc.)
-nmcli_down_timeout: 10    # nmcli connection down / delete
-
-# ----- BLE service subprocess timeouts (seconds) -----
-subprocess_bt_up_timeout: 90
-subprocess_bt_down_timeout: 30
 
 # ----- BLE service systemd settings -----
 ble_service_restart_sec: 5        # seconds before systemd restarts the service on failure
@@ -66,4 +47,3 @@ logrotate_rotate: 8               # weekly log files to keep before discarding
 
 # ----- logging -----
 journald_max_use: 200M
-log_timestamp_fmt: '%Y-%m-%dT%H:%M:%SZ'
