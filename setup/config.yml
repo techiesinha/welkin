@@ -24,7 +24,7 @@ name_re: "^[a-z][a-z0-9_-]{0,31}$"
 ssh_port: 22
 
 # ----- BLE -----
-max_ble_connections: 5
+max_ble_connections: 3
 
 # ----- Bluetooth operation timeouts (seconds) -----
 bt_discoverable_timeout: 10
