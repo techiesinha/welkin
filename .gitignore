@@ -17,4 +17,4 @@ __pycache__/
 id_rsa*
 
 # Local design rules — never committed, stays on this machine only.
-RULES.md
+CLAUDE.md
