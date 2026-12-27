@@ -39,7 +39,7 @@ bt_logout_timeout: 90
 #
 # CHOOSE AN IP THAT FITS YOUR PHONE'S BT TETHERING SUBNET:
 #   Android: 192.168.44.0/24  → 192.168.44.44/24  (repeating last octet — default)
-#   iOS:     172.20.10.0/28   → 172.20.10.2/28   (phone is .1, only .1–.14 available)
+#   iOS:     172.20.10.0/28   → 172.20.10.10/28  (third octet repeats as host — only .1–.14 available)
 #
 # IP CONFLICT NOTE: BT PAN in PANU mode is a point-to-point link on its own
 # interface (bnep0) — no other device shares it, so DHCP conflicts are
