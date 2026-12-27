@@ -17,3 +17,4 @@ id_rsa*
 
 # Local design rules — never committed, stays on this machine only.
 CLAUDE.md
+RULES.md

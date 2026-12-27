@@ -58,6 +58,9 @@ def get_role(username: str) -> Optional[str]:
     rather than a crash — a missing group is a misconfiguration, not a
     reason to grant access.
     """
+    # gr_mem only contains supplementary-group members. manage-users.sh uses
+    # useradd -G (supplementary), so this is correct. Do not use useradd -g
+    # (primary group) for admin/viewer accounts — primary group never appears here.
     try:
         admin_members: list[str] = grp.getgrnam(GROUP_ADMIN).gr_mem
     except KeyError:

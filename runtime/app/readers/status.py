@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-_STATUS_LENGTH  = 7
+from app.constants import STATUS_LENGTH as _STATUS_LENGTH
+
 _FALLBACK_BYTES = b"000 000"
 
 def read(status_file: Path) -> bytes:
@@ -22,8 +23,7 @@ def read(status_file: Path) -> bytes:
     except OSError:
         return _FALLBACK_BYTES
 
-    if data.endswith(b"\n"):
-        data = data[:-1]
+    data = data.rstrip(b"\r\n")
 
     if len(data) != _STATUS_LENGTH:
         return _FALLBACK_BYTES

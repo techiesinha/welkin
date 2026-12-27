@@ -45,6 +45,9 @@ _SCRIPT_NAME = "bt-pan"
 # ---- full path to systemctl (required by systemd-run; not PATH-resolved) ----
 _SYSTEMCTL = "/bin/systemctl"
 
+# ---- timeouts ----
+_SYSTEMD_RUN_TIMEOUT = 10  # seconds; systemd-run itself returns quickly (--no-block), but D-Bus can hang
+
 # ---- session state file keys ----
 _KEY_ADDR  = "addr"
 _KEY_CONN  = "conn"
@@ -167,6 +170,10 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
                      timeout=cfg.bt_cmd_timeout, capture_output=True,
                      text=True, encoding=TEXT_ENCODING,
                      env={**os.environ, "LC_ALL": "C.UTF-8"})
+        # UNVERIFIED: bluetoothctl output format varies by BlueZ version.
+        # Expected: "Device AA:BB:CC:DD:EE:FF Name" per line.
+        if result.returncode != 0:
+            logger.warning("_reject_unexpected_pairings: bluetoothctl devices Paired returned %d — cannot audit pairings", result.returncode)
         for line in result.stdout.splitlines():
             parts = line.split()
             if len(parts) >= 2:
@@ -249,7 +256,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
         add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
                "bluetooth.type", "panu", "bluetooth.bdaddr", addr,
                "con-name", conn,
-               timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+               timeout=cfg.nmcli_up_timeout, ignore_errors=True)
         if not add_out.strip():
             logger.warning("up: nmcli connection add returned empty output for %s — connection may already exist, continuing", addr)
         _nmcli(cfg, "connection", "up", conn, timeout=cfg.nmcli_up_timeout)
@@ -279,13 +286,17 @@ def cmd_up(cfg: Config, addr: str) -> None:
             f"{_KEY_IFACE}={_iface}\n")
 
         # Decouple stop from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
-        result = run(["systemd-run", "--no-block", "--quiet", "--collect",
-                      _SYSTEMCTL, "stop", cfg.ble_service],
-                     stdout=DEVNULL, stderr=DEVNULL)
-        if result.returncode != 0:
-            logger.error(
-                "up: systemd-run stop %s returned exit %d", cfg.ble_service, result.returncode,
-            )
+        # UNVERIFIED: cgroup isolation behavior must be tested on the real Pi.
+        try:
+            result = run(["systemd-run", "--no-block", "--quiet", "--collect",
+                          _SYSTEMCTL, "stop", cfg.ble_service],
+                         stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
+            if result.returncode != 0:
+                logger.error(
+                    "up: systemd-run stop %s returned exit %d", cfg.ble_service, result.returncode,
+                )
+        except TimeoutExpired:
+            logger.error("up: systemd-run stop %s timed out — BLE service may still be running", cfg.ble_service)
 
         logger.info(
             "up: PAN connected to %s (nmcli '%s', iface '%s') — SSH opened on %s, BLE stopped",
@@ -341,13 +352,17 @@ def cmd_down(cfg: Config, addr: str) -> None:
             pass
 
     # Decouple start from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
-    result = run(["systemd-run", "--no-block", "--quiet", "--collect",
-                  _SYSTEMCTL, "start", cfg.ble_service],
-                 stdout=DEVNULL, stderr=DEVNULL)
-    if result.returncode != 0:
-        logger.error(
-            "down: systemd-run start %s returned exit %d", cfg.ble_service, result.returncode,
-        )
+    # UNVERIFIED: cgroup isolation behavior must be tested on the real Pi.
+    try:
+        result = run(["systemd-run", "--no-block", "--quiet", "--collect",
+                      _SYSTEMCTL, "start", cfg.ble_service],
+                     stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
+        if result.returncode != 0:
+            logger.error(
+                "down: systemd-run start %s returned exit %d", cfg.ble_service, result.returncode,
+            )
+    except TimeoutExpired:
+        logger.error("down: systemd-run start %s timed out — BLE service may not have restarted", cfg.ble_service)
 
     logger.info(
         "down: torn down %s (nmcli '%s' removed, pairing forgotten, SSH rule removed, BLE restarted)",

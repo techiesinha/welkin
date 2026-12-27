@@ -161,7 +161,7 @@
     # ------------------------------------------------------------------
     # Role groups (Rule 7) — moved here from manage-users.sh's own
     # ensure_groups() function, which used to lazily create these on
-    # every add-ble-admin/add-viewer call. ansible.builtin.group is
+    # every add-admin/add-viewer call. ansible.builtin.group is
     # already idempotent (a second run is a clean no-op, same as the
     # bash version was), so nothing about re-run safety changes —
     # this only relocates the creation to provisioning time, in the
@@ -358,7 +358,10 @@
 
     # Mask (not just disable) getty so it cannot be started even manually.
     # Closes physical console access — keyboard+monitor and GPIO serial UART.
-    # Recovery if BLE/SSH ever breaks requires pulling the SD card.
+    # DESIGN CONFLICT: the project design spec describes "logging in via a
+    # monitor/keyboard plugged directly into the Pi" as a lockout recovery
+    # path. Masking getty eliminates that path — recovery therefore requires
+    # pulling the SD card and editing /etc/shadow on another machine.
     - name: Mask TTY and serial console logins
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -385,7 +388,7 @@
     #     when the BT PAN comes up. conntrack cannot track DHCP because
     #     it uses broadcast addresses — explicit rule required.
     #   - SSH on the BT PAN interface: added dynamically by
-    #     enable-bt-network.sh's "up" path (iptables -I INPUT 1) and
+    #     bt_pan.py's "up" path (iptables -I INPUT 1) and
     #     removed by "down" — only open for the exact authenticated
     #     session's interface, never permanently.
     # FORWARD is also DROP: the device is a network client, not a router.
@@ -594,9 +597,8 @@
     # block used to prompt the operator for a password every time,
     # then discard it and hard-fail the whole play, because
     # manage-users.sh's own error for "this exact admin already
-    # exists" ("already exists") doesn't match the substring this
-    # task's failed_when was watching for ("an admin already exists"
-    # — only emitted when a DIFFERENT admin already exists). The pre-check task below makes a same-name re-run a
+    # exists" ("already exists") didn't match the substring this
+    # task's failed_when checked for. The pre-check task below makes a same-name re-run a
     # clean, silent no-op instead: no wasted password prompt, no
     # failure, and the rest of the playbook (package/PAM/sshd/auditd
     # config) still re-applies normally either way.
@@ -668,11 +670,11 @@
     # BLE GATT service (Rule 13) — runs as a systemd service
     # ------------------------------------------------------------------
 
-    # The sudoers rule enable-bt-network.sh's own header comment has
-    # always claimed exists ("a narrowly-scoped sudoers rule
-    # restricting the BLE service account to exactly this script —
-    # that restriction is configured in the Ansible playbook, not
-    # here") — found, auditing this file, that it never actually did.
+    # The sudoers rule bt_pan.py's own docstring has always claimed
+    # exists ("a narrowly-scoped sudoers rule restricting the BLE
+    # service account to exactly this script — that restriction is
+    # configured in the Ansible playbook, not here") — found,
+    # auditing this file, that it never actually did.
     # NOPASSWD is required: this runs unattended from a systemd
     # service with no terminal to type a password into.
     # `validate: visudo -cf %s` means a syntax mistake here fails this
@@ -716,7 +718,7 @@
           # Sandbox: limit blast radius if ble-gatt-service.py is ever exploited.
           # NoNewPrivileges intentionally omitted — the service calls sudo, which
           # is a setuid binary; NoNewPrivileges would silently prevent it from
-          # gaining root, breaking the enable-bt-network.sh call entirely.
+          # gaining root, breaking the bt_pan.py call entirely.
           PrivateTmp=true
           ProtectSystem=strict
           ReadWritePaths=/var/log/welkin {{ run_dir }}
@@ -745,7 +747,7 @@
     # goes down, reacting in roughly a second.
     #
     # Safe to fire even when the connection was already torn down
-    # deliberately moments earlier: enable-bt-network.sh logout is
+    # deliberately moments earlier: bt_pan.py logout is
     # idempotent (every step is a no-op if there's nothing left to do),
     # and this script only acts at all if its own state file still
     # names the connection that just went down.

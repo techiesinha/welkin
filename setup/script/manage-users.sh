@@ -29,6 +29,10 @@ export LC_ALL=C.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+# These values must match GROUP_ADMIN/GROUP_VIEWER in runtime/app/constants.py
+# and the group names created by provision.yml. All three are the authoritative
+# single source of truth for their own context (shell, Python, Ansible) — keep
+# them in sync if either value ever changes.
 GROUP_ADMIN="admin"
 GROUP_VIEWER="viewer"
 NAME_RE='^[a-z][a-z0-9_-]{0,31}$'

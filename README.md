@@ -131,9 +131,10 @@ without changing any other part of the system.
 - **`setup/initial-first-run/disable-wifi-ethernet.sh`** — disables ordinary
   WiFi/Ethernet. Called by `setup.sh` after BLE verification. Irreversible
   without physical access to the device.
-- **`setup/config.yml`** — the single source of truth for all configurable
-  values (timeouts, limits, port numbers, PAM policy). Edit this and re-run
-  `setup.sh` to apply any change.
+- **`setup/config.yml`** — the single source of truth for setup-time
+  configurable values (PAM policy, SSH idle timeout, log rotation, service
+  account names). Runtime behaviour (BT timeouts, BLE settings, port numbers,
+  log paths) lives in `runtime/config.json`.
 
 ## First-time setup
 

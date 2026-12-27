@@ -18,5 +18,11 @@ export LC_ALL=C.UTF-8
 [[ "${PAM_TYPE:-}" == "close_session" ]] || exit 0
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+[[ -f "${SCRIPT_DIR}/../os/bt_pan.py" ]] || {
+    logger -t "welkin-teardown" -p user.err "bt_pan.py not found at expected path — PAN may still be active"
+    exit 1
+}
+
 timeout 90 /usr/bin/python3 "${SCRIPT_DIR}/../os/bt_pan.py" logout \
     || logger -t "welkin-teardown" -p user.err "bt_pan.py logout failed — PAN may still be active"

@@ -28,13 +28,13 @@ Welkin owns bytes 1-13. STATUS_FILE owns bytes 14-20 (7 bytes: '142 287').
 
 from __future__ import annotations
 
-from app.constants import TEXT_ENCODING
+from app.constants import TEXT_ENCODING, PACKET_LENGTH, HEALTH_LENGTH, STATUS_LENGTH
 from app.readers.config import Config
 from app.readers import health, status
 
-_PACKET_LENGTH   = 20
-_HEALTH_LENGTH   = 13
-_STATUS_LENGTH   =  7
+_PACKET_LENGTH   = PACKET_LENGTH
+_HEALTH_LENGTH   = HEALTH_LENGTH
+_STATUS_LENGTH   = STATUS_LENGTH
 
 
 def read(cfg: Config) -> bytes:

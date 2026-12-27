@@ -238,3 +238,34 @@ MAC_RE: Final = re.compile(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$')
 
 GROUP_ADMIN:  Final[str] = "admin"
 GROUP_VIEWER: Final[str] = "viewer"
+
+
+# ---------------------------------------------------------------------------
+# BLE packet layout — fixed byte counts.
+# Shared between reader.py (assembly) and status.py (STATUS_FILE read).
+# ---------------------------------------------------------------------------
+
+PACKET_LENGTH: Final[int] = 20   # total bytes in every data-pull response
+HEALTH_LENGTH: Final[int] = 13   # bytes 1-13: Welkin owns entirely
+STATUS_LENGTH: Final[int] =  7   # bytes 14-20: STATUS_FILE owns
+
+
+# ---------------------------------------------------------------------------
+# Device identity — BLE advertisement suffix derivation.
+# Rule 11: 10-round SHA-256 → base32 → last 5 chars.
+# Never operator-configurable — changing these changes the device name.
+# ---------------------------------------------------------------------------
+
+HASH_ROUNDS:   Final[int] = 10
+SUFFIX_LENGTH: Final[int] =  5
+
+
+# ---------------------------------------------------------------------------
+# GATT service and characteristic UUIDs — protocol-level identifiers.
+# Generated once via uuid.uuid4(); changing any UUID breaks existing clients.
+# ---------------------------------------------------------------------------
+
+SERVICE_UUID:                Final[str] = "e5ce1355-94da-4738-8117-cdfb110a7814"
+AUTH_CHAR_UUID:              Final[str] = "e70ac142-2c7d-425b-9620-09860829faa7"
+DATA_PULL_CHAR_UUID:         Final[str] = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
+ENABLE_BT_NETWORK_CHAR_UUID: Final[str] = "5635520c-690d-4d88-b787-190567ea9ead"
