@@ -1,3 +1,4 @@
+#!/usr/bin/python3
 """
 bt_pan.py — classic Bluetooth PAN management (up / down / logout).
 
@@ -95,8 +96,7 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
     t = timeout if timeout is not None else cfg.bt_cmd_timeout
     try:
         run(["bluetoothctl", *args], timeout=t, check=check,
-            stdout=DEVNULL, stderr=DEVNULL, env={"LC_ALL": "C.UTF-8",
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin")})
+            stdout=DEVNULL, stderr=DEVNULL, env={**os.environ, "LC_ALL": "C.UTF-8"})
         return True
     except (CalledProcessError, TimeoutExpired):
         if ignore_errors:
@@ -112,8 +112,7 @@ def _nmcli(cfg: Config, *args: str, timeout: int | None = None,
     try:
         result = run(["nmcli", *args], timeout=t, check=check,
                      capture_output=True, text=True, encoding=TEXT_ENCODING,
-                     env={"LC_ALL": "C.UTF-8",
-                          "PATH": os.environ.get("PATH", "/usr/bin:/bin")})
+                     env={**os.environ, "LC_ALL": "C.UTF-8"})
         return result.stdout
     except (CalledProcessError, TimeoutExpired):
         if ignore_errors:
@@ -164,8 +163,7 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
         result = run(["bluetoothctl", "devices", "Paired"],
                      timeout=cfg.bt_cmd_timeout, capture_output=True,
                      text=True, encoding=TEXT_ENCODING,
-                     env={"LC_ALL": "C.UTF-8",
-                          "PATH": os.environ.get("PATH", "/usr/bin:/bin")})
+                     env={**os.environ, "LC_ALL": "C.UTF-8"})
         for line in result.stdout.splitlines():
             parts = line.split()
             if len(parts) >= 2:
@@ -260,10 +258,12 @@ def cmd_up(cfg: Config, addr: str) -> None:
             f"{_KEY_CONN}={conn}\n"
             f"{_KEY_IFACE}={_iface}\n")
 
-        # Decouple stop from this process's cgroup — see RULES.md Rule 13.
-        run(["systemd-run", "--no-block", "--quiet", "--collect",
-             _SYSTEMCTL, "stop", cfg.ble_service],
-            stdout=DEVNULL, stderr=DEVNULL)
+        # Decouple stop from this process's cgroup — see CLAUDE.md Rule 13.
+        result = run(["systemd-run", "--no-block", "--quiet", "--collect",
+                      _SYSTEMCTL, "stop", cfg.ble_service],
+                     stdout=DEVNULL, stderr=DEVNULL)
+        if result.returncode != 0:
+            _log(cfg, f"up: WARNING — systemd-run stop {cfg.ble_service} returned exit {result.returncode}")
 
         _log(cfg,
              f"up: PAN connected to {addr} "
@@ -317,10 +317,12 @@ def cmd_down(cfg: Config, addr: str) -> None:
         except OSError:
             pass
 
-    # Decouple start from this process's cgroup — see RULES.md Rule 13.
-    run(["systemd-run", "--no-block", "--quiet", "--collect",
-         _SYSTEMCTL, "start", cfg.ble_service],
-        stdout=DEVNULL, stderr=DEVNULL)
+    # Decouple start from this process's cgroup — see CLAUDE.md Rule 13.
+    result = run(["systemd-run", "--no-block", "--quiet", "--collect",
+                  _SYSTEMCTL, "start", cfg.ble_service],
+                 stdout=DEVNULL, stderr=DEVNULL)
+    if result.returncode != 0:
+        _log(cfg, f"down: WARNING — systemd-run start {cfg.ble_service} returned exit {result.returncode}")
 
     _log(cfg,
          f"down: torn down {addr} "

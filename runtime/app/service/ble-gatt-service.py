@@ -56,8 +56,7 @@ LOG_DIR           = _cfg.log_dir
 LOG_TIMESTAMP_FMT = _cfg.log_timestamp_fmt
 LOCK_FILE         = LOG_DIR / "ble-gatt-service.lock"
 
-# BCM43438 (Pi 3B+) comfortably handles 3 simultaneous BLE connections.
-MAX_BLE_CONNECTIONS = 3
+MAX_BLE_CONNECTIONS = _cfg.max_ble_connections
 
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
 # Counts reflect how many slots of each timeout appear on each code path.
@@ -258,7 +257,7 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
 
     try:
         subprocess.run(
-            [sys.executable, str(ENABLE_BT_SCRIPT), "up", device_addr],
+            ["sudo", str(ENABLE_BT_SCRIPT), "up", device_addr],
             check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
             timeout=_SUBPROCESS_BT_UP_TIMEOUT,
         )
@@ -281,7 +280,7 @@ def handle_disconnect(device_addr: str) -> None:
     if session is not None and session.bt_network_up:
         try:
             subprocess.run(
-                [sys.executable, str(ENABLE_BT_SCRIPT), "logout"],
+                ["sudo", str(ENABLE_BT_SCRIPT), "logout"],
                 check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
                 timeout=_SUBPROCESS_BT_DOWN_TIMEOUT,
             )
