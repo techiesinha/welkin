@@ -59,6 +59,34 @@ def _require_int(data: dict, key: str) -> int:
     return val
 
 
+def _require_positive_int(data: dict, key: str) -> int:
+    val = _require_int(data, key)
+    if val <= 0:
+        print(f"config.json: '{key}' must be a positive integer, got {val}", file=sys.stderr)
+        sys.exit(1)
+    return val
+
+
+def _require_nonneg_int(data: dict, key: str) -> int:
+    val = _require_int(data, key)
+    if val < 0:
+        print(f"config.json: '{key}' must be a non-negative integer, got {val}", file=sys.stderr)
+        sys.exit(1)
+    return val
+
+
+_SSH_PORT_MIN = 1
+_SSH_PORT_MAX = 65535
+
+
+def _require_ssh_port(data: dict) -> int:
+    val = _require_int(data, "ssh_port")
+    if not (_SSH_PORT_MIN <= val <= _SSH_PORT_MAX):
+        print(f"config.json: 'ssh_port' must be in [{_SSH_PORT_MIN}, {_SSH_PORT_MAX}], got {val}", file=sys.stderr)
+        sys.exit(1)
+    return val
+
+
 def load() -> Config:
     try:
         data = json.loads(_CONFIG_FILE.read_text(encoding=TEXT_ENCODING))
@@ -75,21 +103,21 @@ def load() -> Config:
         sdr_usb_id              = _require_str(data, "sdr_usb_id"),
         decoder_process         = _require_str(data, "decoder_process"),
         decoder_status_file     = Path(_require_str(data, "decoder_status_file")),
-        decoder_status_max_age  = _require_int(data, "decoder_status_max_age"),
+        decoder_status_max_age  = _require_positive_int(data, "decoder_status_max_age"),
         gps_device              = Path(_require_str(data, "gps_device")),
         status_file             = Path(_require_str(data, "status_file")),
         security_log            = Path(_require_str(data, "security_log")),
         crash_log               = Path(_require_str(data, "crash_log")),
         run_dir                 = Path(_require_str(data, "run_dir")),
-        max_ble_connections     = _require_int(data, "max_ble_connections"),
-        ssh_port                = _require_int(data, "ssh_port"),
+        max_ble_connections     = _require_positive_int(data, "max_ble_connections"),
+        ssh_port                = _require_ssh_port(data),
         pan_conn_prefix         = _require_str(data, "pan_conn_prefix"),
-        bt_cmd_timeout          = _require_int(data, "bt_cmd_timeout"),
-        bt_discoverable_timeout = _require_int(data, "bt_discoverable_timeout"),
-        bt_pair_timeout         = _require_int(data, "bt_pair_timeout"),
-        bt_trust_timeout        = _require_int(data, "bt_trust_timeout"),
-        bt_connect_timeout      = _require_int(data, "bt_connect_timeout"),
-        nmcli_up_timeout        = _require_int(data, "nmcli_up_timeout"),
-        nmcli_down_timeout      = _require_int(data, "nmcli_down_timeout"),
+        bt_cmd_timeout          = _require_positive_int(data, "bt_cmd_timeout"),
+        bt_discoverable_timeout = _require_nonneg_int(data, "bt_discoverable_timeout"),
+        bt_pair_timeout         = _require_positive_int(data, "bt_pair_timeout"),
+        bt_trust_timeout        = _require_positive_int(data, "bt_trust_timeout"),
+        bt_connect_timeout      = _require_positive_int(data, "bt_connect_timeout"),
+        nmcli_up_timeout        = _require_positive_int(data, "nmcli_up_timeout"),
+        nmcli_down_timeout      = _require_positive_int(data, "nmcli_down_timeout"),
         log_timestamp_fmt       = _require_str(data, "log_timestamp_fmt"),
     )
