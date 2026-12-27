@@ -17,10 +17,10 @@
 # not before — confirming BLE auth and enable-bt-network actually
 # work from a real phone.
 #
-# Not part of the Rule 13 custom script registry: unlike the other scripts in the registry,
-# this never gets copied to the permanent on-device install path
-# (/opt/welkin/setup/script) — it runs once, from the repo checkout,
-# during provisioning, and has no further purpose afterward.
+# Registered in the Rule 13 custom script registry as entry 7.
+# Unlike the runtime and setup/script entries, this never gets copied to the
+# permanent on-device install path (/opt/welkin/setup/script) — it runs once,
+# from the repo checkout, during provisioning, and has no further purpose afterward.
 #
 # Must be run as root.
 
