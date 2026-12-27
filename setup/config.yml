@@ -38,8 +38,8 @@ bt_logout_timeout: 90
 # pan_static_ip (also in runtime/config.json) — the Pi's fixed IP on the BT PAN link.
 #
 # CHOOSE AN IP THAT FITS YOUR PHONE'S BT TETHERING SUBNET:
-#   Android: 192.168.44.0/24  → e.g. 192.168.44.100/24  (default)
-#   iOS:     172.20.10.0/28   → e.g. 172.20.10.2/28     (only .1–.14 available)
+#   Android: 192.168.44.0/24  → 192.168.44.2/24  (phone is .1, Pi is .2 — default)
+#   iOS:     172.20.10.0/28   → 172.20.10.2/28   (phone is .1, only .1–.14 available)
 #
 # IP CONFLICT NOTE: BT PAN in PANU mode is a point-to-point link on its own
 # interface (bnep0) — no other device shares it, so DHCP conflicts are
