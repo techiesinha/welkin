@@ -37,11 +37,11 @@ fi
 # shellcheck source=/dev/null
 source "$CONFIG_FILE"
 
-# LOG_DIR comes from app.conf (generated from config.yml log_dir).
-LOG_FILE="$LOG_DIR/manage-users.log"
+# SETUP_LOG_DIR comes from app.conf (generated from config.yml setup_log_dir).
+LOG_FILE="$SETUP_LOG_DIR/manage-users.log"
 
 log_action() {
-    mkdir -p "$LOG_DIR"
+    mkdir -p "$SETUP_LOG_DIR"
     printf '%s | %s\n' "$(date -u +"$LOG_TIMESTAMP_FMT")" "$1" >> "$LOG_FILE"
 }
 
