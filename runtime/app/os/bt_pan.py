@@ -48,6 +48,11 @@ _SYSTEMCTL = "/bin/systemctl"
 # ---- timeouts ----
 _SYSTEMD_RUN_TIMEOUT = 10  # seconds; systemd-run itself returns quickly (--no-block), but D-Bus can hang
 
+# ---- locale env override ----
+# Forces deterministic CLI output from bluetoothctl and nmcli regardless of
+# the calling process's locale — required for predictable stdout parsing.
+_LC_ENV: dict[str, str] = {**os.environ, "LC_ALL": "C.UTF-8"}
+
 # ---- session state file keys ----
 _KEY_ADDR  = "addr"
 _KEY_CONN  = "conn"
@@ -97,7 +102,7 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
     t = timeout if timeout is not None else cfg.bt_cmd_timeout
     try:
         run(["bluetoothctl", *args], timeout=t, check=check,
-            stdout=DEVNULL, stderr=DEVNULL, env={**os.environ, "LC_ALL": "C.UTF-8"})
+            stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
         return True
     except (CalledProcessError, TimeoutExpired, FileNotFoundError):
         if ignore_errors:
@@ -113,7 +118,7 @@ def _nmcli(cfg: Config, *args: str, timeout: int | None = None,
     try:
         result = run(["nmcli", *args], timeout=t, check=check,
                      capture_output=True, text=True, encoding=TEXT_ENCODING,
-                     env={**os.environ, "LC_ALL": "C.UTF-8"})
+                     env=_LC_ENV)
         return result.stdout
     except (CalledProcessError, TimeoutExpired, FileNotFoundError):
         if ignore_errors:
@@ -169,7 +174,7 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
         result = run(["bluetoothctl", "devices", "Paired"],
                      timeout=cfg.bt_cmd_timeout, capture_output=True,
                      text=True, encoding=TEXT_ENCODING,
-                     env={**os.environ, "LC_ALL": "C.UTF-8"})
+                     env=_LC_ENV)
         # UNVERIFIED: bluetoothctl output format varies by BlueZ version.
         # Expected: "Device AA:BB:CC:DD:EE:FF Name" per line.
         if result.returncode != 0:
