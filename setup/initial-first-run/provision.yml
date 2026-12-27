@@ -1,7 +1,7 @@
 ﻿---
 # Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
-# Welkin provisioning playbook (CLAUDE.md Rule 9).
+# Welkin provisioning playbook.
 #
 # Run ONCE, by hand, over the temporary network (Rule 9) — ordinary
 # WiFi/Ethernet, still active at this point because nothing has
@@ -122,10 +122,9 @@
     # unit below used to have no `User=` at all, which means the
     # whole GATT service — all of bluezero/D-Bus/PAM/Python, not just
     # the one command that genuinely needs root — ran AS ROOT. That
-    # contradicted what was already documented everywhere else
-    # (CLAUDE.md Rule 13's registry
-    # entry for it, both call it a "sudoers-restricted helper" for a
-    # service that itself is NOT root) — and no sudoers rule granting
+    # contradicted the design intent — the GATT service is a
+    # "sudoers-restricted helper" for a service that itself is NOT root —
+    # and no sudoers rule granting
     # that narrow access existed either, so even the intended model
     # couldn't have worked as written. Fixed by creating this account,
     # confining it (file ownership below, sudoers rule further down),

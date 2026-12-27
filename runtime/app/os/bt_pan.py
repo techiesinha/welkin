@@ -3,7 +3,7 @@
 bt_pan.py — classic Bluetooth PAN management (up / down / logout).
 
 Sudoers-restricted helper that brings classic BT PAN networking up or
-down (CLAUDE.md Rules 8 and 13).  Called by:
+down.  Called by:
   up/down  — ble-gatt-service.py (after PAM auth and role check, Rule 7)
   logout   — session-teardown.sh (PAM close), NM dispatcher, BLE disconnect,
              BLE service ExecStartPre
@@ -278,7 +278,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
             f"{_KEY_CONN}={conn}\n"
             f"{_KEY_IFACE}={_iface}\n")
 
-        # Decouple stop from this process's cgroup — see CLAUDE.md Rule 13.
+        # Decouple stop from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
         result = run(["systemd-run", "--no-block", "--quiet", "--collect",
                       _SYSTEMCTL, "stop", cfg.ble_service],
                      stdout=DEVNULL, stderr=DEVNULL)
@@ -340,7 +340,7 @@ def cmd_down(cfg: Config, addr: str) -> None:
         except OSError:
             pass
 
-    # Decouple start from this process's cgroup — see CLAUDE.md Rule 13.
+    # Decouple start from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
     result = run(["systemd-run", "--no-block", "--quiet", "--collect",
                   _SYSTEMCTL, "start", cfg.ble_service],
                  stdout=DEVNULL, stderr=DEVNULL)
