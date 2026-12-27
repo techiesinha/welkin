@@ -1,6 +1,7 @@
-# Runtime state and logs generated on the device itself — never part of the
-# repo, always produced fresh by setup.sh / provision.yml on the target device.
+# Runtime output — generated on the device, never committed.
 logs/
+runtime/logs/
+runtime/data/
 *.log
 
 # Python
