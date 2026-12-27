@@ -48,12 +48,12 @@ def _require_str(data: dict, key: str) -> str:
     if not isinstance(val, str) or not val.strip():
         print(f"config.json: missing or empty string key '{key}'", file=sys.stderr)
         sys.exit(1)
-    return val
+    return val.strip()
 
 
 def _require_int(data: dict, key: str) -> int:
     val = data.get(key)
-    if not isinstance(val, int):
+    if not isinstance(val, int) or isinstance(val, bool):
         print(f"config.json: missing or non-integer key '{key}'", file=sys.stderr)
         sys.exit(1)
     return val
