@@ -1,10 +1,21 @@
 {
     "app_name": "WELKIN",
+    "ble_service": "welkin-ble",
     "sdr_usb_id": "0bda:2838",
     "decoder_process": "readsb",
     "decoder_status_file": "/run/readsb/stats.json",
     "decoder_status_max_age": 90,
     "gps_device": "/dev/ttyUSB0",
     "status_file": "/opt/welkin/runtime/data/status",
-    "log_dir": "/opt/welkin/runtime/logs"
+    "log_dir": "/opt/welkin/runtime/logs",
+    "ssh_port": 22,
+    "pan_conn_prefix": "welkin-pan",
+    "bt_cmd_timeout": 10,
+    "bt_discoverable_timeout": 30,
+    "bt_pair_timeout": 30,
+    "bt_trust_timeout": 10,
+    "bt_connect_timeout": 30,
+    "nmcli_up_timeout": 30,
+    "nmcli_down_timeout": 10,
+    "log_timestamp_fmt": "%Y-%m-%dT%H:%M:%SZ"
 }
