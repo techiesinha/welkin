@@ -13,10 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app import constants
-
-logger = logging.getLogger(__name__)
 from app.readers.config import Config
 from app.os import sensors
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -37,7 +37,10 @@ _DAY    =  86_400
 _WEEK   =  604_800
 _MONTH  =  2_592_000   # 30 days
 _YEAR   =  31_536_000  # 365 days
-_MAX_DISPLAY_YEARS = 99
+_MAX_TWO_DIGIT_CAP  = 99   # maximum value displayable in a 2-char field
+_MAX_DISPLAY_YEARS  = _MAX_TWO_DIGIT_CAP  # alias used in the Y branch
+
+_MILLIDEGREES_PER_DEGREE = 1000  # sysfs reports temperature in millidegrees C
 
 
 def _check_radio(usb_id: str) -> constants.RadioCode:
@@ -60,7 +63,7 @@ def _read_cpu_temp() -> constants.CpuCode:
     if millideg is None:
         logger.warning("CPU temperature sensor unreadable — reporting %s (safe failure direction triggers alert)", constants.CPU_HEATING)
         return constants.CPU_HEATING
-    return constants.cpu_code_for_temp(millideg // 1000)
+    return constants.cpu_code_for_temp(millideg // _MILLIDEGREES_PER_DEGREE)
 
 
 def _read_uptime() -> str:
@@ -70,17 +73,17 @@ def _read_uptime() -> str:
     seconds = int(seconds_f)
 
     if seconds < _MINUTE:
-        return f"{min(seconds, 99):02d}s"
+        return f"{min(seconds, _MAX_TWO_DIGIT_CAP):02d}s"
     if seconds < _HOUR:
-        return f"{min(seconds // _MINUTE, 99):02d}m"
+        return f"{min(seconds // _MINUTE, _MAX_TWO_DIGIT_CAP):02d}m"
     if seconds < _DAY:
-        return f"{min(seconds // _HOUR, 99):02d}h"
+        return f"{min(seconds // _HOUR, _MAX_TWO_DIGIT_CAP):02d}h"
     if seconds < _WEEK:
-        return f"{min(seconds // _DAY, 99):02d}d"
+        return f"{min(seconds // _DAY, _MAX_TWO_DIGIT_CAP):02d}d"
     if seconds < _MONTH:
-        return f"{min(seconds // _WEEK, 99):02d}W"
+        return f"{min(seconds // _WEEK, _MAX_TWO_DIGIT_CAP):02d}W"
     if seconds < _YEAR:
-        return f"{min(seconds // _MONTH, 99):02d}M"
+        return f"{min(seconds // _MONTH, _MAX_TWO_DIGIT_CAP):02d}M"
     return f"{min(seconds // _YEAR, _MAX_DISPLAY_YEARS):02d}Y"
 
 

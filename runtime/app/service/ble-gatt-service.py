@@ -38,7 +38,11 @@ from typing import Optional
 # be in sys.path (same pattern as bt_pan.py called via sudo).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from app.constants import TEXT_ENCODING, MAC_RE                  # noqa: E402
+from app.constants import (                                   # noqa: E402
+    TEXT_ENCODING, MAC_RE,
+    HASH_ROUNDS, SUFFIX_LENGTH,
+    SERVICE_UUID, AUTH_CHAR_UUID, DATA_PULL_CHAR_UUID, ENABLE_BT_NETWORK_CHAR_UUID,
+)
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, GROUP_ADMIN  # noqa: E402
@@ -81,16 +85,7 @@ _SUBPROCESS_BT_DOWN_TIMEOUT = (
 
 ENABLE_BT_SCRIPT = Path(__file__).resolve().parent.parent / "os" / "bt_pan.py"
 
-# Suffix generation constants (see get_device_suffix below).
-HASH_ROUNDS   = 10
-SUFFIX_LENGTH = 5
-
-# Private UUIDs generated once via uuid.uuid4() — fixed protocol identifiers,
-# not operator-configurable. Changing them breaks any client app built against them.
-SERVICE_UUID                = "e5ce1355-94da-4738-8117-cdfb110a7814"
-AUTH_CHAR_UUID              = "e70ac142-2c7d-425b-9620-09860829faa7"
-DATA_PULL_CHAR_UUID         = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
-ENABLE_BT_NETWORK_CHAR_UUID = "5635520c-690d-4d88-b787-190567ea9ead"
+# HASH_ROUNDS, SUFFIX_LENGTH, and all UUID constants are imported from constants.py.
 
 logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
 
@@ -102,7 +97,11 @@ logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
 def acquire_single_instance_lock() -> None:
     """Prevent a second instance from racing the running one for the BlueZ adapter."""
     LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
-    lock_fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR)
+    try:
+        lock_fd = os.open(LOCK_FILE, os.O_CREAT | os.O_RDWR)
+    except OSError as exc:
+        logger.critical("%s: cannot open lock file %s: %s", BLE_SERVICE, LOCK_FILE, exc)
+        sys.exit(1)
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -290,11 +289,13 @@ def handle_disconnect(device_addr: str) -> None:
             )
         except subprocess.TimeoutExpired:
             logger.error("enable-bt-network logout timed out for device=%s — NM dispatcher will clean up", device_addr)
+            _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: timeout)", device_addr)
         except subprocess.CalledProcessError as exc:
             logger.error("enable-bt-network logout failed for device=%s: %s", device_addr, exc.stderr)
+            _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: subprocess error)", device_addr)
         except FileNotFoundError as exc:
             logger.error("enable-bt-network logout: cannot exec sudo for device=%s: %s", device_addr, exc)
-            _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED)", device_addr)
+            _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: sudo not found)", device_addr)
         else:
             _security_logger.info("BLE disconnect: device=%s (bt_network_up — torn down)", device_addr)
     else:
@@ -313,15 +314,14 @@ def get_device_suffix() -> str:
     Deterministic: always recomputed from hardware, never stored."""
     serial_path = Path("/sys/firmware/devicetree/base/serial-number")
     try:
-        serial = serial_path.read_bytes().rstrip(b'\x00').decode('ascii', errors='replace')
+        digest_bytes = serial_path.read_bytes().rstrip(b'\x00')
     except OSError as exc:
         logger.critical("cannot read device serial: %s", exc)
         sys.exit(1)
-    if not serial:
+    if not digest_bytes:
         logger.critical("device serial number is empty")
         sys.exit(1)
 
-    digest_bytes = serial.encode(TEXT_ENCODING)
     for _ in range(HASH_ROUNDS):
         digest_bytes = hashlib.sha256(digest_bytes).digest()
 
@@ -329,7 +329,7 @@ def get_device_suffix() -> str:
 
 
 def get_local_name() -> str:
-    return f"{APP_NAME.upper()}_{get_device_suffix()}"
+    return f"{APP_NAME}_{get_device_suffix()}"
 
 
 def _setup_logging(cfg: Config) -> None:
@@ -366,6 +366,53 @@ def _setup_logging(cfg: Config) -> None:
     _security_logger.addHandler(sec_handler)
 
 
+# --------------------------------------------------------------------
+# GATT callback wrappers
+# Named functions instead of lambdas so uncaught exceptions never escape
+# to the bluezero event loop, and so "unknown" device identifiers are
+# rejected before they reach session state.
+# --------------------------------------------------------------------
+
+def _gatt_auth_write(value: list, options: dict) -> None:
+    device_addr = normalize_device_identifier(options.get("device", ""))
+    if not MAC_RE.match(device_addr):
+        _security_logger.warning(
+            "auth write: unidentifiable device (raw=%s) — ignoring", options.get("device", "")
+        )
+        return
+    try:
+        handle_auth_write(device_addr, bytes(value))
+    except Exception:
+        logger.error("auth write callback raised for device=%s", device_addr, exc_info=True)
+
+
+def _gatt_data_pull_read(options: dict) -> list:
+    device_addr = normalize_device_identifier(options.get("device", ""))
+    if not MAC_RE.match(device_addr):
+        _security_logger.warning(
+            "data-pull read: unidentifiable device (raw=%s) — returning empty", options.get("device", "")
+        )
+        return list(b"")
+    try:
+        return list(handle_data_pull_read(device_addr) or b"")
+    except Exception:
+        logger.error("data-pull read callback raised for device=%s", device_addr, exc_info=True)
+        return list(b"")
+
+
+def _gatt_enable_bt_network_write(value: list, options: dict) -> None:
+    device_addr = normalize_device_identifier(options.get("device", ""))
+    if not MAC_RE.match(device_addr):
+        _security_logger.warning(
+            "enable-bt-network write: unidentifiable device (raw=%s) — ignoring", options.get("device", "")
+        )
+        return
+    try:
+        handle_enable_bt_network_write(device_addr)
+    except Exception:
+        logger.error("enable-bt-network write callback raised for device=%s", device_addr, exc_info=True)
+
+
 def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     _setup_logging(_cfg)
     acquire_single_instance_lock()
@@ -389,27 +436,21 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         srv_id=1, chr_id=1, uuid=AUTH_CHAR_UUID,
         value=[], notifying=False,
         flags=["encrypt-authenticated-write"],
-        write_callback=lambda value, options: handle_auth_write(
-            normalize_device_identifier(options.get("device", "unknown")), bytes(value)
-        ),
+        write_callback=_gatt_auth_write,
     )
 
     ble_peripheral.add_characteristic(
         srv_id=1, chr_id=2, uuid=DATA_PULL_CHAR_UUID,
         value=[], notifying=False,
         flags=["encrypt-authenticated-read"],
-        read_callback=lambda options: list(
-            handle_data_pull_read(normalize_device_identifier(options.get("device", "unknown"))) or b""
-        ),
+        read_callback=_gatt_data_pull_read,
     )
 
     ble_peripheral.add_characteristic(
         srv_id=1, chr_id=3, uuid=ENABLE_BT_NETWORK_CHAR_UUID,
         value=[], notifying=False,
         flags=["encrypt-authenticated-write"],
-        write_callback=lambda value, options: handle_enable_bt_network_write(
-            normalize_device_identifier(options.get("device", "unknown"))
-        ),
+        write_callback=_gatt_enable_bt_network_write,
     )
 
     # TODO (verify on real hardware): wire handle_disconnect to BlueZ's

@@ -3,7 +3,7 @@
 # pre-commit — blocks two things from ever reaching a commit in this repo:
 #
 #   1. RULES.md or CLAUDE.md (any case, anywhere in the tree) —
-#      gitignored internal files that must never be committed.
+#      local-only internal files that must never be committed.
 #
 #   2. Anything that looks like a secret: private key headers, common
 #      cloud-provider key formats, and filenames matching the same

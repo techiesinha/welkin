@@ -9,6 +9,7 @@ Nothing above this layer touches the OS directly.
 from __future__ import annotations
 
 import logging
+import select
 import subprocess
 import time
 from pathlib import Path
@@ -58,6 +59,9 @@ def process_running(name: str) -> bool:
             ["pgrep", "-x", name], capture_output=True, timeout=_OS_CMD_TIMEOUT_S,
         )
         return result.returncode == 0
+    except FileNotFoundError:
+        logger.error("process_running: pgrep not found — install the procps package")
+        return False
     except Exception:
         logger.warning("process_running: pgrep failed for process=%s", name, exc_info=True)
         return False
@@ -71,10 +75,19 @@ def file_age_seconds(path: Path) -> float | None:
 
 
 def read_gps_fix(device: Path) -> bool:
+    # UNVERIFIED: readline() on a raw serial fd blocks until a '\n' arrives.
+    # select.select() enforces a per-call timeout so a slow/stuck GPS device
+    # cannot hold up the entire BLE data-pull response path indefinitely.
     try:
         with open(device, "rb") as f:
             deadline = time.monotonic() + _GPS_SENTENCE_TIMEOUT_S
-            while time.monotonic() < deadline:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                ready, _, _ = select.select([f], [], [], remaining)
+                if not ready:
+                    break
                 line = f.readline().decode("ascii", errors="ignore").strip()
                 if line.startswith("$GPGGA"):
                     parts = line.split(",")

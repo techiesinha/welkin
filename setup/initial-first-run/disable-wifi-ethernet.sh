@@ -5,7 +5,7 @@
 #
 # Permanently disables the device's ordinary WiFi/Ethernet networking
 # (Rule 9's "temporary network"), leaving Bluetooth — BLE plus the
-# PAN connection NetworkManager brings up for enable-bt-network.sh —
+# PAN connection NetworkManager brings up for bt_pan.py —
 # as the only way to reach this device from here on.
 #
 # Deliberately NOT part of provision.yml's automated run — see that
@@ -17,7 +17,7 @@
 # not before — confirming BLE auth and enable-bt-network actually
 # work from a real phone.
 #
-# Not part of the Rule 13 custom script registry: unlike those four,
+# Not part of the Rule 13 custom script registry: unlike the other scripts in the registry,
 # this never gets copied to the permanent on-device install path
 # (/opt/welkin/setup/script) — it runs once, from the repo checkout,
 # during provisioning, and has no further purpose afterward.
@@ -47,7 +47,7 @@ if [[ "$confirm" != "yes" ]]; then
 fi
 
 # Disable WiFi/Ethernet WITHOUT touching NetworkManager itself —
-# nmcli/NetworkManager must keep running, since enable-bt-network.sh
+# nmcli/NetworkManager must keep running, since bt_pan.py
 # depends on it to manage the Bluetooth PAN connection afterward.
 
 # WiFi: 'radio wifi off' persists in NM's state across reboots (stored
