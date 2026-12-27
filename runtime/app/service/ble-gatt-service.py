@@ -37,59 +37,40 @@ from typing import Optional
 
 import pam  # type: ignore[import]  # python-pam: installed on-device via Ansible
 
+# Allow `from app.*` imports when invoked by systemd, where runtime/ may not
+# be in sys.path (same pattern as bt_pan.py called via sudo).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
+from app.readers.config import load as load_config  # noqa: E402
+from app.logic import reader                         # noqa: E402
+
 # --------------------------------------------------------------------
-# Paths and config
+# Config and derived constants
 # --------------------------------------------------------------------
 
-SCRIPT_DIR = Path(__file__).resolve().parent
-ENABLE_BT_SCRIPT = SCRIPT_DIR / "enable-bt-network.sh"
+_cfg = load_config()
 
-_CONF_FILE = SCRIPT_DIR.parent.parent / "app.conf"
-_PROG      = Path(__file__).stem  # used in bootstrap error messages before config loads
+APP_NAME          = _cfg.app_name
+BLE_SERVICE       = _cfg.ble_service
+LOG_DIR           = _cfg.log_dir
+LOG_TIMESTAMP_FMT = _cfg.log_timestamp_fmt
+LOCK_FILE         = LOG_DIR / "ble-gatt-service.lock"
 
+# Role group names are fixed project identifiers, not operator-configurable.
+GROUP_ADMIN  = "admin"
+GROUP_VIEWER = "viewer"
 
-def _load_conf(path: Path) -> dict[str, str]:
-    conf: dict[str, str] = {}
-    try:
-        for line in path.read_text(encoding='utf-8').splitlines():
-            line = line.strip()
-            if line and not line.startswith('#'):
-                key, sep, val = line.partition('=')
-                if sep:
-                    conf[key.strip()] = val.strip()
-    except OSError as exc:
-        print(f"{_PROG}: cannot read {path}: {exc}", file=sys.stderr)
-        sys.exit(1)
-    return conf
+# BCM43438 (Pi 3B+) comfortably handles 3 simultaneous BLE connections.
+MAX_BLE_CONNECTIONS = 3
 
+# Subprocess timeout that covers the full bt_pan.py up/down sequence.
+_SUBPROCESS_BT_UP_TIMEOUT = (
+    _cfg.bt_pair_timeout + _cfg.bt_trust_timeout + _cfg.bt_connect_timeout +
+    _cfg.nmcli_up_timeout + _cfg.bt_cmd_timeout * 4 + 30
+)
+_SUBPROCESS_BT_DOWN_TIMEOUT = _cfg.bt_cmd_timeout * 5 + _cfg.nmcli_down_timeout * 2 + 20
 
-def _str(conf: dict[str, str], key: str) -> str:
-    if key not in conf:
-        print(f"{_PROG}: {_CONF_FILE}: missing key '{key}'", file=sys.stderr)
-        sys.exit(1)
-    return conf[key]
-
-
-def _int(conf: dict[str, str], key: str) -> int:
-    val = _str(conf, key)
-    try:
-        return int(val)
-    except ValueError:
-        print(f"{_PROG}: {_CONF_FILE}: '{key}' = '{val}' is not an integer", file=sys.stderr)
-        sys.exit(1)
-
-
-_conf = _load_conf(_CONF_FILE)
-APP_NAME                   = _str(_conf, "APP_NAME")
-BLE_SERVICE                = _str(_conf, "BLE_SERVICE")
-GROUP_ADMIN                = _str(_conf, "GROUP_ADMIN")
-GROUP_VIEWER               = _str(_conf, "GROUP_VIEWER")
-MAX_BLE_CONNECTIONS        = _int(_conf, "MAX_BLE_CONNECTIONS")
-SUBPROCESS_BT_UP_TIMEOUT   = _int(_conf, "SUBPROCESS_BT_UP_TIMEOUT")
-SUBPROCESS_BT_DOWN_TIMEOUT = _int(_conf, "SUBPROCESS_BT_DOWN_TIMEOUT")
-LOG_TIMESTAMP_FMT          = _str(_conf, "LOG_TIMESTAMP_FMT")
-LOG_DIR                    = Path(_str(_conf, "LOG_DIR"))
-LOCK_FILE                  = LOG_DIR / "ble-gatt-service.lock"
+ENABLE_BT_SCRIPT = Path(__file__).resolve().parent.parent / "os" / "bt_pan.py"
 
 # Suffix generation constants (see get_device_suffix below).
 HASH_ROUNDS   = 10
@@ -160,9 +141,19 @@ class SessionStore:
         return self._sessions.get(device_addr)
 
     def at_capacity(self, device_addr: str) -> bool:
-        # A device already tracked (re-authing on its own open connection) never
-        # counts against its own slot — only genuinely new devices are rejected.
         return device_addr not in self._sessions and len(self._sessions) >= MAX_BLE_CONNECTIONS
+
+    def active_role_elsewhere(self, device_addr: str, candidate_role: str) -> bool:
+        """True if any other device already holds a *different* active role.
+
+        Enforces Rule 7's hard constraint: admin and viewer sessions may never
+        coexist across any devices. Same-role concurrency (viewer + viewer) is
+        unaffected — only a different role blocks the new one.
+        """
+        for addr, session in self._sessions.items():
+            if addr != device_addr and session.role is not None and session.role != candidate_role:
+                return True
+        return False
 
 
 sessions = SessionStore()
@@ -201,14 +192,9 @@ def get_role(username: str) -> Optional[str]:
     return None
 
 
-def read_latest_data() -> bytes:
-    """Placeholder — wire to the real data source separately."""
-    return b"(data source not yet wired up)"
-
-
 def normalize_device_identifier(device: str) -> str:
     """BlueZ passes D-Bus object paths (/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF),
-    not bare MACs. enable-bt-network.sh expects AA:BB:CC:DD:EE:FF — extract it."""
+    not bare MACs. bt_pan.py expects AA:BB:CC:DD:EE:FF — extract it."""
     if _MAC_RE.match(device):
         return device
     m = _DBUS_DEVICE_PATH_RE.search(device)
@@ -256,6 +242,18 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         session.username = None
         return False
 
+    # Rule 7: admin and viewer may never be authenticated at the same time on
+    # any devices. Reject identically to a bad password — no distinction visible
+    # to the blocked device.
+    if sessions.active_role_elsewhere(device_addr, role):
+        logger.warning(
+            "auth rejected: user='%s' role=%s device=%s — a different role is already active on another device",
+            username, role, device_addr,
+        )
+        session.role = None
+        session.username = None
+        return False
+
     session.role = role
     session.username = username
     logger.info("auth OK: user='%s' role=%s device=%s", username, role, device_addr)
@@ -268,7 +266,7 @@ def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
         logger.warning("data-pull rejected: device=%s not authenticated", device_addr)
         return None
     logger.info("data-pull served: user='%s' role=%s device=%s", session.username, session.role, device_addr)
-    return read_latest_data()
+    return reader.read(_cfg)
 
 
 def handle_enable_bt_network_write(device_addr: str) -> bool:
@@ -288,9 +286,9 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
 
     try:
         subprocess.run(
-            ["sudo", str(ENABLE_BT_SCRIPT), "up", device_addr],
+            [sys.executable, str(ENABLE_BT_SCRIPT), "up", device_addr],
             check=True, capture_output=True, text=True, encoding='utf-8',
-            timeout=SUBPROCESS_BT_UP_TIMEOUT,
+            timeout=_SUBPROCESS_BT_UP_TIMEOUT,
         )
     except subprocess.TimeoutExpired:
         logger.error("enable-bt-network up timed out for device=%s", device_addr)
@@ -311,9 +309,9 @@ def handle_disconnect(device_addr: str) -> None:
     if session is not None and session.bt_network_up:
         try:
             subprocess.run(
-                ["sudo", str(ENABLE_BT_SCRIPT), "logout"],
+                [sys.executable, str(ENABLE_BT_SCRIPT), "logout"],
                 check=True, capture_output=True, text=True, encoding='utf-8',
-                timeout=SUBPROCESS_BT_DOWN_TIMEOUT,
+                timeout=_SUBPROCESS_BT_DOWN_TIMEOUT,
             )
         except subprocess.TimeoutExpired:
             logger.error("enable-bt-network logout timed out for device=%s — NM dispatcher will clean up", device_addr)
