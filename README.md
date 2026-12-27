@@ -1,8 +1,10 @@
 # Welkin
 
-Welkin is a security-hardened BLE/SSH access layer for headless devices.
-Once provisioned, the device has **no ordinary WiFi/Ethernet networking** —
-the only way to reach it is:
+Welkin is a **BLE-gated secure access layer** for a headless Raspberry Pi.
+It is the lock on the door — nothing more.
+
+Once provisioned, the device has **no ordinary WiFi or Ethernet networking**.
+The only way to reach it is:
 
 ```
 BLE authentication  →  enable-bt-network  →  Bluetooth PAN  →  SSH
@@ -10,14 +12,64 @@ BLE authentication  →  enable-bt-network  →  Bluetooth PAN  →  SSH
 
 Nothing can reach SSH without first authenticating over BLE. BLE and classic
 Bluetooth are mutually exclusive at the radio level on the device's combo chip —
-the BLE service stops while classic BT is active and restarts when it tears
-down.
+the BLE service stops while classic BT is active and restarts when it tears down.
+
+---
+
+## What Welkin does
+
+- Cuts WiFi and Ethernet permanently at provisioning time
+- Runs a BLE GATT server that authenticates credentials via PAM
+- On successful admin auth, brings up a classic Bluetooth PAN and opens SSH
+- Tears down the BT session immediately on BLE disconnect, logout, or link drop
+- Returns a 20-byte health status string over BLE on demand (see `data-pull` below)
+- Manages admin and viewer accounts via `manage-users.sh`
+
+## What Welkin does not do
+
+- **Not an ADS-B receiver or decoder** — Welkin has no knowledge of SDR
+  hardware, aircraft data, or radio signals. An ADS-B decoder (readsb,
+  dump1090, or any compatible tool) runs independently alongside Welkin.
+- **Not a data storage or analysis tool** — Welkin does not record, process,
+  or display flight data. All data access happens over SSH once BT PAN is up.
+- **Not a monitoring dashboard** — the 20-byte `data-pull` characteristic is
+  a go/no-go health check only. Full data is accessed via SSH tunnel to
+  whatever the ADS-B decoder exposes locally (web map, files, live stream).
+- **Not a mobile app** — Welkin is designed for use with generic, off-the-shelf
+  BLE tools. No custom app will ever be built or required. nRF Connect (iOS/
+  Android) is the reference client for BLE auth and status reads.
+- **Not a WiFi or Ethernet solution** — once provisioned, those radios are
+  gone. The only network path is Bluetooth PAN over an active BLE admin session.
+- **Not a GPS or location service** — GPS hardware is optional and separate.
+  Welkin reads GPS lock state for the status byte only; it does not use,
+  store, or expose position data.
+
+## What you need alongside Welkin
+
+| Component | Role | Welkin's involvement |
+|---|---|---|
+| RTL-SDR dongle | Receives 1090 MHz ADS-B signals | Checks USB presence for `R` byte only |
+| ADS-B decoder | Decodes signals, writes stats.json | Checks process liveness for `S` byte only |
+| GPS module | Accurate position for range calculation | Checks fix state for `G` byte only |
+| Battery + UPS | Powers the Pi in the field | Reads level for battery byte only |
+| nRF Connect | BLE client on your phone | Required for auth and status reads |
+| SSH client | Full access over BT PAN | Used after BLE auth succeeds |
+
+Welkin checks the health of these components but does not control, configure,
+or depend on any of them beyond what is listed above.
+
+---
 
 ## Why
 
-A headless device has no business exposing a persistent network stack.
+A headless field device has no business exposing a persistent network stack.
 Every design choice optimises for two things: a small, well-defined attack
-surface, and not running anything that doesn't need to run.
+surface, and not running anything that does not need to run.
+
+The battery constraint makes this more than a security choice — WiFi draws
+150–300 mA continuously. Cutting it and replacing it with BLE (5–10 mA at
+idle, radio fully off between sessions) meaningfully extends field runtime
+without changing any other part of the system.
 
 ## How access works
 
