@@ -21,7 +21,12 @@ _CPU_TEMP_PATH    = Path("/sys/class/thermal/thermal_zone0/temp")
 _UPTIME_PATH      = Path("/proc/uptime")
 _USB_DEVICES_PATH = Path("/sys/bus/usb/devices")
 
-_GPS_SENTENCE_TIMEOUT_S = 5  # max wait for a valid GPGGA sentence
+_GPS_SENTENCE_TIMEOUT_S  = 5         # max wait for a valid GPGGA sentence
+_GPS_SERIAL_ENCODING     = "ascii"   # NMEA sentences are 7-bit ASCII by spec
+_GPGGA_SENTENCE_ID       = "$GPGGA"  # NMEA sentence type for GPS fix data
+_GPGGA_FIX_QUALITY_FIELD = 6        # 0-indexed field position in a GPGGA sentence
+_GPGGA_MIN_FIELD_COUNT   = 7        # need fields 0–6 (fix quality) to be present
+_GPGGA_NO_FIX            = "0"      # fix quality value meaning "invalid / no fix"
 
 
 def read_cpu_millidegrees() -> int | None:
@@ -104,10 +109,11 @@ def read_gps_fix(device: Path) -> bool:
                 ready, _, _ = select.select([f], [], [], remaining)
                 if not ready:
                     break
-                line = f.readline().decode("ascii", errors="ignore").strip()
-                if line.startswith("$GPGGA"):
+                line = f.readline().decode(_GPS_SERIAL_ENCODING, errors="ignore").strip()
+                if line.startswith(_GPGGA_SENTENCE_ID):
                     parts = line.split(",")
-                    return len(parts) > 6 and parts[6] not in ("", "0")
+                    return (len(parts) >= _GPGGA_MIN_FIELD_COUNT
+                            and parts[_GPGGA_FIX_QUALITY_FIELD] not in ("", _GPGGA_NO_FIX))
         return False
     except Exception:
         logger.warning("read_gps_fix: failed to read GPS device %s", device, exc_info=True)

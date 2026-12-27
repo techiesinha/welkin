@@ -27,6 +27,10 @@ group_viewer: viewer
 # ----- BLE service systemd settings -----
 ble_service_restart_sec: 5        # seconds before systemd restarts the service on failure
 
+# NM dispatcher hook timeout — ceiling for bt_pan.py logout called on BT disconnect.
+# Must stay in sync with _SUBPROCESS_BT_DOWN_TIMEOUT in ble-gatt-service.py.
+bt_logout_timeout: 55
+
 # ----- PAM lockout policy (pam_faillock) -----
 faillock_deny: 5
 faillock_unlock_time: 900         # seconds (15 min)

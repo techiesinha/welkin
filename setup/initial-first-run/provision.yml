@@ -110,8 +110,13 @@
         purge: true
 
     - name: Install Python packages not available as apt packages
+      # Inline list — setup/ and runtime/ are isolated trees with no cross-references
+      # between them (Rule 1). If a version here ever changes, also update
+      # runtime/requirements.txt (the two files must stay in sync manually).
       ansible.builtin.pip:
-        requirements: "{{ repo_setup_dir }}/../runtime/requirements.txt"
+        name:
+          - bluezero~=0.9.0
+          - python-pam~=2.0.0
         break_system_packages: true
 
     # ------------------------------------------------------------------
@@ -779,8 +784,13 @@
           conn="$(awk -F'=' '$1=="conn"{print substr($0,length("conn")+2)}' "$STATE_FILE")"
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
 
+          # Covers bt_pan.py's full down sequence (_BT_DOWN_CMD_SLOTS * bt_cmd_timeout
+          # + _BT_DOWN_NMCLI_SLOTS * nmcli_down_timeout + margin) with a fixed ceiling.
+          # Must stay in sync with _SUBPROCESS_BT_DOWN_TIMEOUT in ble-gatt-service.py.
+          _BT_LOGOUT_TIMEOUT={{ bt_logout_timeout }}
+
           logger -t "welkin-pan-hook" -p user.info "PAN '$conn' went down — running bt_pan.py logout"
-          timeout 55 /usr/bin/python3 "{{ install_dir }}/runtime/app/os/bt_pan.py" logout \
+          timeout "$_BT_LOGOUT_TIMEOUT" /usr/bin/python3 "{{ install_dir }}/runtime/app/os/bt_pan.py" logout \
               >/dev/null 2>&1 \
               || logger -t "welkin-pan-hook" -p user.warning "bt_pan.py logout failed or timed out"
 

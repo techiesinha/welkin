@@ -146,13 +146,20 @@ class _CpuBand:
 # always finds a match without needing a separate fallback branch.
 _ABSOLUTE_ZERO_C: Final[int] = -273
 
+# Hardware-specific temperature thresholds (Pi 3B+ BCM2837).
+# Named here so the values are not bare literals inside the _CpuBand constructors.
+# See the HOW TO ADJUST THRESHOLDS section above before changing any of these.
+_CPU_TEMP_CRITICAL_C:   Final[int] = 80   # ARM throttle active; thermal shutdown risk
+_CPU_TEMP_HEATING_C:    Final[int] = 75   # ARM approaching throttle; check airflow
+_CPU_TEMP_NORMAL_MIN_C: Final[int] = 0    # below 0 °C: SD card and RAM at risk
+
 # Named band objects — always reference these, never use the characters directly.
 # Changing a code or threshold here propagates automatically to CPU_BANDS,
 # the convenience aliases (CPU_NORMAL etc.), and ALERT_TRIGGER_CPU below.
-_CPU_BAND_CRITICAL = _CpuBand(threshold_celsius=80,            code="C")
-_CPU_BAND_HEATING  = _CpuBand(threshold_celsius=75,            code="H")
-_CPU_BAND_NORMAL   = _CpuBand(threshold_celsius=0,             code="N")
-_CPU_BAND_LOW      = _CpuBand(threshold_celsius=_ABSOLUTE_ZERO_C, code="L")
+_CPU_BAND_CRITICAL = _CpuBand(threshold_celsius=_CPU_TEMP_CRITICAL_C,   code="C")
+_CPU_BAND_HEATING  = _CpuBand(threshold_celsius=_CPU_TEMP_HEATING_C,    code="H")
+_CPU_BAND_NORMAL   = _CpuBand(threshold_celsius=_CPU_TEMP_NORMAL_MIN_C, code="N")
+_CPU_BAND_LOW      = _CpuBand(threshold_celsius=_ABSOLUTE_ZERO_C,       code="L")
 
 #: All CPU bands, hottest-first. Pass to cpu_code_for_temp(); do not iterate directly.
 CPU_BANDS: Final[tuple[_CpuBand, ...]] = (
