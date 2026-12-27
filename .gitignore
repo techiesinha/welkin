@@ -1,8 +1,10 @@
 # Runtime output — generated on the device, never committed.
-runtime/logs/
-runtime/data/
-setup/logs/
+# Use dir/* rather than dir/ so the .gitkeep placeholder can be un-ignored below.
+runtime/logs/*
+runtime/data/*
+setup/logs/*
 *.log
+!**/.gitkeep
 
 # Python
 __pycache__/
