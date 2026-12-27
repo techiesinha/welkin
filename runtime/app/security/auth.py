@@ -32,6 +32,9 @@ def authenticate(username: str, password: str, pam_service: str) -> bool:
     service.  Any PAM exception is caught and treated as a failure — a
     C-level exception from libpam must never be misread as a grant.
     """
+    if "\x00" in username or "\x00" in password:
+        logger.warning("authenticate(): null byte in credentials for user='%s' — rejecting", username)
+        return False
     try:
         return bool(pam.pam().authenticate(username, password, service=pam_service))
     except Exception:

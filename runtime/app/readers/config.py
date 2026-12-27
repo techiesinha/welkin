@@ -15,7 +15,7 @@ from typing import NamedTuple
 
 from app.codes import TEXT_ENCODING
 
-_CONFIG_FILE = Path(__file__).resolve().parent.parent.parent.parent / "config.json"
+_CONFIG_FILE = Path(__file__).resolve().parent.parent.parent / "config.json"
 
 
 class Config(NamedTuple):
@@ -28,6 +28,7 @@ class Config(NamedTuple):
     gps_device:             Path
     status_file:            Path
     log_dir:                Path
+    max_ble_connections:    int
     ssh_port:               int
     pan_conn_prefix:        str
     bt_cmd_timeout:         int
@@ -76,6 +77,7 @@ def load() -> Config:
         gps_device              = Path(_require_str(data, "gps_device")),
         status_file             = Path(_require_str(data, "status_file")),
         log_dir                 = Path(_require_str(data, "log_dir")),
+        max_ble_connections     = _require_int(data, "max_ble_connections"),
         ssh_port                = _require_int(data, "ssh_port"),
         pan_conn_prefix         = _require_str(data, "pan_conn_prefix"),
         bt_cmd_timeout          = _require_int(data, "bt_cmd_timeout"),
