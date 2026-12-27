@@ -45,6 +45,16 @@ surface, and not running anything that doesn't need to run.
   PAM authentication, role lookup, and the dead-man's switch teardown on
   BLE disconnect. Exposes three characteristics: `auth` (write),
   `data-pull` (read, any role), `enable-bt-network` (write, admin only).
+  The `data-pull` characteristic returns exactly 20 bytes of UTF-8 plain
+  text — a fixed-position status string readable directly in nRF Connect:
+  ```
+   RSG F N 36h 142 287
+  ```
+  Bytes: `!`/` ` alert, `R`/`r` radio (SDR hardware), `S`/`s` software
+  (ADS-B decoder), `G`/`g` GPS lock, battery level (`0`–`9`/`F`), CPU
+  temp (`L`/`N`/`H`/`C`), uptime (e.g. `36h`), aircraft seen last hour,
+  max range in km. Uppercase = good, lowercase = problem. See RULES.md
+  Rule 17 for the full byte map and field definitions.
 - **`setup/script/enable-bt-network.sh`** — brings up or tears down the
   classic-BT PAN for one authenticated device. Hard cap of 1 concurrent
   classic-BT session. Opens a per-interface SSH firewall rule on `up`,
@@ -371,7 +381,7 @@ in `/etc/ssh/sshd_config` and restart sshd:
 
 ```bash
 sudo sed -i 's/^AllowUsers .*/AllowUsers <new-ssh-account>/' /etc/ssh/sshd_config
-sudo systemctl restart ssh
+sudo systemctl reload ssh
 ```
 
 ## Access control
