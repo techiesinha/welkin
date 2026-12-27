@@ -217,6 +217,31 @@
         group: root
         mode: "0755"
 
+    # Both runtime apps (ble-gatt-service, bt_pan) and setup scripts
+    # write to /var/log/welkin/. Created here because /var/log/ is
+    # root-owned (755) — only root can create entries inside it, so the
+    # runtime service cannot bootstrap this directory itself.
+    # Mode 0770 (group=ble_service_user) lets the service write its own
+    # logs and lets root-run scripts (bt_pan.py, manage-users.sh) write too.
+    - name: Ensure log directory exists with correct ownership
+      ansible.builtin.file:
+        path: "{{ runtime_cfg.security_log | dirname }}"
+        state: directory
+        owner: root
+        group: "{{ ble_service_user }}"
+        mode: "0770"
+
+    # Lock file and PAN session state live here. Created here because
+    # /opt/welkin/runtime/ has mode 0750 (group r-x) — the service user
+    # can traverse it but not create subdirectories inside it.
+    - name: Ensure runtime run directory exists
+      ansible.builtin.file:
+        path: "{{ runtime_cfg.run_dir }}"
+        state: directory
+        owner: root
+        group: "{{ ble_service_user }}"
+        mode: "0770"
+
     - name: Copy setup scripts
       ansible.builtin.copy:
         src: "{{ repo_setup_dir }}/script/"
