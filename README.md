@@ -105,8 +105,8 @@ without changing any other part of the system.
   Bytes: `!`/` ` alert, `R`/`r` radio (SDR hardware), `S`/`s` software
   (ADS-B decoder), `G`/`g` GPS lock, battery level (`0`–`9`/`F`), CPU
   temp (`L`/`N`/`H`/`C`), uptime (e.g. `36h`), aircraft seen last hour,
-  max range in km. Uppercase = good, lowercase = problem. See CLAUDE.md
-  Rule 17 for the full byte map and field definitions.
+  max range in km. Uppercase = good, lowercase = problem. Full byte map
+  and field definitions are in the project design rules (internal).
 - **`runtime/app/os/bt_pan.py`** — brings up or tears down the
   classic-BT PAN for one authenticated device. Hard cap of 1 concurrent
   classic-BT session. Opens a per-interface SSH firewall rule on `up`,
