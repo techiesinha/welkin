@@ -85,6 +85,13 @@ _SUBPROCESS_BT_DOWN_TIMEOUT = (
 
 ENABLE_BT_SCRIPT = Path(__file__).resolve().parent.parent / "os" / "bt_pan.py"
 
+# bluezero internal service and characteristic IDs — bookkeeping values
+# used by the library to track objects; not GATT protocol handle numbers.
+_BLE_SVC_ID       = 1  # only one service
+_CHR_AUTH_ID      = 1  # auth characteristic
+_CHR_DATA_PULL_ID = 2  # data-pull characteristic
+_CHR_BT_NET_ID    = 3  # enable-bt-network characteristic
+
 # HASH_ROUNDS, SUFFIX_LENGTH, and all UUID constants are imported from constants.py.
 
 logger = logging.getLogger(f"{APP_NAME.lower()}.ble")
@@ -430,24 +437,24 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         sys.exit(1)
 
     ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
-    ble_peripheral.add_service(srv_id=1, uuid=SERVICE_UUID, primary=True)
+    ble_peripheral.add_service(srv_id=_BLE_SVC_ID, uuid=SERVICE_UUID, primary=True)
 
     ble_peripheral.add_characteristic(
-        srv_id=1, chr_id=1, uuid=AUTH_CHAR_UUID,
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_AUTH_ID, uuid=AUTH_CHAR_UUID,
         value=[], notifying=False,
         flags=["encrypt-authenticated-write"],
         write_callback=_gatt_auth_write,
     )
 
     ble_peripheral.add_characteristic(
-        srv_id=1, chr_id=2, uuid=DATA_PULL_CHAR_UUID,
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_DATA_PULL_ID, uuid=DATA_PULL_CHAR_UUID,
         value=[], notifying=False,
         flags=["encrypt-authenticated-read"],
         read_callback=_gatt_data_pull_read,
     )
 
     ble_peripheral.add_characteristic(
-        srv_id=1, chr_id=3, uuid=ENABLE_BT_NETWORK_CHAR_UUID,
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_BT_NET_ID, uuid=ENABLE_BT_NETWORK_CHAR_UUID,
         value=[], notifying=False,
         flags=["encrypt-authenticated-write"],
         write_callback=_gatt_enable_bt_network_write,

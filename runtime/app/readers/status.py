@@ -15,7 +15,9 @@ from pathlib import Path
 
 from app.constants import STATUS_LENGTH as _STATUS_LENGTH
 
-_FALLBACK_BYTES = b"000 000"
+_FALLBACK_BYTES:         bytes = b"000 000"
+_ASCII_PRINTABLE_MIN:    int   = 0x20  # space — first printable ASCII character
+_ASCII_PRINTABLE_MAX:    int   = 0x7E  # tilde — last printable ASCII character
 
 def read(status_file: Path) -> bytes:
     try:
@@ -28,7 +30,7 @@ def read(status_file: Path) -> bytes:
     if len(data) != _STATUS_LENGTH:
         return _FALLBACK_BYTES
 
-    if not all(0x20 <= b <= 0x7E for b in data):
+    if not all(_ASCII_PRINTABLE_MIN <= b <= _ASCII_PRINTABLE_MAX for b in data):
         return _FALLBACK_BYTES
 
     return data

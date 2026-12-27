@@ -32,10 +32,6 @@ from app.constants import TEXT_ENCODING, PACKET_LENGTH, HEALTH_LENGTH, STATUS_LE
 from app.readers.config import Config
 from app.readers import health, status
 
-_PACKET_LENGTH   = PACKET_LENGTH
-_HEALTH_LENGTH   = HEALTH_LENGTH
-_STATUS_LENGTH   = STATUS_LENGTH
-
 
 def read(cfg: Config) -> bytes:
     h = health.snapshot(cfg)
@@ -44,14 +40,14 @@ def read(cfg: Config) -> bytes:
     # Bytes 1-13: Welkin owns entirely
     health_str = f"{h.alert}{h.radio}{h.software}{h.gps} {h.battery} {h.cpu} {h.uptime} "
 
-    if len(health_str) != _HEALTH_LENGTH:
-        raise RuntimeError(f"health_str length {len(health_str)} != {_HEALTH_LENGTH}")
-    if len(s) != _STATUS_LENGTH:
-        raise RuntimeError(f"status length {len(s)} != {_STATUS_LENGTH}")
+    if len(health_str) != HEALTH_LENGTH:
+        raise RuntimeError(f"health_str length {len(health_str)} != {HEALTH_LENGTH}")
+    if len(s) != STATUS_LENGTH:
+        raise RuntimeError(f"status length {len(s)} != {STATUS_LENGTH}")
 
     packet = health_str.encode(TEXT_ENCODING) + s
 
-    if len(packet) != _PACKET_LENGTH:
-        raise RuntimeError(f"packet length {len(packet)} != {_PACKET_LENGTH}")
+    if len(packet) != PACKET_LENGTH:
+        raise RuntimeError(f"packet length {len(packet)} != {PACKET_LENGTH}")
 
     return packet
