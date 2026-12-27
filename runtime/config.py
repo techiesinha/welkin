@@ -1,0 +1,65 @@
+"""
+config.py — loads and validates runtime/config.json.
+
+Single responsibility: parse config.json, validate types and presence,
+expose a typed Config object. Nothing else in the runtime reads config.json
+directly — everything goes through this module.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import NamedTuple
+
+_CONFIG_FILE = Path(__file__).resolve().parent / "config.json"
+
+
+class Config(NamedTuple):
+    app_name:               str
+    sdr_usb_id:             str
+    decoder_process:        str
+    decoder_status_file:    Path
+    decoder_status_max_age: int
+    gps_device:             Path
+    status_file:            Path
+    log_dir:                Path
+
+
+def _require_str(data: dict, key: str) -> str:
+    val = data.get(key)
+    if not isinstance(val, str) or not val.strip():
+        print(f"config.json: missing or empty string key '{key}'", file=sys.stderr)
+        sys.exit(1)
+    return val
+
+
+def _require_int(data: dict, key: str) -> int:
+    val = data.get(key)
+    if not isinstance(val, int):
+        print(f"config.json: missing or non-integer key '{key}'", file=sys.stderr)
+        sys.exit(1)
+    return val
+
+
+def load() -> Config:
+    try:
+        data = json.loads(_CONFIG_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        print(f"config.json not found at {_CONFIG_FILE}", file=sys.stderr)
+        sys.exit(1)
+    except json.JSONDecodeError as exc:
+        print(f"config.json is not valid JSON: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    return Config(
+        app_name               = _require_str(data, "app_name"),
+        sdr_usb_id             = _require_str(data, "sdr_usb_id"),
+        decoder_process        = _require_str(data, "decoder_process"),
+        decoder_status_file    = Path(_require_str(data, "decoder_status_file")),
+        decoder_status_max_age = _require_int(data, "decoder_status_max_age"),
+        gps_device             = Path(_require_str(data, "gps_device")),
+        status_file            = Path(_require_str(data, "status_file")),
+        log_dir                = Path(_require_str(data, "log_dir")),
+    )
