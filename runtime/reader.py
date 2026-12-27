@@ -1,0 +1,57 @@
+"""
+reader.py — assembles the 20-byte BLE status packet.
+
+Single responsibility: combine health snapshot (bytes 1-9) and application
+status (bytes 10-20) into exactly 20 bytes of UTF-8 plain text.
+
+Knows the packet format. Knows nothing about BLE, sensors, or files directly
+— delegates entirely to health.py and status.py.
+
+Packet layout (all positions fixed, 1-indexed):
+  1       alert       '!' fault / ' ' normal
+  2       radio       'R' up    / 'r' down
+  3       software    'S' up    / 's' down
+  4       gps         'G' lock  / 'g' no fix
+  5       space
+  6       battery     '0'-'9'   / 'F' full / '?' unknown
+  7       space
+  8       cpu         'L' low   / 'N' normal / 'H' heating / 'C' critical
+  9       space
+  10-12   uptime      e.g. '36h' (always 3 chars) — Welkin reads /proc/uptime
+  13      space
+  14-16   aircraft    3 digits from STATUS_FILE
+  17      space
+  18-20   range km    3 digits from STATUS_FILE
+
+Welkin owns bytes 1-13. STATUS_FILE owns bytes 14-20 (7 bytes: '142 287').
+"""
+
+from __future__ import annotations
+
+from config import Config
+import health
+import status
+
+_PACKET_LENGTH   = 20
+_HEALTH_LENGTH   = 13
+_STATUS_LENGTH   =  7
+
+
+def read(cfg: Config) -> bytes:
+    h = health.snapshot(cfg)
+    s = status.read(cfg.status_file)
+
+    # Bytes 1-13: Welkin owns entirely
+    health_str = f"{h.alert}{h.radio}{h.software}{h.gps} {h.battery} {h.cpu} {h.uptime} "
+
+    assert len(health_str) == _HEALTH_LENGTH, \
+        f"health_str length {len(health_str)} != {_HEALTH_LENGTH}"
+    assert len(s) == _STATUS_LENGTH, \
+        f"status length {len(s)} != {_STATUS_LENGTH}"
+
+    packet = health_str.encode("utf-8") + s
+
+    assert len(packet) == _PACKET_LENGTH, \
+        f"packet length {len(packet)} != {_PACKET_LENGTH}"
+
+    return packet
