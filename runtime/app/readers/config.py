@@ -18,6 +18,7 @@ _CONFIG_FILE = Path(__file__).resolve().parent.parent.parent.parent / "config.js
 
 class Config(NamedTuple):
     app_name:               str
+    ble_service:            str
     sdr_usb_id:             str
     decoder_process:        str
     decoder_status_file:    Path
@@ -25,6 +26,16 @@ class Config(NamedTuple):
     gps_device:             Path
     status_file:            Path
     log_dir:                Path
+    ssh_port:               int
+    pan_conn_prefix:        str
+    bt_cmd_timeout:         int
+    bt_discoverable_timeout:int
+    bt_pair_timeout:        int
+    bt_trust_timeout:       int
+    bt_connect_timeout:     int
+    nmcli_up_timeout:       int
+    nmcli_down_timeout:     int
+    log_timestamp_fmt:      str
 
 
 def _require_str(data: dict, key: str) -> str:
@@ -54,12 +65,23 @@ def load() -> Config:
         sys.exit(1)
 
     return Config(
-        app_name               = _require_str(data, "app_name"),
-        sdr_usb_id             = _require_str(data, "sdr_usb_id"),
-        decoder_process        = _require_str(data, "decoder_process"),
-        decoder_status_file    = Path(_require_str(data, "decoder_status_file")),
-        decoder_status_max_age = _require_int(data, "decoder_status_max_age"),
-        gps_device             = Path(_require_str(data, "gps_device")),
-        status_file            = Path(_require_str(data, "status_file")),
-        log_dir                = Path(_require_str(data, "log_dir")),
+        app_name                = _require_str(data, "app_name"),
+        ble_service             = _require_str(data, "ble_service"),
+        sdr_usb_id              = _require_str(data, "sdr_usb_id"),
+        decoder_process         = _require_str(data, "decoder_process"),
+        decoder_status_file     = Path(_require_str(data, "decoder_status_file")),
+        decoder_status_max_age  = _require_int(data, "decoder_status_max_age"),
+        gps_device              = Path(_require_str(data, "gps_device")),
+        status_file             = Path(_require_str(data, "status_file")),
+        log_dir                 = Path(_require_str(data, "log_dir")),
+        ssh_port                = _require_int(data, "ssh_port"),
+        pan_conn_prefix         = _require_str(data, "pan_conn_prefix"),
+        bt_cmd_timeout          = _require_int(data, "bt_cmd_timeout"),
+        bt_discoverable_timeout = _require_int(data, "bt_discoverable_timeout"),
+        bt_pair_timeout         = _require_int(data, "bt_pair_timeout"),
+        bt_trust_timeout        = _require_int(data, "bt_trust_timeout"),
+        bt_connect_timeout      = _require_int(data, "bt_connect_timeout"),
+        nmcli_up_timeout        = _require_int(data, "nmcli_up_timeout"),
+        nmcli_down_timeout      = _require_int(data, "nmcli_down_timeout"),
+        log_timestamp_fmt       = _require_str(data, "log_timestamp_fmt"),
     )
