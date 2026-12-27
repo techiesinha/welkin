@@ -260,9 +260,18 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
         _reject_unexpected_pairings(cfg, addr)
 
+        # ipv4.method manual + a fixed address means the Pi always has the same
+        # IP on the BT PAN regardless of the phone's DHCP pool — the admin can
+        # SSH to a known address without looking anything up.
+        # pan_static_ip must be in the phone's BT PAN subnet:
+        #   Android tethering: 192.168.44.0/24  → e.g. 192.168.44.100/24
+        #   iOS Personal Hotspot: 172.20.10.0/28 → e.g. 172.20.10.2/28 (only .1-.14 usable)
+        # nmcli validates the CIDR notation and rejects invalid values.
         add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
                "bluetooth.type", "panu", "bluetooth.bdaddr", addr,
                "con-name", conn,
+               "ipv4.method", "manual",
+               "ipv4.addresses", cfg.pan_static_ip,
                timeout=cfg.nmcli_up_timeout, ignore_errors=True)
         if not add_out.strip():
             logger.warning("up: nmcli connection add returned empty output for %s — connection may already exist, continuing", addr)

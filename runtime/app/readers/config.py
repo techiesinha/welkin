@@ -33,6 +33,7 @@ class Config(NamedTuple):
     max_ble_connections:    int
     ssh_port:               int
     pan_conn_prefix:        str
+    pan_static_ip:          str
     bt_cmd_timeout:         int
     bt_discoverable_timeout:int
     bt_pair_timeout:        int
@@ -112,6 +113,7 @@ def load() -> Config:
         max_ble_connections     = _require_positive_int(data, "max_ble_connections"),
         ssh_port                = _require_ssh_port(data),
         pan_conn_prefix         = _require_str(data, "pan_conn_prefix"),
+        pan_static_ip           = _require_str(data, "pan_static_ip"),
         bt_cmd_timeout          = _require_positive_int(data, "bt_cmd_timeout"),
         bt_discoverable_timeout = _require_nonneg_int(data, "bt_discoverable_timeout"),
         bt_pair_timeout         = _require_positive_int(data, "bt_pair_timeout"),

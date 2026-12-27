@@ -276,3 +276,29 @@ SERVICE_UUID:                Final[str] = "e5ce1355-94da-4738-8117-cdfb110a7814"
 AUTH_CHAR_UUID:              Final[str] = "e70ac142-2c7d-425b-9620-09860829faa7"
 DATA_PULL_CHAR_UUID:         Final[str] = "452788f7-ab8d-42a1-a4be-1a6260f75e4d"
 ENABLE_BT_NETWORK_CHAR_UUID: Final[str] = "5635520c-690d-4d88-b787-190567ea9ead"
+
+
+# ---------------------------------------------------------------------------
+# GATT User Description descriptor — standard Bluetooth descriptor 0x2901.
+# A read-only descriptor attached to each characteristic. BLE scanner apps
+# (nRF Connect etc.) display its value as a human-readable label instead of
+# the raw characteristic UUID, so users see "Login", "Status", "BT Network"
+# rather than UUIDs.
+# Changing these strings is safe — they carry no protocol meaning.
+# ---------------------------------------------------------------------------
+
+USER_DESC_UUID: Final[str] = "00002901-0000-1000-8000-00805f9b34fb"
+
+AUTH_CHAR_DESC:        Final[str] = "Login"       # write username:password; read OK / FAIL
+DATA_PULL_CHAR_DESC:   Final[str] = "Status"      # read the 20-byte station packet
+BT_NETWORK_CHAR_DESC:  Final[str] = "BT Network"  # write anything (admin only) to open SSH
+
+
+# ---------------------------------------------------------------------------
+# Auth characteristic read responses — returned when the auth characteristic
+# is read after a write attempt. Plain ASCII so scanner apps display as text.
+# "OK" = authenticated; "FAIL" = not authenticated or bad credentials.
+# ---------------------------------------------------------------------------
+
+AUTH_OK:   Final[bytes] = b"OK"
+AUTH_FAIL: Final[bytes] = b"FAIL"
