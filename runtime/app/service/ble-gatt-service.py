@@ -38,7 +38,7 @@ from typing import Optional
 # be in sys.path (same pattern as bt_pan.py called via sudo).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from app.codes import TEXT_ENCODING                              # noqa: E402
+from app.constants import TEXT_ENCODING                          # noqa: E402
 from app.readers.config import load as load_config          # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, \

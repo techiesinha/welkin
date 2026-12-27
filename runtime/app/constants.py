@@ -1,0 +1,220 @@
+"""
+constants.py — single source of truth for all BLE status packet constants.
+
+Every status character, threshold, and behavioural constant used anywhere in
+the runtime is defined here. No other file hardcodes these values — all
+reference this module.
+
+Changing any value here affects every place that uses it. Comments on each
+section state the accepted values, the hardware context, and what will break
+if changed incorrectly.
+
+Requires Python 3.11+ (Raspberry Pi OS Bookworm).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final, Literal, TypeAlias
+
+
+# ---------------------------------------------------------------------------
+# BLE packet code types — strict Literal aliases, one per byte position.
+#
+# Using Literal means mypy/pyright rejects any attempt to pass the wrong
+# field's code into the wrong function: a RadioCode ("R"/"r") cannot be
+# accepted where a GpsCode ("G"/"g") is expected, even though both are str.
+#
+# DO NOT widen these to plain str — the whole point is field-level type safety.
+# ---------------------------------------------------------------------------
+
+#: Byte 1 — alert flag. "!" = any fault present; " " = all normal.
+AlertCode: TypeAlias = Literal["!", " "]
+
+#: Byte 2 — SDR radio hardware. Uppercase = good, lowercase = problem.
+RadioCode: TypeAlias = Literal["R", "r"]
+
+#: Byte 3 — ADS-B decoder software. Uppercase = good, lowercase = problem.
+SoftwareCode: TypeAlias = Literal["S", "s"]
+
+#: Byte 4 — GPS fix quality. Uppercase = good, lowercase = problem.
+GpsCode: TypeAlias = Literal["G", "g"]
+
+#: Byte 6 — battery level.
+#: "0"–"9" = percentage decile (0 = 0–9%, 9 = 90–99%), "F" = 100%, "?" = no sensor.
+BatteryCode: TypeAlias = Literal["F", "?", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+
+#: Byte 8 — CPU temperature band. "L" < 0°C  |  "N" 0–74°C  |  "H" 75–79°C  |  "C" ≥80°C.
+CpuCode: TypeAlias = Literal["L", "N", "H", "C"]
+
+
+# ---------------------------------------------------------------------------
+# Alert (byte 1)
+# Clients render these characters literally — do not change.
+# Accepted values: "!" for fault, " " (space) for normal.
+# ---------------------------------------------------------------------------
+
+ALERT_FAULT: Final[AlertCode] = "!"   # any peripheral fault present
+ALERT_OK:    Final[AlertCode] = " "   # all fields in normal range
+
+
+# ---------------------------------------------------------------------------
+# Radio — SDR USB hardware (byte 2)
+# Uppercase = detected, lowercase = missing. Triggers ALERT_FAULT when "r".
+# Clients render literally — do not change.
+# ---------------------------------------------------------------------------
+
+RADIO_UP:   Final[RadioCode] = "R"   # SDR USB device detected by lsusb
+RADIO_DOWN: Final[RadioCode] = "r"   # SDR hardware not detected
+
+
+# ---------------------------------------------------------------------------
+# Software — ADS-B decoder process (byte 3)
+# Uppercase = running and fresh, lowercase = crashed or stale stats.json.
+# Triggers ALERT_FAULT when "s". Clients render literally — do not change.
+# ---------------------------------------------------------------------------
+
+SOFTWARE_UP:   Final[SoftwareCode] = "S"   # decoder alive; stats.json age < decoder_status_max_age
+SOFTWARE_DOWN: Final[SoftwareCode] = "s"   # decoder crashed or stats.json stale
+
+
+# ---------------------------------------------------------------------------
+# GPS lock (byte 4)
+# Uppercase = fix acquired, lowercase = no fix.
+# Triggers ALERT_FAULT when "g". Clients render literally — do not change.
+# ---------------------------------------------------------------------------
+
+GPS_LOCKED: Final[GpsCode] = "G"   # valid GPGGA fix quality ≥ 1
+GPS_NO_FIX: Final[GpsCode] = "g"   # no fix (starting up, obstructed sky, or module fault)
+
+
+# ---------------------------------------------------------------------------
+# Battery (byte 6)
+# "0"–"9" = percentage decile, "F" = 100%, "?" = voltage sensor not fitted.
+# Clients render literally — do not change the characters.
+# To adjust which levels trigger ALERT_FAULT, edit ALERT_TRIGGER_BATTERY below.
+# ---------------------------------------------------------------------------
+
+BATTERY_FULL:    Final[BatteryCode] = "F"   # 100 %
+BATTERY_UNKNOWN: Final[BatteryCode] = "?"   # voltage sensor not present (current hardware)
+
+
+# ---------------------------------------------------------------------------
+# CPU temperature (byte 8) — Pi 3B+ BCM2837 hardware-defined bands.
+#
+# Each _CpuBand pairs ONE threshold with ONE code as a single, inseparable
+# object. The threshold is the INCLUSIVE lower bound: the band applies while
+# temp >= threshold_celsius and temp < the next hotter band's threshold.
+#
+# CPU_BANDS is ordered hottest-first. cpu_code_for_temp() walks these in
+# order and returns the code of the first entry whose threshold is met.
+# The last entry (_CPU_BAND_LOW) uses _ABSOLUTE_ZERO_C as a physical floor
+# so the loop always terminates — no Pi will ever be colder than −273 °C.
+#
+# ── HOW TO ADJUST THRESHOLDS ──────────────────────────────────────────────
+# Change `threshold_celsius` on the relevant band object below. The code
+# travels with its band — you cannot accidentally apply the wrong code to
+# the wrong threshold because they are always one frozen object. After
+# changing a threshold, verify that the band order stays strictly decreasing
+# (each threshold must be less than the previous band's threshold).
+#
+# ── ACCEPTED VALUES ───────────────────────────────────────────────────────
+# threshold_celsius : any int, subject to the ordering constraint above.
+# code              : exactly one of "L" "N" "H" "C" (CpuCode).
+#                     Do not reuse a code across bands.
+#
+# ── PI 3B+ HARDWARE REFERENCE ─────────────────────────────────────────────
+# 75 °C — ARM approaches throttle point; check airflow / enclosure temperature
+# 80 °C — ARM throttle active; risk of thermal shutdown under sustained load
+# ~85 °C — firmware-triggered emergency shutdown (stock Raspberry Pi OS)
+# ---------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class _CpuBand:
+    """CPU temperature band: threshold and BLE code kept as one inseparable unit.
+
+    Frozen so neither field can be mutated after construction. Instantiate
+    only via the named constants below — never inline.
+    """
+    threshold_celsius: int     # inclusive lower bound in degrees Celsius
+    code:              CpuCode
+
+
+# Physical floor: no Pi will ever be colder than absolute zero (−273 °C).
+# Used as the threshold for _CPU_BAND_LOW so the cpu_code_for_temp() loop
+# always finds a match without needing a separate fallback branch.
+_ABSOLUTE_ZERO_C: Final[int] = -273
+
+# Named band objects — always reference these, never use the characters directly.
+# Changing a code or threshold here propagates automatically to CPU_BANDS,
+# the convenience aliases (CPU_NORMAL etc.), and ALERT_TRIGGER_CPU below.
+_CPU_BAND_CRITICAL = _CpuBand(threshold_celsius=80,            code="C")
+_CPU_BAND_HEATING  = _CpuBand(threshold_celsius=75,            code="H")
+_CPU_BAND_NORMAL   = _CpuBand(threshold_celsius=0,             code="N")
+_CPU_BAND_LOW      = _CpuBand(threshold_celsius=_ABSOLUTE_ZERO_C, code="L")
+
+#: All CPU bands, hottest-first. Pass to cpu_code_for_temp(); do not iterate directly.
+CPU_BANDS: Final[tuple[_CpuBand, ...]] = (
+    _CPU_BAND_CRITICAL,   # ≥ 80 °C — throttling active
+    _CPU_BAND_HEATING,    # ≥ 75 °C — elevated, approaching throttle
+    _CPU_BAND_NORMAL,     # ≥  0 °C — normal (including under sustained SDR load)
+    _CPU_BAND_LOW,        # < 0 °C  — SD card and RAM at risk
+)
+
+
+def cpu_code_for_temp(temp_celsius: int) -> CpuCode:
+    """Return the BLE CpuCode for `temp_celsius`, consulting CPU_BANDS hottest-first.
+
+    This is the only correct way to map a temperature to a code — it keeps
+    the threshold-to-code mapping in one place and prevents callers from
+    duplicating the boundary logic with potentially inconsistent literals.
+    """
+    for band in CPU_BANDS:
+        if temp_celsius >= band.threshold_celsius:
+            return band.code
+    return _CPU_BAND_LOW.code   # unreachable: _ABSOLUTE_ZERO_C always matches
+
+
+# Convenience aliases so callers can write `constants.CPU_NORMAL` without
+# reaching into a private band object. Always in sync with CPU_BANDS because
+# they are derived directly from the same named band objects.
+CPU_CRITICAL: Final[CpuCode] = _CPU_BAND_CRITICAL.code   # "C"
+CPU_HEATING:  Final[CpuCode] = _CPU_BAND_HEATING.code    # "H"
+CPU_NORMAL:   Final[CpuCode] = _CPU_BAND_NORMAL.code     # "N"
+CPU_LOW:      Final[CpuCode] = _CPU_BAND_LOW.code        # "L"
+
+
+# ---------------------------------------------------------------------------
+# Alert trigger sets — which field values fire ALERT_FAULT (byte 1).
+#
+# ALERT_TRIGGER_BATTERY
+#   Battery codes considered critically low. Currently "0" (0–9%) and
+#   "1" (10–19%). To extend the alert range to 20–29%, add "2".
+#   Accepted values: any subset of BatteryCode (the Literal alias above).
+#
+# ALERT_TRIGGER_CPU
+#   Derived from the named band objects — always in sync with CPU_BANDS.
+#   Currently contains the codes for _CPU_BAND_HEATING and _CPU_BAND_CRITICAL.
+#   To add or remove an alert band, change which band objects appear here,
+#   not the raw characters — that way a code change in the band propagates
+#   automatically to this set.
+# ---------------------------------------------------------------------------
+
+ALERT_TRIGGER_BATTERY: Final[frozenset[BatteryCode]] = frozenset({"0", "1"})
+
+ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
+    _CPU_BAND_CRITICAL.code,
+    _CPU_BAND_HEATING.code,
+})
+
+
+# ---------------------------------------------------------------------------
+# Text encoding — BLE packet bytes, log files, subprocess output.
+#
+# "utf-8" is the only tested value. Changing this affects every
+# bytes.encode/decode and subprocess text= call across the entire runtime.
+# Accepted values: any IANA charset name Python's codec supports — but do
+# not change without end-to-end testing on real hardware.
+# ---------------------------------------------------------------------------
+
+TEXT_ENCODING: Final[str] = "utf-8"

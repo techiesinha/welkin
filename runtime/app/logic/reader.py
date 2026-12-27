@@ -28,7 +28,7 @@ Welkin owns bytes 1-13. STATUS_FILE owns bytes 14-20 (7 bytes: '142 287').
 
 from __future__ import annotations
 
-from app.codes import TEXT_ENCODING
+from app.constants import TEXT_ENCODING
 from app.readers.config import Config
 from app.readers import health, status
 

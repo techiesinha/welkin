@@ -12,7 +12,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from app.codes import TEXT_ENCODING
+from app.constants import TEXT_ENCODING
 
 _CPU_TEMP_PATH = Path("/sys/class/thermal/thermal_zone0/temp")
 _UPTIME_PATH   = Path("/proc/uptime")

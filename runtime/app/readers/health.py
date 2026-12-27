@@ -11,63 +11,52 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from app import constants
 from app.readers.config import Config
 from app.os import sensors
-from app import codes
-
-# CPU temperature thresholds in degrees Celsius (Pi 3B+ hardware-defined).
-_CPU_TEMP_LOW      =  0
-_CPU_TEMP_HEATING  = 75
-_CPU_TEMP_CRITICAL = 80
-
-# Uptime unit transitions in seconds.
-_MINUTE =  60
-_HOUR   =  3600
-_DAY    =  86400
-_WEEK   =  604800
-_MONTH  =  2592000   # 30 days
-_YEAR   =  31536000  # 365 days
-_MAX_YEARS = 99
 
 
 @dataclass(frozen=True)
 class HealthSnapshot:
-    radio:    str   # 'R' up / 'r' down
-    software: str   # 'S' up / 's' down
-    gps:      str   # 'G' locked / 'g' no fix
-    battery:  str   # '?' placeholder until voltage hardware added
-    cpu:      str   # 'L' low / 'N' normal / 'H' heating / 'C' critical
-    uptime:   str   # 3-char string e.g. '36h'
-    alert:    str   # '!' fault / ' ' normal
+    radio:    constants.RadioCode
+    software: constants.SoftwareCode
+    gps:      constants.GpsCode
+    battery:  constants.BatteryCode
+    cpu:      constants.CpuCode
+    uptime:   str   # 3-char string e.g. '36h'; no Literal (variable value)
+    alert:    constants.AlertCode
 
 
-def _check_radio(usb_id: str) -> str:
-    return codes.RADIO_UP if sensors.usb_device_present(usb_id) else codes.RADIO_DOWN
+# Uptime unit transitions in seconds.
+_MINUTE =  60
+_HOUR   =  3_600
+_DAY    =  86_400
+_WEEK   =  604_800
+_MONTH  =  2_592_000   # 30 days
+_YEAR   =  31_536_000  # 365 days
+_MAX_DISPLAY_YEARS = 99
 
 
-def _check_software(process: str, status_file: Path, max_age: int) -> str:
+def _check_radio(usb_id: str) -> constants.RadioCode:
+    return constants.RADIO_UP if sensors.usb_device_present(usb_id) else constants.RADIO_DOWN
+
+
+def _check_software(process: str, status_file: Path, max_age: int) -> constants.SoftwareCode:
     process_ok = sensors.process_running(process)
     age = sensors.file_age_seconds(status_file)
     file_ok = age is not None and age < max_age
-    return codes.SOFTWARE_UP if process_ok and file_ok else codes.SOFTWARE_DOWN
+    return constants.SOFTWARE_UP if process_ok and file_ok else constants.SOFTWARE_DOWN
 
 
-def _check_gps(device: Path) -> str:
-    return codes.GPS_LOCKED if sensors.read_gps_fix(device) else codes.GPS_NO_FIX
+def _check_gps(device: Path) -> constants.GpsCode:
+    return constants.GPS_LOCKED if sensors.read_gps_fix(device) else constants.GPS_NO_FIX
 
 
-def _read_cpu_temp() -> str:
+def _read_cpu_temp() -> constants.CpuCode:
     millideg = sensors.read_cpu_millidegrees()
     if millideg is None:
-        return codes.CPU_NORMAL
-    temp = millideg // 1000
-    if temp < _CPU_TEMP_LOW:
-        return codes.CPU_LOW
-    if temp >= _CPU_TEMP_CRITICAL:
-        return codes.CPU_CRITICAL
-    if temp >= _CPU_TEMP_HEATING:
-        return codes.CPU_HEATING
-    return codes.CPU_NORMAL
+        return constants.CPU_NORMAL
+    return constants.cpu_code_for_temp(millideg // 1000)
 
 
 def _read_uptime() -> str:
@@ -88,26 +77,32 @@ def _read_uptime() -> str:
         return f"{min(seconds // _WEEK, 99):02d}W"
     if seconds < _YEAR:
         return f"{min(seconds // _MONTH, 99):02d}M"
-    return f"{min(seconds // _YEAR, _MAX_YEARS):02d}Y"
+    return f"{min(seconds // _YEAR, _MAX_DISPLAY_YEARS):02d}Y"
 
 
-def _compute_alert(radio: str, software: str, gps: str, battery: str, cpu: str) -> str:
+def _compute_alert(
+    radio:    constants.RadioCode,
+    software: constants.SoftwareCode,
+    gps:      constants.GpsCode,
+    battery:  constants.BatteryCode,
+    cpu:      constants.CpuCode,
+) -> constants.AlertCode:
     if any([
-        radio    == codes.RADIO_DOWN,
-        software == codes.SOFTWARE_DOWN,
-        gps      == codes.GPS_NO_FIX,
-        battery  in codes.ALERT_TRIGGER_BATTERY,
-        cpu      in codes.ALERT_TRIGGER_CPU,
+        radio    == constants.RADIO_DOWN,
+        software == constants.SOFTWARE_DOWN,
+        gps      == constants.GPS_NO_FIX,
+        battery  in constants.ALERT_TRIGGER_BATTERY,
+        cpu      in constants.ALERT_TRIGGER_CPU,
     ]):
-        return codes.ALERT_FAULT
-    return codes.ALERT_OK
+        return constants.ALERT_FAULT
+    return constants.ALERT_OK
 
 
 def snapshot(cfg: Config) -> HealthSnapshot:
     radio    = _check_radio(cfg.sdr_usb_id)
     software = _check_software(cfg.decoder_process, cfg.decoder_status_file, cfg.decoder_status_max_age)
     gps      = _check_gps(cfg.gps_device)
-    battery  = codes.BATTERY_UNKNOWN
+    battery  = constants.BATTERY_UNKNOWN
     cpu      = _read_cpu_temp()
     uptime   = _read_uptime()
     alert    = _compute_alert(radio, software, gps, battery, cpu)
