@@ -152,6 +152,14 @@ def _require_cidr(data: dict, key: str) -> str:
             file=sys.stderr,
         )
         sys.exit(1)
+    _CIDR_MIN_PREFIX = 8
+    if iface.network.prefixlen < _CIDR_MIN_PREFIX:
+        print(
+            f"config.json: '{key}' prefix /{iface.network.prefixlen} is too broad for a PAN assignment"
+            f" (minimum /{_CIDR_MIN_PREFIX}); a /0 prefix would claim a default route on the PAN interface",
+            file=sys.stderr,
+        )
+        sys.exit(1)
     return val
 
 

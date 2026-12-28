@@ -319,6 +319,15 @@ cmd_reset_password() {
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
     fi
+    # Warn if the account is currently locked — passwd replaces the hash entirely,
+    # removing the leading '!' that usermod -L added, so reset-password silently
+    # re-enables a disabled account as a side effect.
+    local _shadow_hash
+    _shadow_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
+    if [[ "${_shadow_hash:0:1}" == "!" ]]; then
+        echo "manage-users: WARNING: '$account' is currently disabled. Resetting the password will re-enable it. Run 'disable $account' again afterward if you want to keep it locked." >&2
+        log_action WARN "reset-password: $account is currently locked — password reset will unlock it"
+    fi
     set_password_interactive "$account"
     log_action INFO "reset-password: password changed for $account"
 }

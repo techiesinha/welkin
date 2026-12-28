@@ -24,7 +24,7 @@ _CONFIG="${SCRIPT_DIR}/../../config.json"
 # Slot counts and margin must match the named constants in ble-gatt-service.py
 # (_BT_DOWN_CMD_SLOTS, _BT_DOWN_NMCLI_SLOTS, _BT_DOWN_MARGIN) — same code path.
 _BT_DOWN_CMD_SLOTS=5
-_BT_DOWN_NMCLI_SLOTS=2
+_BT_DOWN_NMCLI_SLOTS=3
 _BT_DOWN_MARGIN=20
 # Default config values used only in the fallback when config.json is unreadable.
 _DEFAULT_BT_CMD_TIMEOUT=10      # must match bt_cmd_timeout in config.json
