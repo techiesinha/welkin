@@ -57,6 +57,10 @@ _MAC_SEP = ":"   # standard MAC octet separator; stripped when building nmcli co
 # Field 0 = "Device", field 1 = MAC address, fields 2+ = device name.
 _BLUETOOTHCTL_DEVICES_MAC_FIELD  = 1   # zero-indexed position of the MAC in each output line
 _BLUETOOTHCTL_DEVICES_MIN_FIELDS = 2   # minimum field count needed to safely access the MAC field
+# Maximum rogue devices cleaned up per pairing window. Each device costs 2 bt_cmd_timeout
+# slots (untrust + remove); _BT_UP_CMD_SLOTS in ble-gatt-service.py must include
+# 2 × this value to avoid the outer subprocess timeout firing early.
+_REJECT_PAIRINGS_MAX_ROGUE = 2
 
 # _IPTABLES_TIMEOUT: iptables operates on in-kernel tables — no network round-trip.
 # 5s is generous for a local kernel call; it allows for a briefly loaded system.
@@ -176,6 +180,7 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
         # Expected: "Device AA:BB:CC:DD:EE:FF Name" per line.
         if result.returncode != 0:
             logger.warning("_reject_unexpected_pairings: bluetoothctl devices Paired returned %d — cannot audit pairings", result.returncode)
+        _rogue_cleaned = 0
         for line in result.stdout.splitlines():
             parts = line.split()
             if len(parts) >= _BLUETOOTHCTL_DEVICES_MIN_FIELDS:
@@ -198,6 +203,13 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
                     )
                     _bt(cfg, "untrust", dev, ignore_errors=True)
                     _bt(cfg, "remove",  dev, ignore_errors=True)
+                    _rogue_cleaned += 1
+                    if _rogue_cleaned >= _REJECT_PAIRINGS_MAX_ROGUE:
+                        logger.warning(
+                            "_reject_unexpected_pairings: capped at %d rogue device(s) cleaned up — further unexpected devices not removed",
+                            _REJECT_PAIRINGS_MAX_ROGUE,
+                        )
+                        break
     except Exception:
         # Log but do not abort cmd_up — a failed audit means we cannot confirm
         # no rogue pairings occurred, which is worth flagging clearly.

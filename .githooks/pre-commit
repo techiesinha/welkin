@@ -48,7 +48,7 @@ shopt -s nocasematch
 for f in "${staged_files_arr[@]}"; do
     [[ -z "$f" ]] && continue
     base="$(basename -- "$f")"
-    if [[ "$base" == *password* || "$base" == *secret* || "$base" == *.pem || "$base" == *.key || "$base" == id_rsa* ]]; then
+    if [[ "$base" == *password* || "$base" == *secret* || "$base" == *.pem || "$base" == *.key || "$base" == id_rsa* || "$base" == id_ed25519* || "$base" == id_ecdsa* || "$base" == id_dsa* ]]; then
         echo "pre-commit: blocked — '$f' has a filename pattern reserved for secrets and must not be committed." >&2
         fail=1
     fi
@@ -64,7 +64,7 @@ shopt -u nocasematch
 #   - GitHub personal access tokens (ghp_...)
 #   - Slack API tokens (xox[baprs]-...)
 # Only added lines (starting with '+' but not '++' diff header) are checked.
-secret_patterns='-----BEGIN (RSA|OPENSSH|DSA|EC|ENCRYPTED |)PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{36}|xox[baprs]-[0-9A-Za-z-]{10,}'
+secret_patterns='-----BEGIN (RSA|OPENSSH|DSA|EC|ENCRYPTED |)PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[opusr]_[0-9A-Za-z]{36}|xox[baprs]-[0-9A-Za-z-]{10,}'
 for f in "${staged_files_arr[@]}"; do
     [[ -z "$f" ]] && continue
     # Skip binary files — grep -I auto-skips them; nothing further needed.

@@ -222,14 +222,9 @@ cmd_add_admin() {
         _ssh_acct_created=1
         set_password_interactive "$ssh_acct"
         _ssh_acct_created=0   # SSH account fully created — stop rolling it back on interrupt
+        _ble_acct_created=0   # Both accounts committed — stop all rollback
         log_action INFO "add-admin: created $ssh_acct (ssh, group sudo)"
     fi
-
-    # Both accounts fully configured — commit by disarming the BLE rollback.
-    # Kept until here (not cleared after set_password_interactive above) so an
-    # interrupt during SSH setup still removes the BLE account and leaves no
-    # orphaned BLE account without a matching SSH account.
-    _ble_acct_created=0
 
     trap - INT TERM EXIT
 

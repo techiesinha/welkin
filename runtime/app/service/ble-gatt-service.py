@@ -102,9 +102,10 @@ if _AUTH_READ_MAX_LEN > PACKET_LENGTH:
 
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
 # Counts reflect how many slots of each timeout appear on each code path.
-_BT_UP_CMD_SLOTS        = 7   # bt_cmd_timeout calls on the cmd_up path: power on, discoverable-timeout, pairable on, discoverable on, discoverable off, pairable off, plus bluetoothctl in _reject_unexpected_pairings
+_BT_UP_ROGUE_CLEANUP_SLOTS = 4   # 2 bt_cmd_timeout slots per rogue device (untrust + remove) × cap of 2 devices — must match _REJECT_PAIRINGS_MAX_ROGUE in custom_commands.py
+_BT_UP_CMD_SLOTS        = 7 + _BT_UP_ROGUE_CLEANUP_SLOTS   # 11: power on, discoverable-timeout, pairable on, discoverable on, discoverable off, pairable off, devices Paired + rogue cleanup
 _BT_UP_NMCLI_UP_SLOTS   = 2   # nmcli_up_timeout calls on the cmd_up path: connection add + connection up
-_BT_UP_NMCLI_DOWN_SLOTS = 1   # nmcli_down_timeout calls on the cmd_up path: _lookup_iface
+_BT_UP_NMCLI_DOWN_SLOTS = 2   # nmcli_down_timeout calls on the cmd_up path: connection delete (stale profile) + _lookup_iface
 _BT_UP_MARGIN           = 30  # extra buffer for systemd-run and kernel overhead
 _BT_DOWN_CMD_SLOTS      = 5   # bt_cmd_timeout calls on the cmd_down path
 _BT_DOWN_NMCLI_SLOTS    = 3   # nmcli_down_timeout calls on the cmd_down path: _lookup_iface (conditional, worst case) + connection down + connection delete
@@ -248,20 +249,62 @@ class SessionStore:
             session.bt_network_up = False
             return True
 
-    def set_bt_network_up(self, device_addr: str) -> bool:
+    def set_bt_network_up(self, device_addr: str) -> Optional[str]:
         """Atomically set bt_network_up=True only if the session still exists.
 
-        Returns True if the flag was set; False if the session was already
-        cleared (device disconnected during the PAN bring-up subprocess).
-        When False is returned the caller must tear down the PAN immediately
-        since no subsequent handle_disconnect() will do it — the session is gone.
+        Returns the authenticated username if the flag was set; None if the
+        session was already cleared (device disconnected during the PAN
+        bring-up subprocess). When None is returned the caller must tear down
+        the PAN immediately since no subsequent handle_disconnect() will do it —
+        the session is gone. Username is re-read from the live session under lock
+        to avoid stale references from before the 30+ second subprocess.
         """
         with self._lock:
             session = self._sessions.get(device_addr)
             if session is None:
-                return False
+                return None
             session.bt_network_up = True
-            return True
+            return session.username
+
+    def revoke_role(self, device_addr: str) -> None:
+        """Atomically clear role and username, leaving bt_network_up intact.
+
+        Called on failed or denied authentication attempts so that a session
+        which already had BT network up still triggers teardown on disconnect.
+        """
+        with self._lock:
+            session = self._sessions.get(device_addr)
+            if session is not None:
+                session.role = None
+                session.username = None
+
+    def get_role_info(self, device_addr: str) -> Optional[tuple[str, str]]:
+        """Atomically return (role, username) if the session is authenticated, else None."""
+        with self._lock:
+            session = self._sessions.get(device_addr)
+            if session is None or session.role is None:
+                return None
+            return (session.role, session.username or "")
+
+    def check_admin_for_bt_up(self, device_addr: str) -> tuple[str, str]:
+        """Atomically verify device_addr is an authenticated admin with BT not yet up.
+
+        Returns (status, detail) where status is one of:
+          "ok"               — authenticated as admin, BT network not yet up; detail is username
+          "not_authenticated" — no session or no role; detail is ""
+          "not_admin"        — authenticated but role != admin; detail is "username:role"
+          "already_up"       — bt_network_up already True; detail is ""
+        All fields read under lock — no race with concurrent auth or disconnect.
+        """
+        with self._lock:
+            session = self._sessions.get(device_addr)
+            if session is None or session.role is None:
+                return ("not_authenticated", "")
+            if session.role != GROUP_ADMIN:
+                return ("not_admin", f"{session.username or ''}:{session.role}")
+            if session.bt_network_up:
+                return ("already_up", "")
+            return ("ok", session.username or "")
 
     def active_role_elsewhere(self, device_addr: str, candidate_role: str) -> bool:
         """True if any other device already holds a *different* active role.
@@ -393,8 +436,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         _security_logger.warning("auth FAILED for user='%s' device=%s", username, device_addr)
         # Only revoke role/username — do NOT clear bt_network_up. A failed re-auth
         # on an already-up connection must still trigger teardown on disconnect.
-        session.role = None
-        session.username = None
+        sessions.revoke_role(device_addr)
         return False
 
     role = get_role(username)
@@ -403,8 +445,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
             "user='%s' passed PAM but has no role group membership — treating as denied",
             username,
         )
-        session.role = None
-        session.username = None
+        sessions.revoke_role(device_addr)
         return False
 
     # Rule 7: admin and viewer may never be authenticated at the same time on
@@ -426,11 +467,12 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
 
 
 def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
-    session = sessions.peek(device_addr)
-    if session is None or session.role is None:
+    role_info = sessions.get_role_info(device_addr)
+    if role_info is None:
         _security_logger.warning("data-pull rejected: device=%s not authenticated", device_addr)
         return None
-    logger.info("data-pull served: user='%s' role=%s device=%s", session.username, session.role, device_addr)
+    role, username = role_info
+    logger.info("data-pull served: user='%s' role=%s device=%s", username, role, device_addr)
     # Return cached packet from the background health worker so that the GPS serial
     # read (up to 5s) does not block the GLib event loop on every BLE read.
     if _health_worker is None:
@@ -440,19 +482,22 @@ def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
 
 
 def handle_enable_bt_network_write(device_addr: str) -> bool:
-    session = sessions.peek(device_addr)
-    if session is None or session.role is None:
+    # All session field reads under lock — no race with concurrent auth/disconnect.
+    status, detail = sessions.check_admin_for_bt_up(device_addr)
+    if status == "not_authenticated":
         _security_logger.warning("enable-bt-network rejected: device=%s not authenticated", device_addr)
         return False
-    if session.role != GROUP_ADMIN:
+    if status == "not_admin":
+        username, _, role = detail.partition(":")
         _security_logger.warning(
             "enable-bt-network rejected: user='%s' role=%s is not admin",
-            session.username, session.role,
+            username, role,
         )
         return False
-    if session.bt_network_up:
+    if status == "already_up":
         logger.info("enable-bt-network: already up for device=%s — ignoring duplicate write", device_addr)
         return True
+    # status == "ok"; detail is username confirmed atomically under lock
 
     try:
         subprocess.run(
@@ -475,8 +520,11 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
     # disconnected during that call, handle_disconnect() ran, found
     # bt_network_up=False (not yet set), and cleared the session — the PAN is
     # now up with nobody to tear it down.  set_bt_network_up() detects this and
-    # returns False; we immediately issue the logout ourselves.
-    if not sessions.set_bt_network_up(device_addr):
+    # returns None; we immediately issue the logout ourselves.
+    # Username is re-read from the live session under lock to avoid a stale
+    # reference from before the subprocess if the device reconnected mid-bring-up.
+    committed_username = sessions.set_bt_network_up(device_addr)
+    if committed_username is None:
         _security_logger.error(
             "enable-bt-network UP: BLE disconnected during bring-up for device=%s — tearing down immediately",
             device_addr,
@@ -493,7 +541,7 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
                 device_addr, exc,
             )
         return False
-    _security_logger.info("enable-bt-network UP: admin='%s' device=%s", session.username, device_addr)
+    _security_logger.info("enable-bt-network UP: admin='%s' device=%s", committed_username, device_addr)
     return True
 
 
@@ -655,10 +703,11 @@ def _gatt_auth_read(options: dict) -> list:
             "auth read: unidentifiable device (raw=%s) — returning FAIL", options.get("device", "")
         )
         return list(AUTH_FAIL.encode(TEXT_ENCODING))
-    session = sessions.peek(device_addr)
-    if session is None or session.role is None:
+    role_info = sessions.get_role_info(device_addr)
+    if role_info is None:
         return list(AUTH_FAIL.encode(TEXT_ENCODING))
-    if session.role == GROUP_ADMIN:
+    role, _ = role_info
+    if role == GROUP_ADMIN:
         ip = str(ipaddress.IPv4Interface(_cfg.pan_static_ip).ip)
         return list(AUTH_OK_ADMIN.format(ip=ip).encode(TEXT_ENCODING))
     return list(AUTH_OK.encode(TEXT_ENCODING))
@@ -855,7 +904,13 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
                     _SUBPROCESS_BT_DOWN_TIMEOUT, elapsed,
                 )
                 break
-            handle_disconnect(addr)
+            try:
+                handle_disconnect(addr)
+            except Exception:
+                logger.error(
+                    "teardown: handle_disconnect failed for device=%s — continuing with remaining sessions",
+                    addr, exc_info=True,
+                )
 
 
 if __name__ == "__main__":  # pragma: no cover
