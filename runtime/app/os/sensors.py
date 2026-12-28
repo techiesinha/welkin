@@ -9,6 +9,7 @@ Nothing above this layer touches the OS directly.
 from __future__ import annotations
 
 import logging
+import os
 import select
 import time
 from pathlib import Path
@@ -89,32 +90,96 @@ def process_running(name: str) -> bool:
 
 def file_age_seconds(path: Path) -> float | None:
     try:
-        return time.time() - path.stat().st_mtime
+        return max(0.0, time.time() - path.stat().st_mtime)
     except OSError:
+        logger.warning("file_age_seconds: cannot stat %s", path, exc_info=True)
         return None
 
 
+_GPS_READ_CHUNK        = 64      # bytes per os.read() call; balances latency vs syscall overhead
+_NMEA_LINE_TERMINATOR  = ord('\n')  # NMEA sentences end with CR+LF; LF is the split trigger
+_NMEA_CHECKSUM_SEP     = "*"        # separates sentence payload from the trailing XOR checksum
+_NMEA_CHECKSUM_HEX_LEN = 2          # checksum is always exactly 2 hex digits
+_NMEA_START_CHAR       = "$"        # first char of every NMEA sentence (excluded from checksum XOR)
+_NMEA_MAX_LINE_LEN     = 82         # NMEA spec max sentence length (including leading '$' and trailing CR+LF)
+
+
+def _nmea_checksum_valid(sentence: str) -> bool:
+    """Return True if the NMEA sentence carries a valid *HH XOR checksum.
+
+    XOR is computed over all characters between '$' and '*' (both exclusive).
+    Sentences without a checksum field are rejected — the GPS_LOCKED path must
+    not accept unvalidated data, as a corrupt fix quality field would suppress
+    the GPS alert incorrectly.
+    """
+    star = sentence.rfind(_NMEA_CHECKSUM_SEP)
+    if star == -1:
+        return False
+    checksum_field = sentence[star + 1 : star + 1 + _NMEA_CHECKSUM_HEX_LEN]
+    if len(checksum_field) < _NMEA_CHECKSUM_HEX_LEN:
+        return False
+    try:
+        expected = int(checksum_field, 16)
+    except ValueError:
+        return False
+    actual = 0
+    for ch in sentence[1:star]:   # skip leading '$', stop before '*'
+        actual ^= ord(ch)
+    return actual == expected
+
+
 def read_gps_fix(device: Path) -> bool:
-    # readline() on a raw serial fd blocks until a '\n' arrives.
-    # select.select() enforces a per-call timeout so a slow/stuck GPS device
-    # cannot hold up the entire BLE data-pull response path indefinitely.
+    # Opens the serial device O_NONBLOCK so select() correctly bounds each
+    # os.read() call to the remaining deadline. The previous open(device, "rb")
+    # + readline() approach was unsafe: select() only guarantees ≥1 byte is
+    # ready, so readline() could block past the deadline waiting for '\n' if
+    # the GPS sent a partial NMEA sentence when select() fired.
+    # O_NOCTTY: prevents the serial device from becoming this process's
+    # controlling terminal if it has none — required when opening any TTY device.
     # UNVERIFIED: test on real hardware against the actual GPS serial device.
     try:
-        with open(device, "rb") as f:
-            deadline = time.monotonic() + _GPS_SENTENCE_TIMEOUT_S
-            while True:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                ready, _, _ = select.select([f], [], [], remaining)
-                if not ready:
-                    break
-                line = f.readline().decode(_GPS_SERIAL_ENCODING, errors="ignore").strip()
-                if line.startswith(_GPGGA_SENTENCE_ID):
-                    parts = line.split(",")
-                    return (len(parts) >= _GPGGA_MIN_FIELD_COUNT
-                            and parts[_GPGGA_FIX_QUALITY_FIELD] not in ("", _GPGGA_NO_FIX))
+        fd = os.open(str(device), os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
+    except OSError:
+        logger.warning("read_gps_fix: cannot open GPS device %s", device, exc_info=True)
+        return False
+    try:
+        deadline  = time.monotonic() + _GPS_SENTENCE_TIMEOUT_S
+        line_buf  = bytearray()
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            ready, _, _ = select.select([fd], [], [], remaining)
+            if not ready:
+                break
+            try:
+                chunk = os.read(fd, _GPS_READ_CHUNK)
+            except BlockingIOError:
+                time.sleep(0.001)
+                continue
+            if not chunk:
+                break
+            for byte in chunk:
+                if byte == _NMEA_LINE_TERMINATOR:
+                    line = line_buf.decode(_GPS_SERIAL_ENCODING, errors="ignore").rstrip()
+                    line_buf = bytearray()
+                    if line.startswith(_GPGGA_SENTENCE_ID):
+                        if not _nmea_checksum_valid(line):
+                            # Corrupt sentence — discard and keep reading.
+                            continue
+                        parts = line.split(",")
+                        return (len(parts) >= _GPGGA_MIN_FIELD_COUNT
+                                and parts[_GPGGA_FIX_QUALITY_FIELD] not in ("", _GPGGA_NO_FIX))
+                else:
+                    line_buf.append(byte)
+                    if len(line_buf) >= _NMEA_MAX_LINE_LEN:
+                        line_buf = bytearray()   # oversized — malfunctioning GPS; drop and resync
         return False
     except Exception:
         logger.warning("read_gps_fix: failed to read GPS device %s", device, exc_info=True)
         return False
+    finally:
+        try:
+            os.close(fd)
+        except OSError:
+            pass

@@ -24,9 +24,11 @@ except ImportError:
     )
     sys.exit(1)
 
-from app.constants import GROUP_ADMIN, GROUP_VIEWER  # noqa: E402  # re-exported for callers
+from app.constants import GROUP_ADMIN, GROUP_VIEWER, TEXT_ENCODING  # noqa: E402  # re-exported for callers
 
 logger = logging.getLogger(__name__)
+
+_CREDENTIAL_MAX_BYTES = 256  # hard cap before passing to PAM to prevent DoS via huge input
 
 
 def authenticate(username: str, password: str, pam_service: str) -> bool:
@@ -38,6 +40,12 @@ def authenticate(username: str, password: str, pam_service: str) -> bool:
     """
     if "\x00" in username or "\x00" in password:
         logger.warning("authenticate(): null byte in credentials for user='%s' — rejecting", username)
+        return False
+    if len(username.encode(TEXT_ENCODING, errors="replace")) > _CREDENTIAL_MAX_BYTES:
+        logger.warning("authenticate(): username exceeds %d bytes — rejecting", _CREDENTIAL_MAX_BYTES)
+        return False
+    if len(password.encode(TEXT_ENCODING, errors="replace")) > _CREDENTIAL_MAX_BYTES:
+        logger.warning("authenticate(): password exceeds %d bytes for user='%s' — rejecting", _CREDENTIAL_MAX_BYTES, username)
         return False
     try:
         return bool(pam.pam().authenticate(username, password, service=pam_service))
@@ -71,6 +79,14 @@ def get_role(username: str) -> Optional[str]:
         viewer_members = []
 
     if username in admin_members:
+        if username in viewer_members:
+            # Misconfiguration: account in both groups. Admin takes precedence
+            # (escalation over silent downgrade). This should never happen via
+            # manage-users.sh — log it so the operator can correct it.
+            logger.warning(
+                "get_role: user='%s' is in both %s and %s groups — granting %s",
+                username, GROUP_ADMIN, GROUP_VIEWER, GROUP_ADMIN,
+            )
         return GROUP_ADMIN
     if username in viewer_members:
         return GROUP_VIEWER

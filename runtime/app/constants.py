@@ -18,6 +18,8 @@ import re
 from dataclasses import dataclass
 from typing import Final, Literal, TypeAlias
 
+from app.locale.locale_en import CHAR_AUTHENTICATE, CHAR_STATION_STATUS, CHAR_ADMIN_SSH
+
 
 # ---------------------------------------------------------------------------
 # BLE packet code types — strict Literal aliases, one per byte position.
@@ -180,7 +182,9 @@ def cpu_code_for_temp(temp_celsius: int) -> CpuCode:
     for band in CPU_BANDS:
         if temp_celsius >= band.threshold_celsius:
             return band.code
-    return _CPU_BAND_LOW.code   # unreachable: _ABSOLUTE_ZERO_C always matches
+    # Fallback for temp_celsius < _ABSOLUTE_ZERO_C (physically impossible on
+    # any Pi, but Python int is unbounded so the loop can theoretically exhaust).
+    return _CPU_BAND_LOW.code
 
 
 # Convenience aliases so callers can write `constants.CPU_NORMAL` without
@@ -298,15 +302,15 @@ class _GattChar:
 
 AUTH_CHAR:       Final[_GattChar] = _GattChar(
     uuid  = "e70ac142-2c7d-425b-9620-09860829faa7",
-    label = "Login (text: user:pass)",   # hint shown in nRF Connect before the write dialog
+    label = CHAR_AUTHENTICATE,
 )
 DATA_PULL_CHAR:  Final[_GattChar] = _GattChar(
     uuid  = "452788f7-ab8d-42a1-a4be-1a6260f75e4d",
-    label = "Status",         # read (or receive notify) for the 20-byte station packet
+    label = CHAR_STATION_STATUS,
 )
 BT_NETWORK_CHAR: Final[_GattChar] = _GattChar(
     uuid  = "5635520c-690d-4d88-b787-190567ea9ead",
-    label = "Admin SSH",      # write anything (admin only) to open SSH over BT PAN
+    label = CHAR_ADMIN_SSH,
 )
 
 
@@ -319,16 +323,46 @@ BT_NETWORK_CHAR: Final[_GattChar] = _GattChar(
 USER_DESC_UUID: Final[str] = "00002901-0000-1000-8000-00805f9b34fb"
 
 
+# Auth characteristic read responses live in app.locale.locale_en —
+# import from there, not here. Protocol-level GATT wiring (UUIDs, packet bytes)
+# lives here; user-visible display strings live in locale_en.
+
+
 # ---------------------------------------------------------------------------
-# Auth characteristic read responses — returned when the Login characteristic
-# is read after a write attempt. Plain ASCII so scanner apps display as text.
+# Error packet — returned by the data-pull characteristic when the reader
+# fails (RuntimeError from reader.py or unauthenticated read path).
 #
-# AUTH_OK        viewer auth success: "OK"
-# AUTH_OK_ADMIN  admin auth success:  "OK <ip>" — ip appended at runtime from
-#                pan_static_ip so the admin knows exactly where to SSH
-# AUTH_FAIL      not authenticated or bad credentials
+# Exactly 20 bytes, fixed-space layout (Rule 17):
+#   byte 1      = "!" alert
+#   bytes 2-4   = "XXX" radio/software/gps — X is not a valid protocol value,
+#                 so any client can distinguish this from a live status packet
+#   byte 5      = " "
+#   byte 6      = "X" battery
+#   byte 7      = " "
+#   byte 8      = "X" cpu
+#   byte 9      = " "
+#   bytes 10-12 = "XXX" uptime
+#   byte 13     = " "
+#   bytes 14-16 = "XXX" aircraft
+#   byte 17     = " "
+#   bytes 18-20 = "XXX" range
+#
+# Never return 0 bytes — the BLE protocol contract is exactly 20 bytes always.
 # ---------------------------------------------------------------------------
 
-AUTH_OK:        Final[bytes] = b"OK"
-AUTH_OK_ADMIN:  Final[str]   = "OK {ip}"   # format string; .format(ip=...) at call site
-AUTH_FAIL:      Final[bytes] = b"FAIL"
+PACKET_ERROR: Final[bytes] = b"!XXX X X XXX XXX XXX"
+assert len(PACKET_ERROR) == PACKET_LENGTH, (
+    f"PACKET_ERROR must be exactly {PACKET_LENGTH} bytes to match PACKET_LENGTH"
+)
+
+
+# ---------------------------------------------------------------------------
+# bt_pan.py CLI subcommand names — shared between bt_pan.py (dispatch) and
+# ble-gatt-service.py (subprocess invocation). Defining them once here makes
+# the interface contract explicit: a rename on one side fails loudly at import
+# rather than silently mismatch at runtime.
+# ---------------------------------------------------------------------------
+
+BT_PAN_CMD_UP:     Final[str] = "up"
+BT_PAN_CMD_DOWN:   Final[str] = "down"
+BT_PAN_CMD_LOGOUT: Final[str] = "logout"

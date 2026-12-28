@@ -24,11 +24,13 @@ from __future__ import annotations
 import base64
 import fcntl    # type: ignore[import]  # Unix-only stdlib
 import hashlib
+import ipaddress
 import logging
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,8 +44,10 @@ from app.constants import (                                   # noqa: E402
     TEXT_ENCODING, MAC_RE,
     HASH_ROUNDS, SUFFIX_LENGTH,
     SERVICE_UUID, AUTH_CHAR, DATA_PULL_CHAR, BT_NETWORK_CHAR,
-    USER_DESC_UUID, AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL,
+    USER_DESC_UUID, PACKET_ERROR, PACKET_LENGTH,
+    BT_PAN_CMD_UP, BT_PAN_CMD_LOGOUT,
 )
+from app.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL  # noqa: E402
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, GROUP_ADMIN  # noqa: E402
@@ -54,9 +58,10 @@ from app.security.auth import authenticate, get_role, GROUP_ADMIN  # noqa: E402
 
 _cfg = load_config()
 
-APP_NAME    = _cfg.app_name
-BLE_SERVICE = _cfg.ble_service
-LOCK_FILE   = _cfg.run_dir / "ble-gatt-service.lock"
+APP_NAME       = _cfg.app_name
+BLE_SERVICE    = _cfg.ble_service
+_LOCK_FILENAME = "ble-gatt-service.lock"
+LOCK_FILE      = _cfg.run_dir / _LOCK_FILENAME
 
 # Security logger: file only, never propagates to journal.
 # Receives all auth outcomes, role decisions, and PAN lifecycle events.
@@ -66,17 +71,33 @@ _security_logger.setLevel(logging.INFO)
 
 MAX_BLE_CONNECTIONS = _cfg.max_ble_connections
 
+# Auth-read response size guard: the longest possible auth-read response is
+# AUTH_OK_ADMIN with the longest valid IPv4 address (15 chars: "255.255.255.255").
+# This must fit within PACKET_LENGTH (the ATT payload ceiling for this hardware).
+# Asserted here so a locale change that breaks the size contract is caught at
+# startup, not silently truncated by the BLE stack at runtime.
+_AUTH_READ_MAX_IP_LEN = 15   # maximum IPv4 address length in ASCII
+_AUTH_READ_MAX_LEN = len(AUTH_OK_ADMIN.format(ip="x" * _AUTH_READ_MAX_IP_LEN).encode(TEXT_ENCODING))
+assert _AUTH_READ_MAX_LEN <= PACKET_LENGTH, (
+    f"AUTH_OK_ADMIN response can be {_AUTH_READ_MAX_LEN} bytes but PACKET_LENGTH is {PACKET_LENGTH} — "
+    "shorten AUTH_OK_ADMIN in locale_en.py"
+)
+
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
 # Counts reflect how many slots of each timeout appear on each code path.
-_BT_UP_CMD_SLOTS     = 6   # bt_cmd_timeout calls on the cmd_up path: power on, discoverable-timeout, pairable on, discoverable on, discoverable off, pairable off
-_BT_UP_MARGIN        = 30  # extra buffer for systemd-run and kernel overhead
-_BT_DOWN_CMD_SLOTS   = 5   # bt_cmd_timeout calls on the cmd_down path
-_BT_DOWN_NMCLI_SLOTS = 2   # nmcli_down_timeout calls on the cmd_down path
-_BT_DOWN_MARGIN      = 20
+_BT_UP_CMD_SLOTS        = 7   # bt_cmd_timeout calls on the cmd_up path: power on, discoverable-timeout, pairable on, discoverable on, discoverable off, pairable off, plus bluetoothctl in _reject_unexpected_pairings
+_BT_UP_NMCLI_UP_SLOTS   = 2   # nmcli_up_timeout calls on the cmd_up path: connection add + connection up
+_BT_UP_NMCLI_DOWN_SLOTS = 1   # nmcli_down_timeout calls on the cmd_up path: _lookup_iface
+_BT_UP_MARGIN           = 30  # extra buffer for systemd-run and kernel overhead
+_BT_DOWN_CMD_SLOTS      = 5   # bt_cmd_timeout calls on the cmd_down path
+_BT_DOWN_NMCLI_SLOTS    = 2   # nmcli_down_timeout calls on the cmd_down path
+_BT_DOWN_MARGIN         = 20
 
 _SUBPROCESS_BT_UP_TIMEOUT = (
     _cfg.bt_pair_timeout + _cfg.bt_trust_timeout + _cfg.bt_connect_timeout +
-    _cfg.nmcli_up_timeout + _cfg.bt_cmd_timeout * _BT_UP_CMD_SLOTS + _BT_UP_MARGIN
+    _cfg.nmcli_up_timeout * _BT_UP_NMCLI_UP_SLOTS +
+    _cfg.nmcli_down_timeout * _BT_UP_NMCLI_DOWN_SLOTS +
+    _cfg.bt_cmd_timeout * _BT_UP_CMD_SLOTS + _BT_UP_MARGIN
 )
 _SUBPROCESS_BT_DOWN_TIMEOUT = (
     _cfg.bt_cmd_timeout * _BT_DOWN_CMD_SLOTS +
@@ -85,6 +106,9 @@ _SUBPROCESS_BT_DOWN_TIMEOUT = (
 )
 
 ENABLE_BT_SCRIPT = Path(__file__).resolve().parent.parent / "os" / "bt_pan.py"
+
+# Full path to sudo — the same pattern as _SYSTEMCTL in bt_pan.py.
+_SUDO = "/usr/bin/sudo"
 
 # bluezero internal service, characteristic, and descriptor IDs — bookkeeping
 # values used by the library to track objects; not GATT protocol handle numbers.
@@ -125,7 +149,10 @@ def acquire_single_instance_lock() -> None:
         sys.exit(1)
     os.ftruncate(lock_fd, 0)
     os.write(lock_fd, str(os.getpid()).encode(TEXT_ENCODING))
-    # fd intentionally leaked — closing it would release the flock.
+    # fd intentionally leaked: closing it would release the flock. File
+    # descriptors are OS-level resources; Python's GC of the local variable
+    # never calls os.close(), so the fd remains open — and the lock held —
+    # for the entire process lifetime. Would need revisiting under PyPy.
 
 
 # --------------------------------------------------------------------
@@ -140,23 +167,50 @@ class Session:
 
 
 class SessionStore:
-    """Per-BLE-connection auth state; held in memory only, wiped on disconnect (Rule 5/8)."""
+    """Per-BLE-connection auth state; held in memory only, wiped on disconnect (Rule 5/8).
+
+    All public methods acquire _lock before touching _sessions. RLock (not Lock)
+    so that a callback which calls both peek() and get() on the same thread does
+    not deadlock. BlueZ's threading model is unverified without real hardware —
+    if callbacks are dispatched on a single GLib main-loop thread this lock is
+    a no-op overhead, but it is correct either way.
+    """
 
     def __init__(self) -> None:
         self._sessions: dict[str, Session] = {}
+        self._lock = threading.RLock()
 
-    def get(self, device_addr: str) -> Session:
-        return self._sessions.setdefault(device_addr, Session())
+    def acquire(self, device_addr: str) -> Optional[Session]:
+        """Atomically check capacity and return or create a session slot.
+
+        Returns the existing or newly created Session, or None if the store is
+        at capacity and device_addr is not already tracked. Combining the
+        capacity check and allocation in one lock acquisition prevents the TOCTOU
+        race where two concurrent devices both pass a separate at_capacity() check
+        and both call get(), briefly exceeding MAX_BLE_CONNECTIONS.
+        """
+        with self._lock:
+            if device_addr in self._sessions:
+                return self._sessions[device_addr]
+            if len(self._sessions) >= MAX_BLE_CONNECTIONS:
+                return None
+            session = Session()
+            self._sessions[device_addr] = session
+            return session
 
     def clear(self, device_addr: str) -> None:
-        self._sessions.pop(device_addr, None)
+        with self._lock:
+            self._sessions.pop(device_addr, None)
 
     def peek(self, device_addr: str) -> Optional[Session]:
         """Read-only — does not allocate a slot for unknown devices."""
-        return self._sessions.get(device_addr)
+        with self._lock:
+            return self._sessions.get(device_addr)
 
-    def at_capacity(self, device_addr: str) -> bool:
-        return device_addr not in self._sessions and len(self._sessions) >= MAX_BLE_CONNECTIONS
+    def all_addresses(self) -> list[str]:
+        """Return a snapshot of all currently tracked device addresses (lock-safe)."""
+        with self._lock:
+            return list(self._sessions)
 
     def active_role_elsewhere(self, device_addr: str, candidate_role: str) -> bool:
         """True if any other device already holds a *different* active role.
@@ -165,9 +219,10 @@ class SessionStore:
         coexist across any devices. Same-role concurrency (viewer + viewer) is
         unaffected — only a different role blocks the new one.
         """
-        for addr, session in self._sessions.items():
-            if addr != device_addr and session.role is not None and session.role != candidate_role:
-                return True
+        with self._lock:
+            for addr, session in self._sessions.items():
+                if addr != device_addr and session.role is not None and session.role != candidate_role:
+                    return True
         return False
 
 
@@ -188,7 +243,8 @@ def normalize_device_identifier(device: str) -> str:
 
 
 def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
-    if sessions.at_capacity(device_addr):
+    session = sessions.acquire(device_addr)
+    if session is None:
         _security_logger.warning(
             "auth rejected: device=%s — at the %d-connection BLE capacity limit",
             device_addr, MAX_BLE_CONNECTIONS,
@@ -205,8 +261,6 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
     if not sep or not username or not password:
         _security_logger.warning("auth write from %s: malformed payload (expected username:password)", device_addr)
         return False
-
-    session = sessions.get(device_addr)
 
     if not authenticate(username, password, BLE_SERVICE):
         _security_logger.warning("auth FAILED for user='%s' device=%s", username, device_addr)
@@ -270,7 +324,7 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
 
     try:
         subprocess.run(
-            ["sudo", str(ENABLE_BT_SCRIPT), "up", device_addr],
+            [_SUDO, str(ENABLE_BT_SCRIPT), BT_PAN_CMD_UP, device_addr],
             check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
             timeout=_SUBPROCESS_BT_UP_TIMEOUT,
         )
@@ -296,7 +350,7 @@ def handle_disconnect(device_addr: str) -> None:
     if session is not None and session.bt_network_up:
         try:
             subprocess.run(
-                ["sudo", str(ENABLE_BT_SCRIPT), "logout"],
+                [_SUDO, str(ENABLE_BT_SCRIPT), BT_PAN_CMD_LOGOUT],
                 check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
                 timeout=_SUBPROCESS_BT_DOWN_TIMEOUT,
             )
@@ -322,10 +376,20 @@ def handle_disconnect(device_addr: str) -> None:
 # bluezero's documented API — test end-to-end on real hardware before relying on it.
 # --------------------------------------------------------------------
 
+# D-Bus protocol constants used by the BLE disconnect watcher.
+# These are BlueZ/D-Bus interface and property names — not operator-configurable.
+_DBUS_BLUEZ_DEVICE_IFACE    = "org.bluez.Device1"
+_DBUS_PROPERTIES_IFACE      = "org.freedesktop.DBus.Properties"
+_DBUS_PROPERTIES_CHANGED    = "PropertiesChanged"
+_DBUS_DEVICE_CONNECTED_PROP = "Connected"
+
+_DEVICE_SERIAL_PATH = Path("/sys/firmware/devicetree/base/serial-number")
+
+
 def get_device_suffix() -> str:
     """Derive a 5-char BLE advertisement suffix from the hardware serial number.
     Deterministic: always recomputed from hardware, never stored."""
-    serial_path = Path("/sys/firmware/devicetree/base/serial-number")
+    serial_path = _DEVICE_SERIAL_PATH
     try:
         digest_bytes = serial_path.read_bytes().rstrip(b'\x00')
     except OSError as exc:
@@ -421,28 +485,82 @@ def _gatt_auth_read(options: dict) -> list:
     """
     device_addr = normalize_device_identifier(options.get("device", ""))
     if not MAC_RE.match(device_addr):
-        return list(AUTH_FAIL)
+        _security_logger.warning(
+            "auth read: unidentifiable device (raw=%s) — returning FAIL", options.get("device", "")
+        )
+        return list(AUTH_FAIL.encode(TEXT_ENCODING))
     session = sessions.peek(device_addr)
     if session is None or session.role is None:
-        return list(AUTH_FAIL)
+        return list(AUTH_FAIL.encode(TEXT_ENCODING))
     if session.role == GROUP_ADMIN:
-        ip = _cfg.pan_static_ip.split("/")[0]
+        ip = str(ipaddress.IPv4Interface(_cfg.pan_static_ip).ip)
         return list(AUTH_OK_ADMIN.format(ip=ip).encode(TEXT_ENCODING))
-    return list(AUTH_OK)
+    return list(AUTH_OK.encode(TEXT_ENCODING))
 
 
 def _gatt_data_pull_read(options: dict) -> list:
     device_addr = normalize_device_identifier(options.get("device", ""))
     if not MAC_RE.match(device_addr):
         _security_logger.warning(
-            "data-pull read: unidentifiable device (raw=%s) — returning empty", options.get("device", "")
+            "data-pull read: unidentifiable device (raw=%s) — returning error packet", options.get("device", "")
         )
-        return list(b"")
+        return list(PACKET_ERROR)
     try:
-        return list(handle_data_pull_read(device_addr) or b"")
+        return list(handle_data_pull_read(device_addr) or PACKET_ERROR)
     except Exception:
         logger.error("data-pull read callback raised for device=%s", device_addr, exc_info=True)
-        return list(b"")
+        return list(PACKET_ERROR)
+
+
+def _on_device_properties_changed(
+    interface: str,
+    changed: dict,
+    invalidated: list,
+    path: str = "",
+) -> None:
+    """D-Bus PropertiesChanged signal handler for org.bluez.Device1.
+
+    Called by the GLib event loop whenever a BlueZ device property changes.
+    Triggers session teardown when Connected transitions to False.
+
+    UNVERIFIED: wired against bluezero 0.9.x + dbus-python on Raspberry Pi OS
+    Bookworm. Test on real hardware — confirm the signal fires on phone-side
+    BLE disconnect, not only on explicit bluetoothctl disconnect.
+    """
+    if interface != _DBUS_BLUEZ_DEVICE_IFACE:
+        return
+    if _DBUS_DEVICE_CONNECTED_PROP not in changed:
+        return
+    if changed[_DBUS_DEVICE_CONNECTED_PROP]:
+        return   # connect event — ignore
+    # path is e.g. /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF
+    handle_disconnect(path)
+
+
+def _setup_disconnect_watcher(bus: Any) -> None:
+    """Register _on_device_properties_changed on the D-Bus system bus.
+
+    Must be called after the Peripheral is created but before publish() starts
+    the GLib main loop, so the signal receiver is in place before any device
+    can connect. Failure is non-fatal — session teardown falls back to the PAM
+    session-close hook and the NM dispatcher.
+
+    UNVERIFIED: requires dbus-python (python3-dbus on Raspberry Pi OS).
+    """
+    try:
+        bus.add_signal_receiver(
+            _on_device_properties_changed,
+            dbus_interface=_DBUS_PROPERTIES_IFACE,
+            signal_name=_DBUS_PROPERTIES_CHANGED,
+            path_keyword="path",
+        )
+        logger.info("BLE disconnect watcher registered on D-Bus")
+    except Exception:
+        logger.error(
+            "BLE disconnect watcher registration failed — session teardown relies on "
+            "PAM session-close hook and NM dispatcher fallbacks only",
+            exc_info=True,
+        )
 
 
 def _gatt_enable_bt_network_write(value: list, options: dict) -> None:
@@ -476,6 +594,26 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
 
     global _ble_peripheral
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
+
+    # Wire BLE disconnect handler via D-Bus PropertiesChanged signal.
+    # Must happen before publish() starts the GLib main loop.
+    # dbus-python shares the same GLib event loop as bluezero, so signal
+    # delivery is single-threaded and consistent with GATT callbacks.
+    try:
+        import dbus  # type: ignore
+        _setup_disconnect_watcher(dbus.SystemBus())
+    except ImportError:
+        logger.error(
+            "dbus module not available — BLE disconnect watcher cannot be registered; "
+            "teardown relies on PAM session-close hook and NM dispatcher fallbacks only"
+        )
+    except Exception:
+        logger.error(
+            "D-Bus system bus unavailable — BLE disconnect watcher cannot be registered; "
+            "teardown relies on PAM session-close hook and NM dispatcher fallbacks only",
+            exc_info=True,
+        )
+
     _ble_peripheral.add_service(srv_id=_BLE_SVC_ID, uuid=SERVICE_UUID, primary=True)
 
     # Login: write username:password to authenticate; read back OK / OK <ip> / FAIL.
@@ -522,15 +660,10 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         flags=["read"],
     )
 
-    # TODO (verify on real hardware): wire handle_disconnect to BlueZ's
-    # org.bluez.Device1 PropertiesChanged D-Bus signal for "Connected" → False.
-    # bluezero does not expose a single built-in "on any device disconnect" hook
-    # across all versions — test against the actual BlueZ version on the target system.
-
     try:
         _ble_peripheral.publish()
     finally:
-        for addr in list(sessions._sessions):
+        for addr in sessions.all_addresses():
             handle_disconnect(addr)
 
 

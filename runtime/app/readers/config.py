@@ -8,7 +8,10 @@ directly — everything goes through this module.
 
 from __future__ import annotations
 
+import datetime
+import ipaddress
 import json
+import re
 import sys
 from pathlib import Path
 from typing import NamedTuple
@@ -32,6 +35,7 @@ class Config(NamedTuple):
     run_dir:                Path
     max_ble_connections:    int
     ssh_port:               int
+    decoder_web_port:       int
     pan_conn_prefix:        str
     pan_static_ip:          str
     bt_cmd_timeout:         int
@@ -44,12 +48,39 @@ class Config(NamedTuple):
     log_timestamp_fmt:      str
 
 
+_PROC_COMM_MAX_LEN = 15  # Linux truncates /proc/<pid>/comm at 15 characters
+_USB_ID_RE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')  # VID:PID — 4 hex digits each
+
+
 def _require_str(data: dict, key: str) -> str:
     val = data.get(key)
     if not isinstance(val, str) or not val.strip():
         print(f"config.json: missing or empty string key '{key}'", file=sys.stderr)
         sys.exit(1)
     return val.strip()
+
+
+def _require_usb_id(data: dict, key: str) -> str:
+    val = _require_str(data, key)
+    if not _USB_ID_RE.match(val):
+        print(
+            f"config.json: '{key}' must be in VID:PID format (4 hex digits each, e.g. 0bda:2838), got '{val}'",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return val
+
+
+def _require_process_name(data: dict, key: str) -> str:
+    val = _require_str(data, key)
+    if len(val) > _PROC_COMM_MAX_LEN:
+        print(
+            f"config.json: '{key}' is {len(val)} chars but Linux truncates /proc/<pid>/comm "
+            f"at {_PROC_COMM_MAX_LEN} — process detection will never match; shorten the name",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return val
 
 
 def _require_int(data: dict, key: str) -> int:
@@ -68,22 +99,58 @@ def _require_positive_int(data: dict, key: str) -> int:
     return val
 
 
-def _require_nonneg_int(data: dict, key: str) -> int:
+_PORT_MIN = 1
+_PORT_MAX = 65535
+
+
+def _require_port(data: dict, key: str) -> int:
     val = _require_int(data, key)
-    if val < 0:
-        print(f"config.json: '{key}' must be a non-negative integer, got {val}", file=sys.stderr)
+    if not (_PORT_MIN <= val <= _PORT_MAX):
+        print(f"config.json: '{key}' must be in [{_PORT_MIN}, {_PORT_MAX}], got {val}", file=sys.stderr)
         sys.exit(1)
     return val
 
 
-_SSH_PORT_MIN = 1
-_SSH_PORT_MAX = 65535
+def _require_abspath(data: dict, key: str) -> Path:
+    val = _require_str(data, key)
+    path = Path(val)
+    if not path.is_absolute():
+        print(f"config.json: '{key}' must be an absolute path, got '{val}'", file=sys.stderr)
+        sys.exit(1)
+    return path
 
 
-def _require_ssh_port(data: dict) -> int:
-    val = _require_int(data, "ssh_port")
-    if not (_SSH_PORT_MIN <= val <= _SSH_PORT_MAX):
-        print(f"config.json: 'ssh_port' must be in [{_SSH_PORT_MIN}, {_SSH_PORT_MAX}], got {val}", file=sys.stderr)
+def _require_strftime_fmt(data: dict, key: str) -> str:
+    val = _require_str(data, key)
+    try:
+        datetime.datetime.now().strftime(val)
+    except ValueError as exc:
+        print(f"config.json: '{key}' is not a valid strftime format: {exc}", file=sys.stderr)
+        sys.exit(1)
+    return val
+
+
+def _require_cidr(data: dict, key: str) -> str:
+    val = _require_str(data, key)
+    try:
+        iface = ipaddress.IPv4Interface(val)
+    except ValueError:
+        print(
+            f"config.json: '{key}' must be a valid IPv4 CIDR address (e.g. 192.168.44.44/24), got '{val}'",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if iface.ip == iface.network.network_address:
+        print(
+            f"config.json: '{key}' must be a host address, not a network address (got '{val}')",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if iface.ip == iface.network.broadcast_address:
+        print(
+            f"config.json: '{key}' must be a host address, not the broadcast address (got '{val}')",
+            file=sys.stderr,
+        )
         sys.exit(1)
     return val
 
@@ -101,25 +168,26 @@ def load() -> Config:
     return Config(
         app_name                = _require_str(data, "app_name"),
         ble_service             = _require_str(data, "ble_service"),
-        sdr_usb_id              = _require_str(data, "sdr_usb_id"),
-        decoder_process         = _require_str(data, "decoder_process"),
-        decoder_status_file     = Path(_require_str(data, "decoder_status_file")),
+        sdr_usb_id              = _require_usb_id(data, "sdr_usb_id"),
+        decoder_process         = _require_process_name(data, "decoder_process"),
+        decoder_status_file     = _require_abspath(data, "decoder_status_file"),
         decoder_status_max_age  = _require_positive_int(data, "decoder_status_max_age"),
-        gps_device              = Path(_require_str(data, "gps_device")),
-        status_file             = Path(_require_str(data, "status_file")),
-        security_log            = Path(_require_str(data, "security_log")),
-        crash_log               = Path(_require_str(data, "crash_log")),
-        run_dir                 = Path(_require_str(data, "run_dir")),
+        gps_device              = _require_abspath(data, "gps_device"),
+        status_file             = _require_abspath(data, "status_file"),
+        security_log            = _require_abspath(data, "security_log"),
+        crash_log               = _require_abspath(data, "crash_log"),
+        run_dir                 = _require_abspath(data, "run_dir"),
         max_ble_connections     = _require_positive_int(data, "max_ble_connections"),
-        ssh_port                = _require_ssh_port(data),
+        ssh_port                = _require_port(data, "ssh_port"),
+        decoder_web_port        = _require_port(data, "decoder_web_port"),
         pan_conn_prefix         = _require_str(data, "pan_conn_prefix"),
-        pan_static_ip           = _require_str(data, "pan_static_ip"),
+        pan_static_ip           = _require_cidr(data, "pan_static_ip"),
         bt_cmd_timeout          = _require_positive_int(data, "bt_cmd_timeout"),
-        bt_discoverable_timeout = _require_nonneg_int(data, "bt_discoverable_timeout"),
+        bt_discoverable_timeout = _require_positive_int(data, "bt_discoverable_timeout"),
         bt_pair_timeout         = _require_positive_int(data, "bt_pair_timeout"),
         bt_trust_timeout        = _require_positive_int(data, "bt_trust_timeout"),
         bt_connect_timeout      = _require_positive_int(data, "bt_connect_timeout"),
         nmcli_up_timeout        = _require_positive_int(data, "nmcli_up_timeout"),
         nmcli_down_timeout      = _require_positive_int(data, "nmcli_down_timeout"),
-        log_timestamp_fmt       = _require_str(data, "log_timestamp_fmt"),
+        log_timestamp_fmt       = _require_strftime_fmt(data, "log_timestamp_fmt"),
     )
