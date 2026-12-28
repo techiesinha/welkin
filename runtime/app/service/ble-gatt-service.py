@@ -50,7 +50,8 @@ from app.constants import (                                   # noqa: E402
 from app.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL  # noqa: E402
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
-from app.security.auth import authenticate, get_role, GROUP_ADMIN  # noqa: E402
+from app.security.auth import authenticate, get_role  # noqa: E402
+from app.constants import GROUP_ADMIN  # noqa: E402  (also in constants; import directly — not via auth)
 
 # --------------------------------------------------------------------
 # Config and derived constants
@@ -60,6 +61,21 @@ _cfg = load_config()
 
 APP_NAME       = _cfg.app_name
 BLE_SERVICE    = _cfg.ble_service
+
+# Fail loudly at startup if the PAM service file is missing.
+# The ExecStartPre= in the systemd unit already blocks the service from starting
+# without it; this Python-level check produces a clear log message in addition.
+_PAM_SERVICE_PATH = Path(f"/etc/pam.d/{BLE_SERVICE}")
+if not _PAM_SERVICE_PATH.exists():
+    # Use print+sys.exit so the message lands in the journal even before
+    # logging handlers are configured.
+    import sys as _sys
+    print(
+        f"FATAL: PAM service file {_PAM_SERVICE_PATH} not found — "
+        "run provision.yml before starting this service",
+        file=_sys.stderr,
+    )
+    _sys.exit(1)
 _LOCK_FILENAME = "ble-gatt-service.lock"
 LOCK_FILE      = _cfg.run_dir / _LOCK_FILENAME
 
@@ -107,7 +123,7 @@ _SUBPROCESS_BT_DOWN_TIMEOUT = (
 
 ENABLE_BT_SCRIPT = Path(__file__).resolve().parent.parent / "os" / "bt_pan.py"
 
-# Full path to sudo — the same pattern as _SYSTEMCTL in bt_pan.py.
+# Full path to sudo — the same pattern as _SYSTEMCTL in custom_commands.py.
 _SUDO = "/usr/bin/sudo"
 
 # bluezero internal service, characteristic, and descriptor IDs — bookkeeping
@@ -466,6 +482,11 @@ def _gatt_auth_write(value: list, options: dict) -> None:
     # On success, immediately push the current status packet as a notification so
     # the client sees data without needing a separate read (requires the client to
     # have subscribed to notifications on the Status characteristic beforehand).
+    # NOTE: update_value() pushes to ALL currently-subscribed clients, not only
+    # the one that just authenticated. This is an intentional trade-off: the data
+    # packet is not secret (it's available to any authenticated client on a
+    # separate read), so a redundant push to other subscribed clients is harmless,
+    # and the complexity of routing per-device pushes is not worth the cost.
     if success and _ble_peripheral is not None:
         try:
             packet = reader.read(_cfg)

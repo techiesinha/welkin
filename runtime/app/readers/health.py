@@ -41,7 +41,12 @@ _MAX_TWO_DIGIT_CAP  = 99   # maximum value displayable in a 2-char field
 _MAX_DISPLAY_YEARS  = _MAX_TWO_DIGIT_CAP  # alias used in the Y branch
 
 _MILLIDEGREES_PER_DEGREE = 1000  # sysfs reports temperature in millidegrees C
-_UPTIME_FALLBACK         = "00s" # returned when /proc/uptime is unreadable; matches the 3-char fixed field format
+_UPTIME_FIELD_LEN        = 3     # uptime field is always exactly 3 characters (Rule 17)
+_UPTIME_NUMBER_WIDTH     = 2     # numeric part of the uptime string (2 digits + 1 unit char = 3)
+_UPTIME_FALLBACK         = "00s" # returned when /proc/uptime is unreadable
+assert len(_UPTIME_FALLBACK) == _UPTIME_FIELD_LEN, (
+    f"_UPTIME_FALLBACK must be exactly {_UPTIME_FIELD_LEN} chars to match the fixed uptime field"
+)
 
 
 def _check_radio(usb_id: str) -> constants.RadioCode:
@@ -73,19 +78,20 @@ def _read_uptime() -> str:
         return _UPTIME_FALLBACK
     seconds = int(seconds_f)
 
+    w = _UPTIME_NUMBER_WIDTH
     if seconds < _MINUTE:
-        return f"{seconds:02d}s"
+        return f"{seconds:0{w}d}s"
     if seconds < _HOUR:
-        return f"{seconds // _MINUTE:02d}m"
+        return f"{seconds // _MINUTE:0{w}d}m"
     if seconds < _DAY:
-        return f"{seconds // _HOUR:02d}h"
+        return f"{seconds // _HOUR:0{w}d}h"
     if seconds < _WEEK:
-        return f"{seconds // _DAY:02d}d"
+        return f"{seconds // _DAY:0{w}d}d"
     if seconds < _MONTH:
-        return f"{seconds // _WEEK:02d}W"
+        return f"{seconds // _WEEK:0{w}d}W"
     if seconds < _YEAR:
-        return f"{seconds // _MONTH:02d}M"
-    return f"{min(seconds // _YEAR, _MAX_DISPLAY_YEARS):02d}Y"
+        return f"{seconds // _MONTH:0{w}d}M"
+    return f"{min(seconds // _YEAR, _MAX_DISPLAY_YEARS):0{w}d}Y"
 
 
 def _compute_alert(

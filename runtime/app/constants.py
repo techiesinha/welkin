@@ -259,6 +259,14 @@ GROUP_VIEWER: Final[str] = "viewer"
 PACKET_LENGTH: Final[int] = 20   # total bytes in every data-pull response
 HEALTH_LENGTH: Final[int] = 13   # bytes 1-13: Welkin owns entirely
 STATUS_LENGTH: Final[int] =  7   # bytes 14-20: STATUS_FILE owns
+assert HEALTH_LENGTH + STATUS_LENGTH == PACKET_LENGTH, (
+    f"HEALTH_LENGTH ({HEALTH_LENGTH}) + STATUS_LENGTH ({STATUS_LENGTH}) "
+    f"must equal PACKET_LENGTH ({PACKET_LENGTH})"
+)
+
+# Fixed-position separator byte used between all health fields in the BLE packet
+# (bytes 5, 7, 9, 13 per Rule 17).  Named to prevent bare " " literals in reader.py.
+PACKET_FIELD_SEP: Final[str] = " "
 
 
 # ---------------------------------------------------------------------------
@@ -354,6 +362,10 @@ PACKET_ERROR: Final[bytes] = b"!XXX X X XXX XXX XXX"
 assert len(PACKET_ERROR) == PACKET_LENGTH, (
     f"PACKET_ERROR must be exactly {PACKET_LENGTH} bytes to match PACKET_LENGTH"
 )
+# IMPORTANT: The 'X' bytes in PACKET_ERROR must NOT appear in any field's Literal
+# type (RadioCode, SoftwareCode, etc.).  If 'X' were a valid field value it would
+# be impossible to distinguish a real packet from an error packet.  Keep all Literal
+# types free of 'X'.
 
 
 # ---------------------------------------------------------------------------

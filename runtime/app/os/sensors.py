@@ -112,7 +112,7 @@ def _nmea_checksum_valid(sentence: str) -> bool:
     not accept unvalidated data, as a corrupt fix quality field would suppress
     the GPS alert incorrectly.
     """
-    star = sentence.rfind(_NMEA_CHECKSUM_SEP)
+    star = sentence.find(_NMEA_CHECKSUM_SEP)
     if star == -1:
         return False
     checksum_field = sentence[star + 1 : star + 1 + _NMEA_CHECKSUM_HEX_LEN]
@@ -168,12 +168,15 @@ def read_gps_fix(device: Path) -> bool:
                             # Corrupt sentence — discard and keep reading.
                             continue
                         parts = line.split(",")
-                        return (len(parts) >= _GPGGA_MIN_FIELD_COUNT
-                                and parts[_GPGGA_FIX_QUALITY_FIELD] not in ("", _GPGGA_NO_FIX))
+                        if (len(parts) >= _GPGGA_MIN_FIELD_COUNT
+                                and parts[_GPGGA_FIX_QUALITY_FIELD] not in ("", _GPGGA_NO_FIX)):
+                            return True
+                        # No fix on this sentence — keep reading; a later GPGGA
+                        # in the same buffer cycle may carry a valid fix.
                 else:
                     line_buf.append(byte)
                     if len(line_buf) >= _NMEA_MAX_LINE_LEN:
-                        line_buf = bytearray()   # oversized — malfunctioning GPS; drop and resync
+                        line_buf = bytearray()   # oversized line — discard and resume from next LF
         return False
     except Exception:
         logger.warning("read_gps_fix: failed to read GPS device %s", device, exc_info=True)

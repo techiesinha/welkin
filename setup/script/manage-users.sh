@@ -30,6 +30,11 @@ export LC_ALL=C.UTF-8
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _RUNTIME_CONFIG="/opt/welkin/runtime/config.json"
 
+# Root check comes first so we fail before running any subprocess.
+# (require_root() is defined below; called here as an inline check to
+# avoid running even the LOG_TIMESTAMP_FMT python3 subprocess as non-root.)
+[[ "$EUID" -eq 0 ]] || { echo "manage-users: must be run as root" >&2; exit 1; }
+
 # These values must match GROUP_ADMIN/GROUP_VIEWER in runtime/app/constants.py
 # and the group names created by provision.yml. All three are the authoritative
 # single source of truth for their own context (shell, Python, Ansible) — keep
@@ -44,17 +49,18 @@ LOG_FILE="/var/log/welkin/setup-audit.log"
 # Read log_timestamp_fmt from runtime/config.json so timestamps in this log
 # stay in sync with the runtime logs if the format is ever changed there.
 # Falls back to the default if python3 or config.json is unavailable.
-# IMPORTANT: the fallback literal '%Y-%m-%dT%H:%M:%SZ' must match the value of
+# IMPORTANT: the fallback literal '%Y-%m-%dT%H:%M:%S' must match the value of
 # log_timestamp_fmt in config.json — it is the same value duplicated here as
 # a last-resort default when the config file is not yet readable.
-LOG_TIMESTAMP_FMT=$(python3 -c "
+LOG_TIMESTAMP_FMT=$(python3 - "${_RUNTIME_CONFIG}" << 'PYEOF'
 import json, sys
 try:
-    with open('${_RUNTIME_CONFIG}') as f:
-        print(json.load(f).get('log_timestamp_fmt', '%Y-%m-%dT%H:%M:%SZ'))
+    with open(sys.argv[1]) as f:
+        print(json.load(f).get('log_timestamp_fmt', '%Y-%m-%dT%H:%M:%S'))
 except Exception:
     sys.exit(1)
-" 2>/dev/null) || LOG_TIMESTAMP_FMT="%Y-%m-%dT%H:%M:%SZ"
+PYEOF
+) 2>/dev/null || LOG_TIMESTAMP_FMT="%Y-%m-%dT%H:%M:%S"
 
 log_action() {
     local level="$1" msg="$2"
@@ -127,6 +133,12 @@ set_password_interactive() {
 try_remove_one() {
     local acct="$1" err="" home_dir=""
     home_dir="$(getent passwd -- "$acct" 2>/dev/null | cut -d: -f6)"
+    if [[ -z "$home_dir" ]]; then
+        # Unexpected: every account should have a home dir field in /etc/passwd.
+        # Accounts created with --no-create-home still have an entry — it just
+        # may not exist on disk. Log it so it's visible if something is wrong.
+        echo "manage-users: WARNING: could not determine home directory for '$acct' — none found in /etc/passwd" >&2
+    fi
     if userdel -r -- "$acct" 2>/dev/null; then
         return 0
     fi
@@ -175,10 +187,15 @@ cmd_add_admin() {
     trap '
         if [[ "${_ssh_acct_created:-0}" -eq 1 ]]; then
             echo "manage-users: rolling back — removing $ssh_acct" >&2
+            # -rf: force-remove and delete the home directory, which was created
+            # by useradd --create-home for the SSH account.
             userdel -rf -- "$ssh_acct" 2>/dev/null || true
         fi
         if [[ "${_ble_acct_created:-0}" -eq 1 ]]; then
             echo "manage-users: rolling back — removing $ble_acct" >&2
+            # -f only (no -r): the BLE account was created with --no-create-home,
+            # so there is no home directory to remove; -r would error on a
+            # non-existent directory and could leave the account in place.
             userdel -f -- "$ble_acct" 2>/dev/null || true
         fi
     ' INT TERM EXIT
@@ -232,6 +249,8 @@ cmd_add_viewer() {
     trap '
         if [[ "${_viewer_acct_created:-0}" -eq 1 ]]; then
             echo "manage-users: rolling back — removing $account" >&2
+            # -f only (no -r): viewer account created with --no-create-home;
+            # no home directory exists to remove.
             userdel -f -- "$account" 2>/dev/null || true
         fi
     ' INT TERM EXIT
@@ -247,6 +266,13 @@ cmd_remove() {
     validate_account "$account"
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
+    fi
+    # Warn if removing one half of an admin account pair: the remaining half
+    # will still exist in the admin group (or as a dangling sudo account),
+    # which may be confusing. The operator should remove both halves.
+    if getent group -- "$GROUP_ADMIN" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | grep -qx -- "$account"; then
+        echo "manage-users: WARNING: '$account' is a member of the '$GROUP_ADMIN' group." >&2
+        echo "manage-users: If this is one half of an admin pair, also remove the other account." >&2
     fi
     if try_remove_one "$account"; then
         log_action INFO "remove: deleted $account"
@@ -268,7 +294,7 @@ cmd_disable() {
 }
 
 cmd_enable() {
-    local account="$1"
+    local account="$1" shadow_hash=""
     validate_account "$account"
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
@@ -276,6 +302,14 @@ cmd_enable() {
     usermod -U -- "$account"
     log_action INFO "enable: unlocked $account"
     echo "Account '$account' enabled (password unlocked)"
+    # Warn if the account has no usable password hash after unlock — e.g. if
+    # it was created but never had a password set, or the shadow entry is '!'
+    # or '*' (no-login placeholder). The unlock will appear to succeed but PAM
+    # will still reject any login attempt.
+    shadow_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
+    if [[ -z "$shadow_hash" || "$shadow_hash" == "!" || "$shadow_hash" == "*" || "$shadow_hash" == "!!" ]]; then
+        echo "manage-users: WARNING: '$account' has no usable password hash (shadow field: '${shadow_hash:-empty}'). Run 'reset-password $account' to set one." >&2
+    fi
 }
 
 cmd_reset_password() {

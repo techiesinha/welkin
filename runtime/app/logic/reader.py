@@ -1,8 +1,8 @@
 """
 reader.py — assembles the 20-byte BLE status packet.
 
-Single responsibility: combine health snapshot (bytes 1-9) and application
-status (bytes 10-20) into exactly 20 bytes of UTF-8 plain text.
+Single responsibility: combine health snapshot (bytes 1-13) and application
+status (bytes 14-20) into exactly 20 bytes of UTF-8 plain text.
 
 Knows the packet format. Knows nothing about BLE, sensors, or files directly
 — delegates entirely to health.py and status.py.
@@ -28,7 +28,7 @@ Welkin owns bytes 1-13. STATUS_FILE owns bytes 14-20 (7 bytes: '142 287').
 
 from __future__ import annotations
 
-from app.constants import TEXT_ENCODING, PACKET_LENGTH, HEALTH_LENGTH, STATUS_LENGTH
+from app.constants import TEXT_ENCODING, PACKET_LENGTH, HEALTH_LENGTH, STATUS_LENGTH, PACKET_FIELD_SEP
 from app.readers.config import Config
 from app.readers import health, status
 
@@ -38,7 +38,12 @@ def read(cfg: Config) -> bytes:
     s = status.read(cfg.status_file)
 
     # Bytes 1-13: Welkin owns entirely
-    health_str = f"{h.alert}{h.radio}{h.software}{h.gps} {h.battery} {h.cpu} {h.uptime} "
+    health_str = (
+        f"{h.alert}{h.radio}{h.software}{h.gps}{PACKET_FIELD_SEP}"
+        f"{h.battery}{PACKET_FIELD_SEP}"
+        f"{h.cpu}{PACKET_FIELD_SEP}"
+        f"{h.uptime}{PACKET_FIELD_SEP}"
+    )
 
     if len(health_str) != HEALTH_LENGTH:
         raise RuntimeError(f"health_str length {len(health_str)} != {HEALTH_LENGTH}")

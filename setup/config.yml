@@ -42,7 +42,8 @@ bt_logout_timeout: 90
 # Covers Python teardown overhead and the finally block in bt_pan.py.
 ble_service_stop_overhead_sec: 15
 
-# pan_static_ip (also in runtime/config.json) — the Pi's fixed IP on the BT PAN link.
+# pan_static_ip is set in runtime/config.json only (not here).
+# This comment documents the constraints for choosing the right value there.
 #
 # CHOOSE AN IP THAT FITS YOUR PHONE'S BT TETHERING SUBNET:
 #   Android: 192.168.44.0/24  → 192.168.44.44/24  (last octet echoes subnet — default)
