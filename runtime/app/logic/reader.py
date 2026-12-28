@@ -45,12 +45,16 @@ def read(cfg: Config) -> bytes:
         f"{h.uptime}{PACKET_FIELD_SEP}"
     )
 
-    if len(health_str) != HEALTH_LENGTH:
-        raise RuntimeError(f"health_str length {len(health_str)} != {HEALTH_LENGTH}")
+    # Encode before checking length: len() on a str counts Unicode code points,
+    # not bytes. All current health chars are ASCII so the values are equal, but
+    # measuring bytes is the correct contract (BLE packet is bytes, not chars).
+    health_bytes = health_str.encode(TEXT_ENCODING)
+    if len(health_bytes) != HEALTH_LENGTH:
+        raise RuntimeError(f"health_str byte length {len(health_bytes)} != {HEALTH_LENGTH}")
     if len(s) != STATUS_LENGTH:
         raise RuntimeError(f"status length {len(s)} != {STATUS_LENGTH}")
 
-    packet = health_str.encode(TEXT_ENCODING) + s
+    packet = health_bytes + s
 
     if len(packet) != PACKET_LENGTH:
         raise RuntimeError(f"packet length {len(packet)} != {PACKET_LENGTH}")

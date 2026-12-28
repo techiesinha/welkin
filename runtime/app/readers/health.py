@@ -44,9 +44,10 @@ _MILLIDEGREES_PER_DEGREE = 1000  # sysfs reports temperature in millidegrees C
 _UPTIME_FIELD_LEN        = 3     # uptime field is always exactly 3 characters (Rule 17)
 _UPTIME_NUMBER_WIDTH     = 2     # numeric part of the uptime string (2 digits + 1 unit char = 3)
 _UPTIME_FALLBACK         = "00s" # returned when /proc/uptime is unreadable
-assert len(_UPTIME_FALLBACK) == _UPTIME_FIELD_LEN, (
-    f"_UPTIME_FALLBACK must be exactly {_UPTIME_FIELD_LEN} chars to match the fixed uptime field"
-)
+if len(_UPTIME_FALLBACK) != _UPTIME_FIELD_LEN:
+    raise ValueError(
+        f"_UPTIME_FALLBACK must be exactly {_UPTIME_FIELD_LEN} chars to match the fixed uptime field"
+    )
 
 
 def _check_radio(usb_id: str) -> constants.RadioCode:
@@ -54,10 +55,22 @@ def _check_radio(usb_id: str) -> constants.RadioCode:
 
 
 def _check_software(process: str, status_file: Path, max_age: int) -> constants.SoftwareCode:
+    # process_running() reads /proc — no clock dependency. Primary liveness check.
     process_ok = sensors.process_running(process)
+    if not process_ok:
+        return constants.SOFTWARE_DOWN
+    # File age uses wall-clock time (Rule 15: clock may be unreliable after a long
+    # power-off). Treat a stale or unreadable file as a warning but not a hard failure
+    # when the process is confirmed running — a wrong clock is indistinguishable from
+    # a genuinely stale file, and a running process will keep writing.
     age = sensors.file_age_seconds(status_file)
-    file_ok = age is not None and 0 <= age < max_age
-    return constants.SOFTWARE_UP if process_ok and file_ok else constants.SOFTWARE_DOWN
+    if age is None or age >= max_age:
+        logger.warning(
+            "_check_software: process '%s' running but stats file appears stale "
+            "(age=%s, max=%ds) — reporting UP; clock may be unreliable per Rule 15",
+            process, f"{age:.0f}s" if age is not None else "unavailable", max_age,
+        )
+    return constants.SOFTWARE_UP
 
 
 def _check_gps(device: Path) -> constants.GpsCode:
@@ -69,14 +82,14 @@ def _read_cpu_temp() -> constants.CpuCode:
     if millideg is None:
         logger.warning("CPU temperature sensor unreadable — reporting %s (safe failure direction triggers alert)", constants.CPU_HEATING)
         return constants.CPU_HEATING
-    return constants.cpu_code_for_temp(millideg // _MILLIDEGREES_PER_DEGREE)
+    return constants.cpu_code_for_temp(int(millideg / _MILLIDEGREES_PER_DEGREE))
 
 
 def _read_uptime() -> str:
     seconds_f = sensors.read_uptime_seconds()
     if seconds_f is None:
         return _UPTIME_FALLBACK
-    seconds = int(seconds_f)
+    seconds = max(0, int(seconds_f))
 
     w = _UPTIME_NUMBER_WIDTH
     if seconds < _MINUTE:

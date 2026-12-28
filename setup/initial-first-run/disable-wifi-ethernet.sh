@@ -54,6 +54,15 @@ fi
 # in /var/lib/NetworkManager/) for as long as NM's state directory is intact.
 nmcli radio wifi off
 
+# Delete WiFi connection profiles so they cannot re-activate if NM's state
+# directory is wiped or NM is reinstalled (radio-off alone would not survive that).
+nmcli -t -f TYPE,NAME connection show \
+    | { grep '^802-11-wireless:' || true; } \
+    | sed 's/^802-11-wireless://; s/\\:/:/g' \
+    | while IFS= read -r name; do
+        nmcli connection delete "$name" 2>/dev/null || true
+    done
+
 # Ethernet: delete every connection profile (not just active ones — inactive
 # profiles reconnect on the next reboot if only downed). TYPE is listed first
 # so grep can anchor on it without being confused by colons that may appear in
@@ -63,8 +72,8 @@ nmcli -t -f TYPE,NAME connection show \
     | { grep '^802-3-ethernet:' || true; } \
     | sed 's/^802-3-ethernet://; s/\\:/:/g' \
     | while IFS= read -r name; do
-        nmcli connection delete "$name" 2>/dev/null \
-            || echo "disable-wifi-ethernet: warning: could not delete Ethernet profile '$name' — it may reconnect on reboot if not marked unmanaged below" >&2
+        err=$(nmcli connection delete "$name" 2>&1) \
+            || echo "disable-wifi-ethernet: warning: could not delete Ethernet profile '$name': ${err:-unknown error} — it may reconnect on reboot if not marked unmanaged below" >&2
     done
 # { grep ... || true; } prevents set -e from exiting when grep finds no ethernet
 # profiles (exit 1 from grep = no matches, not an error in this context).

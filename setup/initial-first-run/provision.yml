@@ -93,6 +93,7 @@
           - python3-gi
           - python3-pip
           - libpam-pwquality
+          - libpam-pwhistory
           - auditd
           - audispd-plugins
           - logrotate
@@ -364,7 +365,7 @@
       ansible.builtin.lineinfile:
         path: /etc/pam.d/sshd
         regexp: "pam_exec.*session-teardown"
-        line: "session optional pam_exec.so quiet {{ install_dir }}/runtime/app/security/session-teardown.sh"
+        line: "session optional pam_exec.so {{ install_dir }}/runtime/app/security/session-teardown.sh"
         state: present
       notify: reload sshd
 
@@ -716,7 +717,8 @@
           # account and may escalate to root for exactly this one
           # script with these subcommands only, and nothing else.
           Defaults!{{ install_dir }}/runtime/app/os/bt_pan.py !requiretty
-          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/runtime/app/os/bt_pan.py up *, {{ install_dir }}/runtime/app/os/bt_pan.py down *, {{ install_dir }}/runtime/app/os/bt_pan.py logout
+          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/runtime/app/os/bt_pan.py up *, {{ install_dir }}/runtime/app/os/bt_pan.py down *, {{ install_dir }}/runtime/app/os/bt_pan.py logout *
+
     - name: Install {{ app_name | lower }}-ble systemd unit
       ansible.builtin.copy:
         dest: /etc/systemd/system/{{ app_name | lower }}-ble.service
@@ -747,7 +749,7 @@
           # gaining root, breaking the bt_pan.py call entirely.
           PrivateTmp=true
           ProtectSystem=strict
-          ReadWritePaths=/var/log/welkin {{ run_dir }}
+          ReadWritePaths=/var/log/welkin {{ run_dir }} /run/faillock
           ProtectHome=true
           ProtectKernelTunables=true
           ProtectKernelModules=true

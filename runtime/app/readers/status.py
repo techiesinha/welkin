@@ -22,9 +22,10 @@ _ASCII_PRINTABLE_MIN:    int   = ord(' ')   # 0x20 — first printable ASCII cha
 _ASCII_PRINTABLE_MAX:    int   = ord('~')   # 0x7E — last printable ASCII character
 
 _FALLBACK_BYTES: bytes = b"000 000"
-assert len(_FALLBACK_BYTES) == _STATUS_LENGTH, (
-    f"_FALLBACK_BYTES must be exactly {_STATUS_LENGTH} bytes to match STATUS_LENGTH"
-)
+if len(_FALLBACK_BYTES) != _STATUS_LENGTH:
+    raise ValueError(
+        f"_FALLBACK_BYTES must be exactly {_STATUS_LENGTH} bytes to match STATUS_LENGTH"
+    )
 
 def read(status_file: Path) -> bytes:
     try:

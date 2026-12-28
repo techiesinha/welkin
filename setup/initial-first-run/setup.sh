@@ -118,7 +118,8 @@ echo
 echo "=== Cleanup: removing provisioning scripts ==="
 # Every script that matters is now deployed to /opt/welkin/. These
 # initial-first-run scripts have no further purpose on the device.
-rm -rf "$SCRIPT_DIR"
+rm -rf "$SCRIPT_DIR" \
+    || echo "setup.sh: WARNING: could not fully remove $SCRIPT_DIR — remove it manually once done" >&2
 # The repo checkout in your home directory is also no longer needed.
 # Remove it manually once you are done: rm -rf ~/welkin
 
