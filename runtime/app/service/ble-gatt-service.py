@@ -109,6 +109,8 @@ _BT_UP_MARGIN           = 30  # extra buffer for systemd-run and kernel overhead
 _BT_DOWN_CMD_SLOTS      = 5   # bt_cmd_timeout calls on the cmd_down path
 _BT_DOWN_NMCLI_SLOTS    = 3   # nmcli_down_timeout calls on the cmd_down path: _lookup_iface (conditional, worst case) + connection down + connection delete
 _BT_DOWN_MARGIN         = 20
+# Extra margin added to _health_worker.join() timeout above _REFRESH_INTERVAL_S.
+_HEALTH_WORKER_JOIN_MARGIN_S: float = 1.0
 
 _SUBPROCESS_BT_UP_TIMEOUT = (
     _cfg.bt_pair_timeout + _cfg.bt_trust_timeout + _cfg.bt_connect_timeout +
@@ -244,6 +246,21 @@ class SessionStore:
             if session is None or not session.bt_network_up:
                 return False
             session.bt_network_up = False
+            return True
+
+    def set_bt_network_up(self, device_addr: str) -> bool:
+        """Atomically set bt_network_up=True only if the session still exists.
+
+        Returns True if the flag was set; False if the session was already
+        cleared (device disconnected during the PAN bring-up subprocess).
+        When False is returned the caller must tear down the PAN immediately
+        since no subsequent handle_disconnect() will do it — the session is gone.
+        """
+        with self._lock:
+            session = self._sessions.get(device_addr)
+            if session is None:
+                return False
+            session.bt_network_up = True
             return True
 
     def active_role_elsewhere(self, device_addr: str, candidate_role: str) -> bool:
@@ -398,7 +415,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
     # before either commits.
     if not sessions.acquire_role(device_addr, role, username):
         _security_logger.warning(
-            "auth rejected: user='%s' role=%s device=%s — a different role is already active on another device",
+            "auth rejected: user='%s' role=%s device=%s — either a different role is already active on another device, or this device disconnected during the auth handshake",
             username, role, device_addr,
         )
         return False
@@ -453,7 +470,29 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
         logger.error("enable-bt-network up: cannot exec sudo for device=%s: %s", device_addr, exc)
         return False
 
-    session.bt_network_up = True
+    # Atomically set bt_network_up only if the session is still in the store.
+    # The subprocess above takes 30+ seconds (pairing+connect).  If BLE
+    # disconnected during that call, handle_disconnect() ran, found
+    # bt_network_up=False (not yet set), and cleared the session — the PAN is
+    # now up with nobody to tear it down.  set_bt_network_up() detects this and
+    # returns False; we immediately issue the logout ourselves.
+    if not sessions.set_bt_network_up(device_addr):
+        _security_logger.error(
+            "enable-bt-network UP: BLE disconnected during bring-up for device=%s — tearing down immediately",
+            device_addr,
+        )
+        try:
+            subprocess.run(
+                [_SUDO, str(ENABLE_BT_SCRIPT), BT_PAN_CMD_LOGOUT],
+                check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
+                timeout=_SUBPROCESS_BT_DOWN_TIMEOUT,
+            )
+        except Exception as exc:
+            logger.error(
+                "enable-bt-network: post-disconnect teardown failed for device=%s: %s — NM dispatcher will handle",
+                device_addr, exc,
+            )
+        return False
     _security_logger.info("enable-bt-network UP: admin='%s' device=%s", session.username, device_addr)
     return True
 
@@ -461,7 +500,8 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
 def handle_disconnect(device_addr: str) -> None:
     """On BLE disconnect, tear down this device's BT session if one is active, then wipe in-memory state."""
     device_addr = normalize_device_identifier(device_addr)
-    if sessions.take_bt_network_up(device_addr):
+    _had_bt_network = sessions.take_bt_network_up(device_addr)
+    if _had_bt_network:
         try:
             subprocess.run(
                 [_SUDO, str(ENABLE_BT_SCRIPT), BT_PAN_CMD_LOGOUT],
@@ -480,7 +520,10 @@ def handle_disconnect(device_addr: str) -> None:
         else:
             _security_logger.info("BLE disconnect: device=%s (bt_network_up — torn down)", device_addr)
     else:
-        logger.info("BLE disconnect: device=%s (session cleared)", device_addr)
+        # Either the session had no BT network up, or the session was already
+        # cleared by a concurrent handle_disconnect call (double-call is safe —
+        # sessions.clear() below is a no-op when the slot is already gone).
+        logger.info("BLE disconnect: device=%s (no active BT network — session cleared)", device_addr)
     sessions.clear(device_addr)
 
 
@@ -795,7 +838,9 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     finally:
         if _health_worker is not None:
             _health_worker.stop()
-            _health_worker.join(timeout=_health_worker._REFRESH_INTERVAL_S + 1.0)
+            _health_worker.join(timeout=_health_worker._REFRESH_INTERVAL_S + _HEALTH_WORKER_JOIN_MARGIN_S)
+            if _health_worker.is_alive():
+                logger.error("health worker did not stop within join timeout — proceeding with teardown anyway")
         # Tear down all active sessions on shutdown. Apply a budget equal to the
         # bt_pan.py down timeout — in practice only one session ever has
         # bt_network_up=True (admin+viewer mutual exclusion, Rule 7), but guard

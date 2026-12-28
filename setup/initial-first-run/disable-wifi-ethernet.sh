@@ -56,6 +56,13 @@ nmcli radio wifi off
 
 # Delete WiFi connection profiles so they cannot re-activate if NM's state
 # directory is wiped or NM is reinstalled (radio-off alone would not survive that).
+#
+# NOTE: if this script is running over an active WiFi SSH session,
+# `nmcli connection delete` on that profile will drop the session immediately.
+# Commands after this point (Ethernet deletion, managed-no hardening) will NOT
+# execute in that case — they are fire-and-forget best-effort cleanup.  The
+# critical step (radio wifi off, above) already ran, so the WiFi radio is off
+# and will not reconnect on reboot even if the profile deletion is incomplete.
 nmcli -t -f TYPE,NAME connection show \
     | { grep '^802-11-wireless:' || true; } \
     | sed 's/^802-11-wireless://; s/\\:/:/g' \

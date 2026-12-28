@@ -742,6 +742,12 @@
           RestartSec={{ ble_service_restart_sec }}
           StartLimitIntervalSec=120
           StartLimitBurst=5
+          # Recovery if StartLimitBurst is exhausted (5 crashes in 120s):
+          # systemd stops restarting and the unit enters 'failed' state.
+          # BLE is dead, ordinary network is gone — the only recovery is a
+          # physical power-cycle, which resets the start-limit counter.
+          # Operator can also run: systemctl reset-failed welkin-ble && systemctl start welkin-ble
+          # over serial console if one is available (normal console is masked by this playbook).
 
           # Sandbox: limit blast radius if ble-gatt-service.py is ever exploited.
           # NoNewPrivileges intentionally omitted — the service calls sudo, which

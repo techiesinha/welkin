@@ -172,6 +172,18 @@ CPU_BANDS: Final[tuple[_CpuBand, ...]] = (
 )
 
 
+# Verify CPU_BANDS are strictly decreasing at import time so a future reorder
+# is caught immediately rather than silently producing wrong temperature codes.
+_prev_threshold = CPU_BANDS[0].threshold_celsius
+for _band in CPU_BANDS[1:]:
+    if _band.threshold_celsius >= _prev_threshold:
+        raise ValueError(
+            f"CPU_BANDS out of order: {_band} must be strictly below {_prev_threshold}°C"
+        )
+    _prev_threshold = _band.threshold_celsius
+del _prev_threshold, _band
+
+
 def cpu_code_for_temp(temp_celsius: int) -> CpuCode:
     """Return the BLE CpuCode for `temp_celsius`, consulting CPU_BANDS hottest-first.
 

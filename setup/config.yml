@@ -30,14 +30,14 @@ ble_service_restart_sec: 5        # seconds before systemd restarts the service 
 # NM dispatcher and session-teardown.sh timeout — ceiling for bt_pan.py logout.
 # Formula (must stay in sync with ble-gatt-service.py named constants):
 #   bt_cmd_timeout  × _BT_DOWN_CMD_SLOTS(5)   = 10 × 5  = 50
-#   nmcli_down_timeout × _BT_DOWN_NMCLI_SLOTS(2) = 10 × 2 = 20
+#   nmcli_down_timeout × _BT_DOWN_NMCLI_SLOTS(3) = 10 × 3 = 30
 #   _BT_DOWN_MARGIN(20)                                  = 20
-#   Total                                                = 90s
+#   Total                                                = 100s
 # This value is NOT read from config.json at runtime by the NM dispatcher
 # (which is a static shell snippet written at provision time). If bt_cmd_timeout
 # or nmcli_down_timeout change in runtime/config.json, recalculate using the
 # formula above and update this value, then re-run the playbook.
-bt_logout_timeout: 90
+bt_logout_timeout: 100
 # Extra seconds systemd waits after bt_logout_timeout before sending SIGKILL.
 # Covers Python teardown overhead and the finally block in bt_pan.py.
 ble_service_stop_overhead_sec: 15
