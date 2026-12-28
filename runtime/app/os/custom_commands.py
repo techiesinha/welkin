@@ -1,0 +1,449 @@
+"""
+custom_commands.py — bt_pan subcommand implementations (up / down / logout).
+
+Contains the three invented CLI subcommands and all their helpers.
+Dispatched exclusively via bt_pan.py, which is the sudoers-restricted entry
+point that handles argument validation and locking.
+Not intended to be run directly.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import tempfile
+from pathlib import Path
+from subprocess import run, DEVNULL, CalledProcessError, TimeoutExpired
+
+from app.readers.config import Config
+from app.constants import TEXT_ENCODING, MAC_RE
+
+# ---- script identity ----
+_SCRIPT_NAME = "bt-pan"
+
+# ---- full path to systemctl (required by systemd-run; not PATH-resolved) ----
+_SYSTEMCTL = "/bin/systemctl"
+
+# ---- timeouts ----
+_SYSTEMD_RUN_TIMEOUT = 10  # seconds; systemd-run itself returns quickly (--no-block), but D-Bus can hang
+
+# ---- minimal subprocess environment ----
+# Minimal env for bluetoothctl/nmcli: forces deterministic output (LC_ALL)
+# and provides only the PATH needed to locate system binaries. Deliberately
+# does NOT inherit the calling process's environment — bt_pan.py runs as root
+# via sudo, so inheriting could expose session variables to subprocesses.
+_LC_ENV: dict[str, str] = {
+    "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+    "LC_ALL": "C.UTF-8",
+}
+
+# ---- session state file keys and format ----
+# _STATE_FILENAME must match STATE_FILE in the NM dispatcher hook written by provision.yml.
+_STATE_FILENAME = "pan-state"
+_KEY_ADDR       = "addr"
+_KEY_CONN       = "conn"
+_KEY_IFACE      = "iface"
+_STATE_KV_SEP   = "="   # key=value separator in the pan-state file
+
+# ---- MAC address formatting ----
+_MAC_SEP = ":"   # standard MAC octet separator; stripped when building nmcli connection names
+
+# ---- bluetoothctl 'devices Paired' output format ----
+# Expected: "Device AA:BB:CC:DD:EE:FF Name" per line (BlueZ 5.x).
+# Field 0 = "Device", field 1 = MAC address, fields 2+ = device name.
+_BLUETOOTHCTL_DEVICES_MAC_FIELD  = 1   # zero-indexed position of the MAC in each output line
+_BLUETOOTHCTL_DEVICES_MIN_FIELDS = 2   # minimum field count needed to safely access the MAC field
+
+_IPTABLES_TIMEOUT = 5  # seconds; quick OS command, no network involved
+
+# Module-level logger; _setup_logging() in bt_pan.py adds the FileHandler after cfg is loaded.
+logger = logging.getLogger("welkin.bt-pan")
+logger.propagate = False
+logger.setLevel(logging.INFO)
+
+
+def _die(msg: str) -> None:
+    logger.error("%s: %s", _SCRIPT_NAME, msg)
+    sys.exit(1)
+
+
+def _conn_name(prefix: str, addr: str) -> str:
+    return f"{prefix}-{addr.replace(_MAC_SEP, '')}"
+
+
+def _bt(cfg: Config, *args: str, timeout: int | None = None,
+        check: bool = True, ignore_errors: bool = False) -> bool:
+    """Run a bluetoothctl command.  Returns True on success, False on failure
+    when ignore_errors=True; raises if check=True and the command fails."""
+    t = timeout if timeout is not None else cfg.bt_cmd_timeout
+    try:
+        run(["bluetoothctl", *args], timeout=t, check=check,
+            stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
+        return True
+    except (CalledProcessError, TimeoutExpired, FileNotFoundError):
+        if ignore_errors:
+            return False
+        raise
+
+
+def _nmcli(cfg: Config, *args: str, timeout: int | None = None,
+           check: bool = True, ignore_errors: bool = False) -> str:
+    """Run an nmcli command. Returns stdout text. ignore_errors suppresses
+    exceptions and returns empty string on failure."""
+    t = timeout if timeout is not None else cfg.nmcli_down_timeout
+    try:
+        result = run(["nmcli", *args], timeout=t, check=check,
+                     capture_output=True, text=True, encoding=TEXT_ENCODING,
+                     env=_LC_ENV)
+        return result.stdout
+    except (CalledProcessError, TimeoutExpired, FileNotFoundError):
+        if ignore_errors:
+            return ""
+        raise
+
+
+def _lookup_iface(cfg: Config, conn: str) -> str:
+    """Return the network interface bound to an nmcli connection, or ''."""
+    output = _nmcli(cfg, "-g", "GENERAL.DEVICES", "connection", "show", conn,
+                    timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+    return output.splitlines()[0].strip() if output.strip() else ""
+
+
+def _state_file(cfg: Config) -> Path:
+    return cfg.run_dir / _STATE_FILENAME
+
+
+def _read_state_value(key: str, path: Path) -> str:
+    """Read one key=value line from the state file. Returns '' if missing."""
+    if not path.is_file():
+        return ""
+    for line in path.read_text(encoding=TEXT_ENCODING).splitlines():
+        k, _, v = line.partition(_STATE_KV_SEP)
+        if k == key:
+            return v
+    return ""
+
+
+def _write_state_atomically(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name)
+    try:
+        os.write(fd, content.encode(TEXT_ENCODING))
+        os.fdatasync(fd)   # flush to storage before rename; prevents stale state on power loss
+        os.close(fd)
+        fd = -1  # prevent double-close in finally
+        os.replace(tmp, path)
+        # fsync the directory entry so the rename itself survives a power loss
+        dir_fd = os.open(str(path.parent), os.O_RDONLY)
+        try:
+            os.fsync(dir_fd)
+        finally:
+            os.close(dir_fd)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    finally:
+        if fd != -1:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
+    """Remove any device that paired during the pairing window except expected."""
+    expected_upper = expected.upper()
+    try:
+        result = run(["bluetoothctl", "devices", "Paired"],
+                     timeout=cfg.bt_cmd_timeout, capture_output=True,
+                     text=True, encoding=TEXT_ENCODING,
+                     env=_LC_ENV)
+        # UNVERIFIED: bluetoothctl output format varies by BlueZ version.
+        # Expected: "Device AA:BB:CC:DD:EE:FF Name" per line.
+        if result.returncode != 0:
+            logger.warning("_reject_unexpected_pairings: bluetoothctl devices Paired returned %d — cannot audit pairings", result.returncode)
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= _BLUETOOTHCTL_DEVICES_MIN_FIELDS:
+                dev = parts[_BLUETOOTHCTL_DEVICES_MAC_FIELD].upper()
+                if not MAC_RE.match(dev):
+                    # bluetoothctl output format may have changed — log so we
+                    # know the security audit is not running rather than silently
+                    # skipping every line and completing with no action taken.
+                    logger.warning(
+                        "_reject_unexpected_pairings: unexpected bluetoothctl output format "
+                        "(field[%d]=%r is not a MAC) — verify 'bluetoothctl devices Paired' "
+                        "output on this BlueZ version",
+                        _BLUETOOTHCTL_DEVICES_MAC_FIELD, parts[_BLUETOOTHCTL_DEVICES_MAC_FIELD],
+                    )
+                    continue
+                if dev != expected_upper:
+                    logger.warning(
+                        "SECURITY: unexpected device %s paired during pairing window "
+                        "(expected only %s) — removing it", dev, expected_upper,
+                    )
+                    _bt(cfg, "untrust", dev, ignore_errors=True)
+                    _bt(cfg, "remove",  dev, ignore_errors=True)
+    except Exception:
+        # Log but do not abort cmd_up — a failed audit means we cannot confirm
+        # no rogue pairings occurred, which is worth flagging clearly.
+        logger.error(
+            "_reject_unexpected_pairings: failed to query paired devices — "
+            "rogue pairings cannot be confirmed absent; check 'bluetoothctl devices Paired' manually",
+            exc_info=True,
+        )
+
+
+def _iptables_open(iface: str, port: int) -> bool:
+    try:
+        result = run(["iptables", "-I", "INPUT", "1", "-i", iface,
+                      "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
+                     capture_output=True, timeout=_IPTABLES_TIMEOUT)
+        return result.returncode == 0
+    except Exception:
+        return False
+
+
+def _iptables_close(iface: str, port: int) -> None:
+    try:
+        run(["iptables", "-D", "INPUT", "-i", iface,
+             "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
+            stdout=DEVNULL, stderr=DEVNULL, timeout=_IPTABLES_TIMEOUT)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+def cmd_up(cfg: Config, addr: str) -> None:
+    conn = _conn_name(cfg.pan_conn_prefix, addr)
+    sf   = _state_file(cfg)
+
+    active_addr = _read_state_value(_KEY_ADDR, sf)
+    if active_addr and active_addr != addr:
+        # Stale state from a prior session that did not clean up (e.g. power loss).
+        # Attempt recovery before rejecting the new connection.
+        logger.warning(
+            "up: stale pan-state for %s found — attempting cleanup before accepting %s",
+            active_addr, addr,
+        )
+        cmd_logout(cfg)
+        if _read_state_value(_KEY_ADDR, sf):
+            logger.error("up: stale session cleanup failed for %s — refusing %s", active_addr, addr)
+            _die("BT already active for another device and cleanup failed — only 1 connection at a time")
+
+    _bt_paired                    = False   # set after pair is attempted; guards remove in cleanup
+    _bt_trusted                   = False   # set after trust succeeds; guards untrust in cleanup
+    _iptables_ssh_rule_added      = False   # SSH port iptables rule opened
+    _iptables_decoder_rule_added  = False   # decoder web UI port iptables rule opened
+    _iface: str                   = ""
+    _explicit_teardown            = False   # set when cmd_down already ran; skips BaseException cleanup
+
+    try:
+        _bt(cfg, "power", "on")
+        if not _bt(cfg, "discoverable-timeout", str(cfg.bt_discoverable_timeout),
+                   ignore_errors=True):
+            logger.warning(
+                "up: discoverable-timeout command failed — pairing window may use BlueZ default (usually 180s) instead of %ds",
+                cfg.bt_discoverable_timeout,
+            )
+        _bt(cfg, "pairable",    "on")
+        _bt(cfg, "discoverable", "on")
+
+        try:
+            _bt(cfg, "pair", addr, timeout=cfg.bt_pair_timeout)
+        except (CalledProcessError, TimeoutExpired):
+            logger.warning(
+                "up: pair(%s) returned non-zero or timed out "
+                "(may already be paired, or awaiting phone confirmation)", addr,
+            )
+        # Set _bt_paired regardless of pair outcome: the device may already have
+        # been in BlueZ's paired list (prior session), or the timeout fired after
+        # pairing completed. remove is idempotent, so calling it on a non-paired
+        # device is harmless — erring on the side of cleanup is correct here.
+        _bt_paired = True
+
+        _bt(cfg, "trust", addr, timeout=cfg.bt_trust_timeout)
+        _bt_trusted = True
+        _bt(cfg, "connect", addr, timeout=cfg.bt_connect_timeout)
+
+        _bt(cfg, "discoverable", "off")
+        _bt(cfg, "pairable",     "off")
+
+        _reject_unexpected_pairings(cfg, addr)
+
+        # ipv4.method manual + a fixed address means the Pi always has the same
+        # IP on the BT PAN regardless of the phone's DHCP pool — the admin can
+        # SSH to a known address without looking anything up.
+        # pan_static_ip must be in the phone's BT PAN subnet:
+        #   Android tethering: 192.168.44.0/24  → e.g. 192.168.44.100/24
+        #   iOS Personal Hotspot: 172.20.10.0/28 → e.g. 172.20.10.2/28 (only .1-.14 usable)
+        # nmcli validates the CIDR notation and rejects invalid values.
+        # Delete any stale connection profile from a prior failed session before
+        # creating a fresh one — avoids nmcli refusing to add an already-named profile.
+        _nmcli(cfg, "connection", "delete", conn,
+               timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+        add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
+               "bluetooth.type", "panu", "bluetooth.bdaddr", addr,
+               "con-name", conn,
+               "ipv4.method", "manual",
+               "ipv4.addresses", cfg.pan_static_ip,
+               timeout=cfg.nmcli_up_timeout, ignore_errors=True)
+        if not add_out.strip():
+            # Empty stdout usually means the connection already exists (nmcli
+            # may print nothing on a no-op add). The subsequent 'connection up'
+            # will fail fast with a clear error if the connection is truly absent.
+            logger.warning(
+                "up: nmcli connection add returned empty output for %s — "
+                "connection may already exist; proceeding to 'connection up'", addr,
+            )
+        _nmcli(cfg, "connection", "up", conn, timeout=cfg.nmcli_up_timeout)
+
+        _iface = _lookup_iface(cfg, conn)
+        if not _iface:
+            logger.error(
+                "up: FAILED to determine network interface for '%s' — "
+                "tearing back down (fail safe: never leave SSH reachable "
+                "without a known, lockable interface)", conn,
+            )
+            cmd_down(cfg, addr)
+            _explicit_teardown = True   # cmd_down ran; skip BaseException cleanup
+            _die(f"no PAN interface found for {addr} — torn back down")
+
+        if not _iptables_open(_iface, cfg.ssh_port):
+            logger.error(
+                "up: FAILED to open SSH firewall rule for %s — tearing back down (fail safe)",
+                _iface,
+            )
+            cmd_down(cfg, addr)
+            _explicit_teardown = True   # cmd_down ran; skip BaseException cleanup
+            _die(f"SSH firewall rule failed for {addr} — torn back down")
+        _iptables_ssh_rule_added = True
+        # Decoder web UI — non-fatal if it fails; SSH access is already up.
+        if _iptables_open(_iface, cfg.decoder_web_port):
+            _iptables_decoder_rule_added = True
+        else:
+            logger.warning(
+                "up: failed to open decoder web UI port %d on %s — SSH still up",
+                cfg.decoder_web_port, _iface,
+            )
+
+        # Stop BLE service BEFORE writing the state file.
+        # Writing state first created a window: a BLE disconnect (triggered by
+        # the classic BT radio coming up) could see the state file as "PAN active"
+        # and call bt_pan.py logout, which would block on our lock for the full
+        # cmd_up duration. With BLE stopped first, no new disconnect events fire
+        # before the state file is committed.
+        # Decouple stop from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
+        # UNVERIFIED: cgroup isolation behavior must be tested on the real Pi.
+        try:
+            result = run(["systemd-run", "--no-block", "--quiet", "--collect",
+                          _SYSTEMCTL, "stop", cfg.ble_service],
+                         stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
+            if result.returncode != 0:
+                logger.error(
+                    "up: systemd-run stop %s returned exit %d", cfg.ble_service, result.returncode,
+                )
+        except TimeoutExpired:
+            logger.error("up: systemd-run stop %s timed out — BLE service may still be running", cfg.ble_service)
+
+        _write_state_atomically(sf,
+            f"{_KEY_ADDR}{_STATE_KV_SEP}{addr}\n"
+            f"{_KEY_CONN}{_STATE_KV_SEP}{conn}\n"
+            f"{_KEY_IFACE}{_STATE_KV_SEP}{_iface}\n")
+
+        logger.info(
+            "up: PAN connected to %s (nmcli '%s', iface '%s') — SSH opened on %s, BLE stopped",
+            addr, conn, _iface, _iface,
+        )
+
+    except BaseException:
+        if not _explicit_teardown:
+            # ERR cleanup — mirror the bash ERR trap.
+            # Skipped when cmd_down already ran (explicit teardown paths above),
+            # to avoid re-running bluetooth/nmcli/iptables commands a second time.
+            _bt(cfg, "discoverable", "off", ignore_errors=True)
+            _bt(cfg, "pairable",     "off", ignore_errors=True)
+            if _bt_trusted:
+                _bt(cfg, "untrust", addr, ignore_errors=True)
+            if _bt_paired:
+                # remove runs even when trust failed: a paired-but-not-trusted
+                # device must still be cleared from BlueZ's device list.
+                _bt(cfg, "remove", addr, ignore_errors=True)
+            _nmcli(cfg, "connection", "delete", conn, ignore_errors=True)
+            if _iface:
+                if _iptables_ssh_rule_added:
+                    _iptables_close(_iface, cfg.ssh_port)
+                if _iptables_decoder_rule_added:
+                    _iptables_close(_iface, cfg.decoder_web_port)
+        raise
+
+
+def cmd_down(cfg: Config, addr: str) -> None:
+    conn = _conn_name(cfg.pan_conn_prefix, addr)
+    sf   = _state_file(cfg)
+
+    iface = ""
+    if _read_state_value(_KEY_ADDR, sf) == addr:
+        iface = _read_state_value(_KEY_IFACE, sf)
+    if not iface:
+        iface = _lookup_iface(cfg, conn)
+
+    if iface:
+        _iptables_close(iface, cfg.ssh_port)
+        _iptables_close(iface, cfg.decoder_web_port)
+    else:
+        logger.warning(
+            "down: could not determine interface for %s — "
+            "check 'iptables -L INPUT -n -v' manually for a leftover SSH-allow rule", addr,
+        )
+
+    _nmcli(cfg, "connection", "down",   conn,
+           timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+    _nmcli(cfg, "connection", "delete", conn,
+           timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+
+    _bt(cfg, "disconnect", addr, ignore_errors=True)
+    _bt(cfg, "untrust",    addr, ignore_errors=True)
+    _bt(cfg, "remove",     addr, ignore_errors=True)
+    _bt(cfg, "discoverable", "off", ignore_errors=True)
+    _bt(cfg, "pairable",     "off", ignore_errors=True)
+
+    if _read_state_value(_KEY_ADDR, sf) == addr:
+        try:
+            sf.unlink()
+        except OSError:
+            pass
+
+    # Decouple start from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
+    # UNVERIFIED: cgroup isolation behavior must be tested on the real Pi.
+    try:
+        result = run(["systemd-run", "--no-block", "--quiet", "--collect",
+                      _SYSTEMCTL, "start", cfg.ble_service],
+                     stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
+        if result.returncode != 0:
+            logger.error(
+                "down: systemd-run start %s returned exit %d", cfg.ble_service, result.returncode,
+            )
+    except TimeoutExpired:
+        logger.error("down: systemd-run start %s timed out — BLE service may not have restarted", cfg.ble_service)
+
+    logger.info(
+        "down: torn down %s (nmcli '%s' removed, pairing forgotten, SSH rule removed, BLE restarted)",
+        addr, conn,
+    )
+
+
+def cmd_logout(cfg: Config) -> None:
+    sf   = _state_file(cfg)
+    addr = _read_state_value(_KEY_ADDR, sf)
+    if not addr:
+        logger.info("logout: no active session — nothing to do")
+        return
+    cmd_down(cfg, addr)

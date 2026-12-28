@@ -64,7 +64,8 @@ fi
 # Validate format before passing to ansible. Without this, a name containing
 # a space would write 'AllowUsers word1 word2' into sshd_config — two wrong
 # AllowUsers entries — and lock the real admin out of SSH entirely.
-# Matches the same regex hardcoded in manage-users.sh.
+# IMPORTANT: _ACCOUNT_RE is duplicated verbatim in setup/script/manage-users.sh
+# as NAME_RE. Both must be updated together if the naming rules change.
 _ACCOUNT_RE='^[a-z][a-z0-9_-]{0,31}$'
 if [[ ! "$BLE_ACCOUNT" =~ $_ACCOUNT_RE ]]; then
     echo "setup.sh: invalid BLE account name '$BLE_ACCOUNT' — must start with a lowercase letter, a-z/0-9/_/- only, max 32 chars" >&2

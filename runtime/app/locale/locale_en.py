@@ -1,0 +1,49 @@
+"""
+locale_en.py — all user-visible strings for the Welkin runtime (English).
+
+Single source of truth for every string an operator or user reads:
+characteristic labels shown in BLE scanner apps, auth response text, and
+CLI usage messages printed by bt_pan.py. No protocol constants, no UUIDs,
+no byte values — only display strings.
+
+Imported by:
+  constants.py          — GATT characteristic labels
+  ble-gatt-service.py   — auth responses
+  bt_pan.py             — CLI usage messages
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+# ---------------------------------------------------------------------------
+# GATT characteristic User Description labels
+# Displayed by nRF Connect and any standards-compliant BLE scanner app via
+# the standard 0x2901 User Description descriptor on each characteristic.
+# ---------------------------------------------------------------------------
+
+CHAR_AUTHENTICATE:   Final[str] = "Authenticate"
+CHAR_STATION_STATUS: Final[str] = "Station Status"
+CHAR_ADMIN_SSH:      Final[str] = "Admin SSH"
+
+# ---------------------------------------------------------------------------
+# Auth characteristic read responses
+# Returned as plain ASCII when the Login characteristic is read after a write.
+# AUTH_OK_ADMIN is a format string; call .format(ip=...) at the call site.
+# ---------------------------------------------------------------------------
+
+AUTH_OK:       Final[str] = "OK"
+AUTH_OK_ADMIN: Final[str] = "OK {ip}"   # .format(ip=...) at call site
+AUTH_FAIL:     Final[str] = "FAIL"
+
+# ---------------------------------------------------------------------------
+# bt_pan.py CLI usage messages
+# Shown to the operator when the script is called with wrong arguments.
+# BT_PAN_USAGE is the top-level summary; the per-command strings are shown
+# when a specific command is given without the required argument.
+# ---------------------------------------------------------------------------
+
+BT_PAN_USAGE:        Final[str] = "usage: {up <addr>|down <addr>|logout}"
+BT_PAN_USAGE_UP:     Final[str] = "usage: up <phone-bt-address>"
+BT_PAN_USAGE_DOWN:   Final[str] = "usage: down <phone-bt-address>"
+BT_PAN_USAGE_LOGOUT: Final[str] = "usage: logout"

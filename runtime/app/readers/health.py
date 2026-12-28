@@ -41,6 +41,7 @@ _MAX_TWO_DIGIT_CAP  = 99   # maximum value displayable in a 2-char field
 _MAX_DISPLAY_YEARS  = _MAX_TWO_DIGIT_CAP  # alias used in the Y branch
 
 _MILLIDEGREES_PER_DEGREE = 1000  # sysfs reports temperature in millidegrees C
+_UPTIME_FALLBACK         = "00s" # returned when /proc/uptime is unreadable; matches the 3-char fixed field format
 
 
 def _check_radio(usb_id: str) -> constants.RadioCode:
@@ -50,7 +51,7 @@ def _check_radio(usb_id: str) -> constants.RadioCode:
 def _check_software(process: str, status_file: Path, max_age: int) -> constants.SoftwareCode:
     process_ok = sensors.process_running(process)
     age = sensors.file_age_seconds(status_file)
-    file_ok = age is not None and age < max_age
+    file_ok = age is not None and 0 <= age < max_age
     return constants.SOFTWARE_UP if process_ok and file_ok else constants.SOFTWARE_DOWN
 
 
@@ -69,21 +70,21 @@ def _read_cpu_temp() -> constants.CpuCode:
 def _read_uptime() -> str:
     seconds_f = sensors.read_uptime_seconds()
     if seconds_f is None:
-        return "00s"
+        return _UPTIME_FALLBACK
     seconds = int(seconds_f)
 
     if seconds < _MINUTE:
-        return f"{min(seconds, _MAX_TWO_DIGIT_CAP):02d}s"
+        return f"{seconds:02d}s"
     if seconds < _HOUR:
-        return f"{min(seconds // _MINUTE, _MAX_TWO_DIGIT_CAP):02d}m"
+        return f"{seconds // _MINUTE:02d}m"
     if seconds < _DAY:
-        return f"{min(seconds // _HOUR, _MAX_TWO_DIGIT_CAP):02d}h"
+        return f"{seconds // _HOUR:02d}h"
     if seconds < _WEEK:
-        return f"{min(seconds // _DAY, _MAX_TWO_DIGIT_CAP):02d}d"
+        return f"{seconds // _DAY:02d}d"
     if seconds < _MONTH:
-        return f"{min(seconds // _WEEK, _MAX_TWO_DIGIT_CAP):02d}W"
+        return f"{seconds // _WEEK:02d}W"
     if seconds < _YEAR:
-        return f"{min(seconds // _MONTH, _MAX_TWO_DIGIT_CAP):02d}M"
+        return f"{seconds // _MONTH:02d}M"
     return f"{min(seconds // _YEAR, _MAX_DISPLAY_YEARS):02d}Y"
 
 
@@ -109,7 +110,7 @@ def snapshot(cfg: Config) -> HealthSnapshot:
     radio    = _check_radio(cfg.sdr_usb_id)
     software = _check_software(cfg.decoder_process, cfg.decoder_status_file, cfg.decoder_status_max_age)
     gps      = _check_gps(cfg.gps_device)
-    battery  = constants.BATTERY_UNKNOWN
+    battery  = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
     cpu      = _read_cpu_temp()
     uptime   = _read_uptime()
     alert    = _compute_alert(radio, software, gps, battery, cpu)

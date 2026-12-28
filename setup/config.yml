@@ -28,12 +28,19 @@ group_viewer: viewer
 ble_service_restart_sec: 5        # seconds before systemd restarts the service on failure
 
 # NM dispatcher and session-teardown.sh timeout — ceiling for bt_pan.py logout.
-# Derived from config.json defaults: bt_cmd_timeout(10) × 5 slots
-#   + nmcli_down_timeout(10) × 2 slots + 20s margin = 90s.
-# Matches _SUBPROCESS_BT_DOWN_TIMEOUT in ble-gatt-service.py (same formula).
-# If bt_cmd_timeout or nmcli_down_timeout change in runtime/config.json,
-# recalculate and update this value too.
+# Formula (must stay in sync with ble-gatt-service.py named constants):
+#   bt_cmd_timeout  × _BT_DOWN_CMD_SLOTS(5)   = 10 × 5  = 50
+#   nmcli_down_timeout × _BT_DOWN_NMCLI_SLOTS(2) = 10 × 2 = 20
+#   _BT_DOWN_MARGIN(20)                                  = 20
+#   Total                                                = 90s
+# This value is NOT read from config.json at runtime by the NM dispatcher
+# (which is a static shell snippet written at provision time). If bt_cmd_timeout
+# or nmcli_down_timeout change in runtime/config.json, recalculate using the
+# formula above and update this value, then re-run the playbook.
 bt_logout_timeout: 90
+# Extra seconds systemd waits after bt_logout_timeout before sending SIGKILL.
+# Covers Python teardown overhead and the finally block in bt_pan.py.
+ble_service_stop_overhead_sec: 15
 
 # pan_static_ip (also in runtime/config.json) — the Pi's fixed IP on the BT PAN link.
 #
@@ -58,6 +65,7 @@ pwquality_minlen: 10
 pwquality_retry: 3                # max passwd retries before rejecting
 pwquality_dcredit: -1             # require at least 1 digit  (-N = minimum N)
 pwquality_ocredit: -1             # require at least 1 special character
+pwquality_enforce_for_root: 1     # apply strength rules even when root sets another account's password
 pwhistory_remember: 3
 
 # ----- SSH idle timeout -----

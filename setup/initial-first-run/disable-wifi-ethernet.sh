@@ -60,17 +60,19 @@ nmcli radio wifi off
 # connection NAMEs. sed strips the TYPE prefix and unescapes any \: sequences
 # nmcli emits for literal colons in the name.
 nmcli -t -f TYPE,NAME connection show \
-    | grep '^802-3-ethernet:' \
+    | { grep '^802-3-ethernet:' || true; } \
     | sed 's/^802-3-ethernet://; s/\\:/:/g' \
     | while IFS= read -r name; do
         nmcli connection delete "$name" 2>/dev/null \
             || echo "disable-wifi-ethernet: warning: could not delete Ethernet profile '$name' — it may reconnect on reboot if not marked unmanaged below" >&2
     done
+# { grep ... || true; } prevents set -e from exiting when grep finds no ethernet
+# profiles (exit 1 from grep = no matches, not an error in this context).
 
 # Mark every wired device as NM-unmanaged so NetworkManager does not
 # auto-generate a new Ethernet profile if a cable is plugged in later.
 nmcli -t -f TYPE,DEVICE device status \
-    | grep '^ethernet:' \
+    | { grep '^ethernet:' || true; } \
     | sed 's/^ethernet://' \
     | while IFS= read -r dev; do
         nmcli device set "$dev" managed no 2>/dev/null || true

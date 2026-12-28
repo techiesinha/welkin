@@ -66,11 +66,14 @@
         that:
           - admin_ble_name is defined
           - admin_ble_name | length > 0
+          - admin_ble_name is regex('^[a-z][a-z0-9_-]{0,31}$')
           - admin_ssh_name is defined
           - admin_ssh_name | length > 0
+          - admin_ssh_name is regex('^[a-z][a-z0-9_-]{0,31}$')
         fail_msg: >-
           Pass both account names, e.g.:
-          ansible-playbook ... -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
+          ansible-playbook ... -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>.
+          Names must start with a lowercase letter, contain only a-z/0-9/_/-, and be at most 32 chars.
 
   tasks:
     # ------------------------------------------------------------------
@@ -117,6 +120,7 @@
         name:
           - bluezero~=0.9.0
           - python-pam~=2.0.0
+        executable: pip3
         break_system_packages: true
 
     # ------------------------------------------------------------------
@@ -269,7 +273,7 @@
         - { key: "minlen",           value: "{{ pwquality_minlen }}" }
         - { key: "dcredit",         value: "{{ pwquality_dcredit }}" }
         - { key: "ocredit",         value: "{{ pwquality_ocredit }}" }
-        - { key: "enforce_for_root", value: "1" }
+        - { key: "enforce_for_root", value: "{{ pwquality_enforce_for_root }}" }
 
     - name: Ensure pam_pwquality is wired into common-password
       ansible.builtin.lineinfile:
@@ -334,6 +338,13 @@
         regexp: "^#?PasswordAuthentication\\s"
         line: "PasswordAuthentication yes"
 
+    - name: Explicitly reject empty passwords
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^#?PermitEmptyPasswords\\s"
+        line: "PermitEmptyPasswords no"
+      notify: reload sshd
+
     - name: Disable root login over SSH
       ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config
@@ -360,7 +371,11 @@
         path: /etc/systemd/logind.conf
         regexp: "^#?KillUserProcesses="
         line: "KillUserProcesses=yes"
-      notify: restart systemd-logind
+      # NOTE: deliberately NOT notifying restart systemd-logind here.
+      # Restarting logind mid-play (while an SSH session is active) would kill
+      # the provisioning session itself. This setting takes effect on next reboot
+      # or when the operator manually restarts logind after re-logging in.
+      notify: reload systemd
 
     # Mask (not just disable) getty so it cannot be started even manually.
     # Closes physical console access — keyboard+monitor and GPIO serial UART.
@@ -403,8 +418,7 @@
         chain: INPUT
         in_interface: lo
         jump: ACCEPT
-        action: insert
-        rule_num: 1
+        action: append
       notify: persist iptables
 
     - name: Allow established and related connections
@@ -414,8 +428,7 @@
           - ESTABLISHED
           - RELATED
         jump: ACCEPT
-        action: insert
-        rule_num: 2
+        action: append
       notify: persist iptables
 
     - name: Allow DHCP client responses
@@ -424,8 +437,7 @@
         protocol: udp
         destination_port: "68"
         jump: ACCEPT
-        action: insert
-        rule_num: 3
+        action: append
       notify: persist iptables
 
     - name: Set INPUT chain default policy to DROP
@@ -509,7 +521,6 @@
               missingok
               notifempty
               copytruncate
-              create 0660 root {{ ble_service_user }}
           }
 
     - name: Configure log rotation for setup logs
@@ -609,10 +620,10 @@
     # failure, and the rest of the playbook (package/PAM/sshd/auditd
     # config) still re-applies normally either way.
     # ------------------------------------------------------------------
-    - name: Check whether the BLE auth account already exists
+    - name: Check whether the BLE auth account exists and is in the admin group
       tags: [account-setup]
-      ansible.builtin.command:
-        cmd: "getent passwd {{ admin_ble_name }}"
+      ansible.builtin.shell:
+        cmd: "id -nG {{ admin_ble_name }} | tr ' ' '\\n' | grep -qx {{ admin_group }}"
       register: ble_account_check
       changed_when: false
       failed_when: false
@@ -667,6 +678,11 @@
             stdin: "{{ ble_pw1.user_input }}\n{{ ble_pw1.user_input }}\n"
           register: add_admin_result
           changed_when: "'Admin accounts ready' in add_admin_result.stdout"
+          # Ansible failed_when list uses AND — the task fails only when ALL
+          # conditions are true simultaneously. Here: fail only when rc!=0 AND
+          # the error is not the known idempotency message. Any other non-zero
+          # exit (disk full, useradd failure, etc.) will also trigger both
+          # conditions (rc!=0 and message absent) and correctly fail the task.
           failed_when:
             - add_admin_result.rc != 0
             - "'admin already exists' not in add_admin_result.stderr"
@@ -732,7 +748,20 @@
           ProtectKernelTunables=true
           ProtectKernelModules=true
           ProtectControlGroups=true
+          # AF_UNIX: required for PAM/sudo socket communication.
+          # AF_BLUETOOTH: required for BlueZ GATT D-Bus and BLE operations.
+          # UNVERIFIED: some kernel paths during fork/execve (for the sudo
+          # subprocess call to bt_pan.py) may require AF_NETLINK. If bt_pan.py
+          # calls fail with EPERM on real hardware, add AF_NETLINK here and
+          # re-run the playbook. Test by checking journalctl after the first
+          # 'enable-bt-network' write from a phone.
           RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
+          # Give the service enough time to finish bt_pan.py logout before
+          # systemd sends SIGKILL. bt_logout_timeout is the subprocess ceiling;
+          # the extra 15s covers Python teardown overhead and the finally block.
+          # Without this, the systemd default (90s) races the subprocess timeout
+          # (also 90s at default config), risking an incomplete BT teardown on stop.
+          TimeoutStopSec={{ bt_logout_timeout + ble_service_stop_overhead_sec }}
 
           [Install]
           WantedBy=multi-user.target
@@ -769,7 +798,7 @@
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
-          STATE_FILE="{{ run_dir }}/pan-state"
+          STATE_FILE="{{ run_dir }}/pan-state"  # filename must match _STATE_FILENAME in bt_pan.py
 
           action="${2:-}"
           [[ "$action" == "down" ]] || exit 0

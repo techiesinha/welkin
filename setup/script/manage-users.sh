@@ -28,6 +28,7 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_RUNTIME_CONFIG="/opt/welkin/runtime/config.json"
 
 # These values must match GROUP_ADMIN/GROUP_VIEWER in runtime/app/constants.py
 # and the group names created by provision.yml. All three are the authoritative
@@ -35,9 +36,25 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # them in sync if either value ever changes.
 GROUP_ADMIN="admin"
 GROUP_VIEWER="viewer"
+# IMPORTANT: NAME_RE is duplicated verbatim in setup/initial-first-run/setup.sh
+# as _ACCOUNT_RE. Both must be updated together if the naming rules change.
 NAME_RE='^[a-z][a-z0-9_-]{0,31}$'
 LOG_FILE="/var/log/welkin/setup-audit.log"
-LOG_TIMESTAMP_FMT="%Y-%m-%dT%H:%M:%SZ"
+
+# Read log_timestamp_fmt from runtime/config.json so timestamps in this log
+# stay in sync with the runtime logs if the format is ever changed there.
+# Falls back to the default if python3 or config.json is unavailable.
+# IMPORTANT: the fallback literal '%Y-%m-%dT%H:%M:%SZ' must match the value of
+# log_timestamp_fmt in config.json — it is the same value duplicated here as
+# a last-resort default when the config file is not yet readable.
+LOG_TIMESTAMP_FMT=$(python3 -c "
+import json, sys
+try:
+    with open('${_RUNTIME_CONFIG}') as f:
+        print(json.load(f).get('log_timestamp_fmt', '%Y-%m-%dT%H:%M:%SZ'))
+except Exception:
+    sys.exit(1)
+" 2>/dev/null) || LOG_TIMESTAMP_FMT="%Y-%m-%dT%H:%M:%SZ"
 
 log_action() {
     local level="$1" msg="$2"
@@ -76,9 +93,25 @@ account_exists() {
     getent passwd -- "$1" >/dev/null 2>&1
 }
 
+require_groups() {
+    # Validate that the role groups created by provision.yml actually exist on
+    # this system. Catches the case where the script is run before provisioning,
+    # and enforces that GROUP_ADMIN/GROUP_VIEWER match the groups on disk rather
+    # than silently creating accounts in the wrong group.
+    getent group -- "$GROUP_ADMIN"  >/dev/null 2>&1 \
+        || die "group '$GROUP_ADMIN' does not exist — run provision.yml first"
+    getent group -- "$GROUP_VIEWER" >/dev/null 2>&1 \
+        || die "group '$GROUP_VIEWER' does not exist — run provision.yml first"
+}
+
 admin_exists() {
+    # Returns true only if the admin group exists AND has at least one member.
+    # getent group returns non-zero if the group is absent; in that case the
+    # subshell exits non-zero and members is empty, which is the same result
+    # as an empty group — both return false. require_groups() is called first
+    # in any command that needs admin_exists() to be meaningful.
     local members
-    members="$(getent group "$GROUP_ADMIN" | cut -d: -f4)"
+    members="$(getent group -- "$GROUP_ADMIN" 2>/dev/null | cut -d: -f4)"
     [[ -n "$members" ]]
 }
 
@@ -92,11 +125,18 @@ set_password_interactive() {
 }
 
 try_remove_one() {
-    local acct="$1" err=""
+    local acct="$1" err="" home_dir=""
+    home_dir="$(getent passwd -- "$acct" 2>/dev/null | cut -d: -f6)"
     if userdel -r -- "$acct" 2>/dev/null; then
         return 0
     fi
+    # userdel -r failed (e.g. home dir has open files). Fall back to plain
+    # userdel which removes the account but leaves the home directory on disk.
     if err="$(userdel -- "$acct" 2>&1)"; then
+        if [[ -n "$home_dir" && -d "$home_dir" ]]; then
+            echo "manage-users: WARNING: '$acct' removed but home directory '$home_dir' was not deleted (userdel -r failed). Remove it manually: rm -rf '$home_dir'" >&2
+            log_action WARN "remove: deleted $acct but home directory $home_dir not removed — delete manually"
+        fi
         return 0
     fi
     echo "manage-users: could not remove '$acct': $err" >&2
@@ -106,8 +146,13 @@ try_remove_one() {
 
 cmd_add_admin() {
     local ble_acct="$1" ssh_acct="$2"
+    require_groups
     validate_account "$ble_acct"
     validate_account "$ssh_acct"
+
+    if [[ "$ble_acct" == "$ssh_acct" ]]; then
+        die "BLE account and SSH account must be different names — '$ble_acct' was given for both"
+    fi
 
     if admin_exists; then
         die "admin already exists — run 'remove' on the existing admin accounts first"
@@ -118,6 +163,26 @@ cmd_add_admin() {
         die "$ble_acct already exists"
     fi
     useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_ADMIN" -- "$ble_acct"
+
+    # Rollback trap: covers the entire rest of this function. Any interrupt
+    # (Ctrl-C, SIGTERM, or unexpected exit) while _ble_acct_created=1 or
+    # _ssh_acct_created=1 removes the partially-created accounts so that
+    # admin_exists() doesn't return true with no usable credentials behind it.
+    # _ssh_acct_created is only set to 1 for newly created SSH accounts —
+    # a reused pre-existing account is never deleted by this trap.
+    _ble_acct_created=1
+    _ssh_acct_created=0
+    trap '
+        if [[ "${_ssh_acct_created:-0}" -eq 1 ]]; then
+            echo "manage-users: rolling back — removing $ssh_acct" >&2
+            userdel -rf -- "$ssh_acct" 2>/dev/null || true
+        fi
+        if [[ "${_ble_acct_created:-0}" -eq 1 ]]; then
+            echo "manage-users: rolling back — removing $ble_acct" >&2
+            userdel -f -- "$ble_acct" 2>/dev/null || true
+        fi
+    ' INT TERM EXIT
+
     set_password_interactive "$ble_acct"
     log_action INFO "add-admin: created $ble_acct (ble auth, group $GROUP_ADMIN)"
 
@@ -126,6 +191,7 @@ cmd_add_admin() {
         # Reuse a pre-existing account (e.g. the one created by the device
         # imaging tool during flashing). Verify sudo membership — the one structural
         # requirement — and add it if missing.
+        # _ssh_acct_created stays 0: this account existed before us, do not delete on rollback.
         if id -nG -- "$ssh_acct" | tr ' ' '\n' | grep -qx sudo; then
             log_action INFO "add-admin: $ssh_acct already existed (sudo already set) — reused"
             echo "Reused existing $ssh_acct (sudo already set)."
@@ -136,9 +202,19 @@ cmd_add_admin() {
         fi
     else
         useradd --create-home --shell /bin/bash -G sudo -- "$ssh_acct"
+        _ssh_acct_created=1
         set_password_interactive "$ssh_acct"
+        _ssh_acct_created=0   # SSH account fully created — stop rolling it back on interrupt
         log_action INFO "add-admin: created $ssh_acct (ssh, group sudo)"
     fi
+
+    # Both accounts fully configured — commit by disarming the BLE rollback.
+    # Kept until here (not cleared after set_password_interactive above) so an
+    # interrupt during SSH setup still removes the BLE account and leaves no
+    # orphaned BLE account without a matching SSH account.
+    _ble_acct_created=0
+
+    trap - INT TERM EXIT
 
     echo "Admin accounts ready: $ble_acct (BLE auth), $ssh_acct (SSH)"
     echo "Note: if this is a post-provisioning admin change, update AllowUsers in /etc/ssh/sshd_config to $ssh_acct and run: systemctl reload ssh"
@@ -146,12 +222,22 @@ cmd_add_admin() {
 
 cmd_add_viewer() {
     local account="$1"
+    require_groups
     validate_account "$account"
     if account_exists "$account"; then
         die "$account already exists"
     fi
     useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_VIEWER" -- "$account"
+    _viewer_acct_created=1
+    trap '
+        if [[ "${_viewer_acct_created:-0}" -eq 1 ]]; then
+            echo "manage-users: rolling back — removing $account" >&2
+            userdel -f -- "$account" 2>/dev/null || true
+        fi
+    ' INT TERM EXIT
     set_password_interactive "$account"
+    _viewer_acct_created=0
+    trap - INT TERM EXIT
     log_action INFO "add-viewer: created $account (group $GROUP_VIEWER)"
     echo "Viewer account created: $account"
 }

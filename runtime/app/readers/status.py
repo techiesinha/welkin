@@ -11,13 +11,20 @@ If the file is missing, unreadable, or wrong length, returns a safe
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 from app.constants import STATUS_LENGTH as _STATUS_LENGTH
 
-_FALLBACK_BYTES:         bytes = b"000 000"
-_ASCII_PRINTABLE_MIN:    int   = 0x20  # space — first printable ASCII character
-_ASCII_PRINTABLE_MAX:    int   = 0x7E  # tilde — last printable ASCII character
+logger = logging.getLogger(__name__)
+
+_ASCII_PRINTABLE_MIN:    int   = ord(' ')   # 0x20 — first printable ASCII character
+_ASCII_PRINTABLE_MAX:    int   = ord('~')   # 0x7E — last printable ASCII character
+
+_FALLBACK_BYTES: bytes = b"000 000"
+assert len(_FALLBACK_BYTES) == _STATUS_LENGTH, (
+    f"_FALLBACK_BYTES must be exactly {_STATUS_LENGTH} bytes to match STATUS_LENGTH"
+)
 
 def read(status_file: Path) -> bytes:
     try:
@@ -28,9 +35,14 @@ def read(status_file: Path) -> bytes:
     data = data.rstrip(b"\r\n")
 
     if len(data) != _STATUS_LENGTH:
+        logger.warning(
+            "status: %s has wrong length (%d bytes, expected %d) — using fallback",
+            status_file, len(data), _STATUS_LENGTH,
+        )
         return _FALLBACK_BYTES
 
     if not all(_ASCII_PRINTABLE_MIN <= b <= _ASCII_PRINTABLE_MAX for b in data):
+        logger.warning("status: %s contains non-printable bytes — using fallback", status_file)
         return _FALLBACK_BYTES
 
     return data
