@@ -233,11 +233,20 @@ def _iptables_open(iface: str, port: int) -> bool:
 
 def _iptables_close(iface: str, port: int) -> None:
     try:
-        run([_IPTABLES, "-D", "INPUT", "-i", iface,
-             "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
-            stdout=DEVNULL, stderr=DEVNULL, timeout=_IPTABLES_TIMEOUT, env=_LC_ENV)
+        result = run([_IPTABLES, "-D", "INPUT", "-i", iface,
+                     "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
+                    capture_output=True, timeout=_IPTABLES_TIMEOUT, env=_LC_ENV)
+        if result.returncode != 0:
+            logger.warning(
+                "_iptables_close: iptables -D returned exit %d for iface=%s port=%d "
+                "(rule may already be absent — harmless if already removed)",
+                result.returncode, iface, port,
+            )
     except Exception:
-        pass
+        logger.warning(
+            "_iptables_close: exception while closing firewall rule for iface=%s port=%d",
+            iface, port, exc_info=True,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -464,6 +473,8 @@ def cmd_down(cfg: Config, addr: str, *, restart_ble: bool = True) -> None:
                 )
         except TimeoutExpired:
             logger.error("down: systemd-run start %s timed out — BLE service may not have restarted", cfg.ble_service)
+        except Exception:
+            logger.error("down: failed to restart BLE service — it may need manual restart", exc_info=True)
 
     logger.info(
         "down: torn down %s (nmcli '%s' removed, pairing forgotten, SSH rule removed%s)",

@@ -167,7 +167,7 @@ cmd_add_admin() {
     fi
 
     if admin_exists; then
-        die "admin already exists — run 'remove' on the existing admin accounts first"
+        die "at least one account is already in the '$GROUP_ADMIN' group — run 'remove' on the existing admin accounts first (note: group may hold a partial pair if a previous add-admin was interrupted)"
     fi
 
     # BLE auth account: nologin, no sudo, in admin group.
@@ -309,6 +309,7 @@ cmd_enable() {
     shadow_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
     if [[ -z "$shadow_hash" || "$shadow_hash" == "!" || "$shadow_hash" == "*" || "$shadow_hash" == "!!" ]]; then
         echo "manage-users: WARNING: '$account' has no usable password hash (shadow field: '${shadow_hash:-empty}'). Run 'reset-password $account' to set one." >&2
+        log_action WARN "enable: unlocked $account but no usable password hash (shadow: '${shadow_hash:-empty}') — run reset-password"
     fi
 }
 
@@ -321,8 +322,6 @@ cmd_reset_password() {
     set_password_interactive "$account"
     log_action INFO "reset-password: password changed for $account"
 }
-
-require_root
 
 case "${1:-}" in
     add-admin)      [[ $# -eq 3 ]] || die "usage: add-admin <ble-account> <ssh-account>"; cmd_add_admin "$2" "$3" ;;

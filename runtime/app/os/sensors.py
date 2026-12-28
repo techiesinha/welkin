@@ -112,7 +112,7 @@ def _nmea_checksum_valid(sentence: str) -> bool:
     not accept unvalidated data, as a corrupt fix quality field would suppress
     the GPS alert incorrectly.
     """
-    star = sentence.find(_NMEA_CHECKSUM_SEP)
+    star = sentence.rfind(_NMEA_CHECKSUM_SEP)
     if star == -1:
         return False
     checksum_field = sentence[star + 1 : star + 1 + _NMEA_CHECKSUM_HEX_LEN]

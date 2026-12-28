@@ -241,8 +241,80 @@ class SessionStore:
                     return True
         return False
 
+    def acquire_role(self, device_addr: str, candidate_role: str, username: str) -> bool:
+        """Atomically check for a cross-role conflict and commit the role if clear.
+
+        Combines the Rule 7 conflict check and the role commit in one lock
+        acquisition, eliminating the TOCTOU window between the separate
+        active_role_elsewhere() check and the subsequent session.role assignment:
+        two devices with different roles could both pass the check before either
+        commits, violating the mutual-exclusion guarantee.
+
+        Returns True and commits role+username if no conflict; returns False
+        (without modifying the session) if another device holds a different role.
+        """
+        with self._lock:
+            for addr, session in self._sessions.items():
+                if addr != device_addr and session.role is not None and session.role != candidate_role:
+                    return False
+            session = self._sessions.get(device_addr)
+            if session is not None:
+                session.role = candidate_role
+                session.username = username
+            return True
+
 
 sessions = SessionStore()
+
+
+class _HealthWorker(threading.Thread):
+    """Background thread that keeps a fresh health packet ready for BLE reads.
+
+    Without this, every data-pull read would call reader.read() synchronously on
+    the GLib event-loop thread, blocking it for up to _GPS_SENTENCE_TIMEOUT_S (5s)
+    while the GPS serial device is polled.  That blocks all BLE keepalives and
+    other GATT operations for the duration of each read.
+
+    The worker refreshes the cached packet every _REFRESH_INTERVAL_S seconds.
+    Reads return the last successful packet (PACKET_ERROR on first access before
+    the initial read completes, which typically resolves within a few seconds).
+    """
+    _REFRESH_INTERVAL_S: int = 10
+
+    def __init__(self, cfg: Config) -> None:
+        super().__init__(daemon=True, name="health-worker")
+        self._cfg = cfg
+        self._lock = threading.Lock()
+        self._packet: bytes = PACKET_ERROR
+        self._stop = threading.Event()
+        self._ready = threading.Event()
+
+    def latest(self) -> bytes:
+        with self._lock:
+            return self._packet
+
+    def wait_initial(self, timeout: float) -> None:
+        """Block until the first successful (or failed) read completes."""
+        self._ready.wait(timeout)
+
+    def run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                packet = reader.read(self._cfg)
+                with self._lock:
+                    self._packet = packet
+            except Exception:
+                logger.warning("health worker: read failed", exc_info=True)
+            finally:
+                self._ready.set()
+            self._stop.wait(self._REFRESH_INTERVAL_S)
+
+    def stop(self) -> None:
+        self._stop.set()
+
+
+_health_worker: Optional["_HealthWorker"] = None
+
 
 _DBUS_DEVICE_PATH_RE = re.compile(r"dev_([0-9A-Fa-f]{2}(?:_[0-9A-Fa-f]{2}){5})$")
 
@@ -298,8 +370,11 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
 
     # Rule 7: admin and viewer may never be authenticated at the same time on
     # any devices. Reject identically to a bad password — no distinction visible
-    # to the blocked device.
-    if sessions.active_role_elsewhere(device_addr, role):
+    # to the blocked device. acquire_role() atomically checks for a cross-role
+    # conflict AND commits the role in a single lock, preventing the TOCTOU race
+    # where two devices with different roles could both pass a separate check
+    # before either commits.
+    if not sessions.acquire_role(device_addr, role, username):
         _security_logger.warning(
             "auth rejected: user='%s' role=%s device=%s — a different role is already active on another device",
             username, role, device_addr,
@@ -308,8 +383,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         session.username = None
         return False
 
-    session.role = role
-    session.username = username
+    # role and username are now committed atomically by acquire_role()
     _security_logger.info("auth OK: user='%s' role=%s device=%s", username, role, device_addr)
     return True
 
@@ -320,6 +394,10 @@ def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
         _security_logger.warning("data-pull rejected: device=%s not authenticated", device_addr)
         return None
     logger.info("data-pull served: user='%s' role=%s device=%s", session.username, session.role, device_addr)
+    # Return cached packet from the background health worker so that the GPS serial
+    # read (up to 5s) does not block the GLib event loop on every BLE read.
+    if _health_worker is not None:
+        return _health_worker.latest()
     return reader.read(_cfg)
 
 
@@ -489,7 +567,7 @@ def _gatt_auth_write(value: list, options: dict) -> None:
     # and the complexity of routing per-device pushes is not worth the cost.
     if success and _ble_peripheral is not None:
         try:
-            packet = reader.read(_cfg)
+            packet = _health_worker.latest() if _health_worker is not None else reader.read(_cfg)
             _ble_peripheral.update_value(_BLE_SVC_ID, _CHR_DATA_PULL_ID, list(packet))
         except Exception:
             logger.warning(
@@ -555,6 +633,9 @@ def _on_device_properties_changed(
     if changed[_DBUS_DEVICE_CONNECTED_PROP]:
         return   # connect event — ignore
     # path is e.g. /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF
+    if not path:
+        logger.warning("_on_device_properties_changed: disconnect event with empty device path — ignoring")
+        return
     handle_disconnect(path)
 
 
@@ -613,8 +694,12 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         logger.critical("%s: no Bluetooth adapter found (powered? BlueZ running?)", BLE_SERVICE)
         sys.exit(1)
 
-    global _ble_peripheral
+    global _ble_peripheral, _health_worker
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
+
+    _health_worker = _HealthWorker(_cfg)
+    _health_worker.start()
+    _health_worker.wait_initial(timeout=float(_health_worker._REFRESH_INTERVAL_S))
 
     # Wire BLE disconnect handler via D-Bus PropertiesChanged signal.
     # Must happen before publish() starts the GLib main loop.
@@ -684,7 +769,22 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     try:
         _ble_peripheral.publish()
     finally:
+        if _health_worker is not None:
+            _health_worker.stop()
+        # Tear down all active sessions on shutdown. Apply a budget equal to the
+        # bt_pan.py down timeout — in practice only one session ever has
+        # bt_network_up=True (admin+viewer mutual exclusion, Rule 7), but guard
+        # against the total exceeding TimeoutStopSec if that ever changes.
+        _teardown_start = time.monotonic()
         for addr in sessions.all_addresses():
+            elapsed = time.monotonic() - _teardown_start
+            if elapsed >= _SUBPROCESS_BT_DOWN_TIMEOUT:
+                logger.error(
+                    "teardown: shutdown budget of %ds exhausted after %.0fs — "
+                    "remaining sessions may not have been torn down cleanly",
+                    _SUBPROCESS_BT_DOWN_TIMEOUT, elapsed,
+                )
+                break
             handle_disconnect(addr)
 
 

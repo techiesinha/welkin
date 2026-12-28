@@ -43,8 +43,8 @@ except Exception:
 PYEOF
 ) 2>/dev/null || _BT_LOGOUT_TIMEOUT=$(( _DEFAULT_BT_CMD_TIMEOUT * _BT_DOWN_CMD_SLOTS + _DEFAULT_NMCLI_DOWN_TIMEOUT * _BT_DOWN_NMCLI_SLOTS + _BT_DOWN_MARGIN ))
 
-[[ -f "${_BT_PAN}" ]] || {
-    logger -t "welkin-teardown" -p user.err "bt_pan.py not found at expected path — PAN may still be active; NM dispatcher will handle teardown"
+[[ -x "${_BT_PAN}" ]] || {
+    logger -t "welkin-teardown" -p user.err "bt_pan.py not found or not executable at expected path — PAN may still be active; NM dispatcher will handle teardown"
     exit 0
 }
 

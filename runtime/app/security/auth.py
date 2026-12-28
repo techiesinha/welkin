@@ -90,11 +90,11 @@ def get_role(username: str) -> Optional[str]:
     # (primary group) for admin/viewer accounts — primary group never appears here.
     try:
         admin_members: list[str] = grp.getgrnam(GROUP_ADMIN).gr_mem
-    except KeyError:
+    except (KeyError, PermissionError, OSError):
         admin_members = []
     try:
         viewer_members: list[str] = grp.getgrnam(GROUP_VIEWER).gr_mem
-    except KeyError:
+    except (KeyError, PermissionError, OSError):
         viewer_members = []
 
     if username in admin_members:
