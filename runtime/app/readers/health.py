@@ -41,6 +41,7 @@ _MAX_TWO_DIGIT_CAP  = 99   # maximum value displayable in a 2-char field
 _MAX_DISPLAY_YEARS  = _MAX_TWO_DIGIT_CAP  # alias used in the Y branch
 
 _MILLIDEGREES_PER_DEGREE = 1000  # sysfs reports temperature in millidegrees C
+_MIN_UPTIME_SECONDS      = 0     # /proc/uptime is non-negative; clamp any unexpected negative float
 _UPTIME_FIELD_LEN        = 3     # uptime field is always exactly 3 characters (Rule 17)
 _UPTIME_NUMBER_WIDTH     = 2     # numeric part of the uptime string (2 digits + 1 unit char = 3)
 _UPTIME_FALLBACK         = "00s" # returned when /proc/uptime is unreadable
@@ -89,7 +90,7 @@ def _read_uptime() -> str:
     seconds_f = sensors.read_uptime_seconds()
     if seconds_f is None:
         return _UPTIME_FALLBACK
-    seconds = max(0, int(seconds_f))
+    seconds = max(_MIN_UPTIME_SECONDS, int(seconds_f))
 
     w = _UPTIME_NUMBER_WIDTH
     if seconds < _MINUTE:

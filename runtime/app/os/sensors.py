@@ -102,7 +102,8 @@ def file_age_seconds(path: Path) -> float | None:
         return None
 
 
-_GPS_READ_CHUNK        = 64      # bytes per os.read() call; balances latency vs syscall overhead
+_GPS_READ_CHUNK             = 64      # bytes per os.read() call; balances latency vs syscall overhead
+_BLOCKING_IO_RETRY_SLEEP_S  = 0.001   # yield CPU between BlockingIOError retries on O_NONBLOCK fd
 _NMEA_LINE_TERMINATOR  = ord('\n')  # NMEA sentences end with CR+LF; LF is the split trigger
 _NMEA_CHECKSUM_SEP     = "*"        # separates sentence payload from the trailing XOR checksum
 _NMEA_CHECKSUM_HEX_LEN = 2          # checksum is always exactly 2 hex digits
@@ -163,7 +164,7 @@ def read_gps_fix(device: Path) -> bool:
             try:
                 chunk = os.read(fd, _GPS_READ_CHUNK)
             except BlockingIOError:
-                time.sleep(0.001)
+                time.sleep(_BLOCKING_IO_RETRY_SLEEP_S)
                 continue
             if not chunk:
                 break

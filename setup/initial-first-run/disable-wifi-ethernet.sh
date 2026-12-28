@@ -67,7 +67,7 @@ nmcli -t -f TYPE,NAME connection show \
     | { grep '^802-11-wireless:' || true; } \
     | sed 's/^802-11-wireless://; s/\\:/:/g' \
     | while IFS= read -r name; do
-        nmcli connection delete "$name" 2>/dev/null || true
+        nmcli connection delete -- "$name" 2>/dev/null || true
     done
 
 # Ethernet: delete every connection profile (not just active ones — inactive
@@ -79,7 +79,7 @@ nmcli -t -f TYPE,NAME connection show \
     | { grep '^802-3-ethernet:' || true; } \
     | sed 's/^802-3-ethernet://; s/\\:/:/g' \
     | while IFS= read -r name; do
-        err=$(nmcli connection delete "$name" 2>&1) \
+        err=$(nmcli connection delete -- "$name" 2>&1) \
             || echo "disable-wifi-ethernet: warning: could not delete Ethernet profile '$name': ${err:-unknown error} — it may reconnect on reboot if not marked unmanaged below" >&2
     done
 # { grep ... || true; } prevents set -e from exiting when grep finds no ethernet
@@ -91,7 +91,7 @@ nmcli -t -f TYPE,DEVICE device status \
     | { grep '^ethernet:' || true; } \
     | sed 's/^ethernet://' \
     | while IFS= read -r dev; do
-        nmcli device set "$dev" managed no 2>/dev/null || true
+        nmcli device set -- "$dev" managed no 2>/dev/null || true
     done
 
 echo "Ordinary networking disabled. This device is reachable only via BLE from here on."

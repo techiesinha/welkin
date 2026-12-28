@@ -365,7 +365,7 @@
       ansible.builtin.lineinfile:
         path: /etc/pam.d/sshd
         regexp: "pam_exec.*session-teardown"
-        line: "session optional pam_exec.so {{ install_dir }}/runtime/app/security/session-teardown.sh"
+        line: "session optional pam_exec.so seteuid {{ install_dir }}/runtime/app/security/session-teardown.sh"
         state: present
       notify: reload sshd
 
@@ -555,6 +555,7 @@
           -w /etc/group -p wa -k {{ app_name | lower }}-identity
           -w /etc/sudoers -p wa -k {{ app_name | lower }}-identity
           -w /etc/sudoers.d/ -p wa -k {{ app_name | lower }}-identity
+          -w /etc/pam.d/ -p wa -k {{ app_name | lower }}-identity
           -w {{ install_dir }}/setup/script/ -p wa -k {{ app_name | lower }}-scripts
           -w {{ install_dir }}/runtime/app/ -p wa -k {{ app_name | lower }}-scripts
       notify: reload auditd rules
@@ -762,12 +763,11 @@
           ProtectControlGroups=true
           # AF_UNIX: required for PAM/sudo socket communication.
           # AF_BLUETOOTH: required for BlueZ GATT D-Bus and BLE operations.
-          # UNVERIFIED: some kernel paths during fork/execve (for the sudo
-          # subprocess call to bt_pan.py) may require AF_NETLINK. If bt_pan.py
-          # calls fail with EPERM on real hardware, add AF_NETLINK here and
-          # re-run the playbook. Test by checking journalctl after the first
-          # 'enable-bt-network' write from a phone.
-          RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH
+          # AF_NETLINK: required for iptables — it communicates with the kernel's
+          # netfilter subsystem via AF_NETLINK sockets. Without this, iptables
+          # returns EPERM (seccomp restriction is inherited through sudo exec),
+          # the SSH firewall rule is never opened, and SSH over BT PAN is blocked.
+          RestrictAddressFamilies=AF_UNIX AF_BLUETOOTH AF_NETLINK
           # Give the service enough time to finish bt_pan.py logout before
           # systemd sends SIGKILL. bt_logout_timeout is the subprocess ceiling;
           # the extra 15s covers Python teardown overhead and the finally block.
