@@ -21,6 +21,7 @@ Usage (must run as root):
 
 from __future__ import annotations
 
+import errno
 import fcntl
 import logging
 import os
@@ -105,7 +106,10 @@ def main() -> None:
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             break
-        except BlockingIOError:
+        except OSError as _exc:
+            if _exc.errno not in (errno.EWOULDBLOCK, errno.EAGAIN, errno.EINTR):
+                os.close(lock_fd)
+                raise
             if time.monotonic() >= _lock_deadline:
                 os.close(lock_fd)
                 _die(f"cannot acquire operation lock within {_LOCK_ACQUIRE_TIMEOUT_S}s — a previous bt_pan.py call may be stuck")

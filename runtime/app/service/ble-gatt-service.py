@@ -94,10 +94,11 @@ MAX_BLE_CONNECTIONS = _cfg.max_ble_connections
 # startup, not silently truncated by the BLE stack at runtime.
 _AUTH_READ_MAX_IP_LEN = 15   # maximum IPv4 address length in ASCII
 _AUTH_READ_MAX_LEN = len(AUTH_OK_ADMIN.format(ip="x" * _AUTH_READ_MAX_IP_LEN).encode(TEXT_ENCODING))
-assert _AUTH_READ_MAX_LEN <= PACKET_LENGTH, (
-    f"AUTH_OK_ADMIN response can be {_AUTH_READ_MAX_LEN} bytes but PACKET_LENGTH is {PACKET_LENGTH} — "
-    "shorten AUTH_OK_ADMIN in locale_en.py"
-)
+if _AUTH_READ_MAX_LEN > PACKET_LENGTH:
+    raise ValueError(
+        f"AUTH_OK_ADMIN response can be {_AUTH_READ_MAX_LEN} bytes but PACKET_LENGTH is {PACKET_LENGTH} — "
+        "shorten AUTH_OK_ADMIN in locale_en.py"
+    )
 
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
 # Counts reflect how many slots of each timeout appear on each code path.
@@ -106,7 +107,7 @@ _BT_UP_NMCLI_UP_SLOTS   = 2   # nmcli_up_timeout calls on the cmd_up path: conne
 _BT_UP_NMCLI_DOWN_SLOTS = 1   # nmcli_down_timeout calls on the cmd_up path: _lookup_iface
 _BT_UP_MARGIN           = 30  # extra buffer for systemd-run and kernel overhead
 _BT_DOWN_CMD_SLOTS      = 5   # bt_cmd_timeout calls on the cmd_down path
-_BT_DOWN_NMCLI_SLOTS    = 2   # nmcli_down_timeout calls on the cmd_down path
+_BT_DOWN_NMCLI_SLOTS    = 3   # nmcli_down_timeout calls on the cmd_down path: _lookup_iface (conditional, worst case) + connection down + connection delete
 _BT_DOWN_MARGIN         = 20
 
 _SUBPROCESS_BT_UP_TIMEOUT = (
@@ -228,6 +229,23 @@ class SessionStore:
         with self._lock:
             return list(self._sessions)
 
+    def take_bt_network_up(self, device_addr: str) -> bool:
+        """Atomically read and clear bt_network_up for device_addr.
+
+        Returns True (and clears the flag) if the session existed and had
+        bt_network_up=True; False otherwise.  Combining read + clear in one lock
+        prevents the race in handle_disconnect() where two concurrent callers
+        (the BLE PropertiesChanged signal handler and the main() finally block)
+        could both see bt_network_up=True before either calls the subprocess,
+        causing bt_pan.py logout to be invoked twice simultaneously.
+        """
+        with self._lock:
+            session = self._sessions.get(device_addr)
+            if session is None or not session.bt_network_up:
+                return False
+            session.bt_network_up = False
+            return True
+
     def active_role_elsewhere(self, device_addr: str, candidate_role: str) -> bool:
         """True if any other device already holds a *different* active role.
 
@@ -258,9 +276,10 @@ class SessionStore:
                 if addr != device_addr and session.role is not None and session.role != candidate_role:
                     return False
             session = self._sessions.get(device_addr)
-            if session is not None:
-                session.role = candidate_role
-                session.username = username
+            if session is None:
+                return False  # session was cleared by a concurrent disconnect during the auth handshake
+            session.role = candidate_role
+            session.username = username
             return True
 
 
@@ -279,7 +298,7 @@ class _HealthWorker(threading.Thread):
     Reads return the last successful packet (PACKET_ERROR on first access before
     the initial read completes, which typically resolves within a few seconds).
     """
-    _REFRESH_INTERVAL_S: int = 10
+    _REFRESH_INTERVAL_S: float = 10.0
 
     def __init__(self, cfg: Config) -> None:
         super().__init__(daemon=True, name="health-worker")
@@ -298,6 +317,7 @@ class _HealthWorker(threading.Thread):
         self._ready.wait(timeout)
 
     def run(self) -> None:
+        _signalled = False
         while not self._stop.is_set():
             try:
                 packet = reader.read(self._cfg)
@@ -306,7 +326,9 @@ class _HealthWorker(threading.Thread):
             except Exception:
                 logger.warning("health worker: read failed", exc_info=True)
             finally:
-                self._ready.set()
+                if not _signalled:
+                    self._ready.set()
+                    _signalled = True
             self._stop.wait(self._REFRESH_INTERVAL_S)
 
     def stop(self) -> None:
@@ -379,8 +401,6 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
             "auth rejected: user='%s' role=%s device=%s — a different role is already active on another device",
             username, role, device_addr,
         )
-        session.role = None
-        session.username = None
         return False
 
     # role and username are now committed atomically by acquire_role()
@@ -396,9 +416,10 @@ def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
     logger.info("data-pull served: user='%s' role=%s device=%s", session.username, session.role, device_addr)
     # Return cached packet from the background health worker so that the GPS serial
     # read (up to 5s) does not block the GLib event loop on every BLE read.
-    if _health_worker is not None:
-        return _health_worker.latest()
-    return reader.read(_cfg)
+    if _health_worker is None:
+        logger.warning("handle_data_pull_read: health worker not running — synchronous read will block GLib event loop")
+        return reader.read(_cfg)
+    return _health_worker.latest()
 
 
 def handle_enable_bt_network_write(device_addr: str) -> bool:
@@ -440,8 +461,7 @@ def handle_enable_bt_network_write(device_addr: str) -> bool:
 def handle_disconnect(device_addr: str) -> None:
     """On BLE disconnect, tear down this device's BT session if one is active, then wipe in-memory state."""
     device_addr = normalize_device_identifier(device_addr)
-    session = sessions.peek(device_addr)
-    if session is not None and session.bt_network_up:
+    if sessions.take_bt_network_up(device_addr):
         try:
             subprocess.run(
                 [_SUDO, str(ENABLE_BT_SCRIPT), BT_PAN_CMD_LOGOUT],
@@ -567,7 +587,11 @@ def _gatt_auth_write(value: list, options: dict) -> None:
     # and the complexity of routing per-device pushes is not worth the cost.
     if success and _ble_peripheral is not None:
         try:
-            packet = _health_worker.latest() if _health_worker is not None else reader.read(_cfg)
+            if _health_worker is None:
+                logger.warning("auto-push after auth: health worker not running — synchronous read will block GLib event loop")
+                packet = reader.read(_cfg)
+            else:
+                packet = _health_worker.latest()
             _ble_peripheral.update_value(_BLE_SVC_ID, _CHR_DATA_PULL_ID, list(packet))
         except Exception:
             logger.warning(
@@ -771,6 +795,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     finally:
         if _health_worker is not None:
             _health_worker.stop()
+            _health_worker.join(timeout=_health_worker._REFRESH_INTERVAL_S + 1.0)
         # Tear down all active sessions on shutdown. Apply a budget equal to the
         # bt_pan.py down timeout — in practice only one session ever has
         # bt_network_up=True (admin+viewer mutual exclusion, Rule 7), but guard

@@ -276,6 +276,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
     _iptables_decoder_rule_added  = False   # decoder web UI port iptables rule opened
     _iface: str                   = ""
     _explicit_teardown            = False   # set when cmd_down already ran; skips BaseException cleanup
+    _ble_stopped                  = False   # set after BLE service stop is issued; guards BLE restart in cleanup
 
     try:
         _bt(cfg, "power", "on")
@@ -379,6 +380,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
         # before the state file is committed.
         # Decouple stop from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
         # UNVERIFIED: cgroup isolation behavior must be tested on the real Pi.
+        _ble_stopped = True
         try:
             result = run(["systemd-run", "--no-block", "--quiet", "--collect",
                           _SYSTEMCTL, "stop", cfg.ble_service],
@@ -420,6 +422,20 @@ def cmd_up(cfg: Config, addr: str) -> None:
                     _iptables_close(_iface, cfg.ssh_port)
                 if _iptables_decoder_rule_added:
                     _iptables_close(_iface, cfg.decoder_web_port)
+            if _ble_stopped:
+                # BLE was stopped before the failure — restart it so the admin
+                # can still reach the device.  A failed cmd_up without this
+                # restart would leave the Pi with BLE dead and no PAN session,
+                # locking out the operator entirely.
+                try:
+                    run(["systemd-run", "--no-block", "--quiet", "--collect",
+                         _SYSTEMCTL, "start", cfg.ble_service],
+                        stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
+                except Exception:
+                    logger.error(
+                        "up: cleanup: failed to restart %s after cmd_up failure — "
+                        "device may be unreachable until manually restarted", cfg.ble_service,
+                    )
         raise
 
 
