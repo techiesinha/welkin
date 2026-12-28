@@ -90,7 +90,13 @@ def process_running(name: str) -> bool:
 
 def file_age_seconds(path: Path) -> float | None:
     try:
-        return max(0.0, time.time() - path.stat().st_mtime)
+        age = time.time() - path.stat().st_mtime
+        if age < 0:
+            # Wall clock is behind the file's mtime (Rule 15: Pi has no RTC; clock
+            # may be stale after power-off).  Return None so callers treat the
+            # staleness check as inconclusive rather than incorrectly reporting 0s age.
+            return None
+        return age
     except OSError:
         logger.warning("file_age_seconds: cannot stat %s", path, exc_info=True)
         return None
@@ -112,7 +118,7 @@ def _nmea_checksum_valid(sentence: str) -> bool:
     not accept unvalidated data, as a corrupt fix quality field would suppress
     the GPS alert incorrectly.
     """
-    star = sentence.rfind(_NMEA_CHECKSUM_SEP)
+    star = sentence.find(_NMEA_CHECKSUM_SEP)
     if star == -1:
         return False
     checksum_field = sentence[star + 1 : star + 1 + _NMEA_CHECKSUM_HEX_LEN]

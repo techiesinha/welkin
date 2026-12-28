@@ -717,7 +717,7 @@
           # account and may escalate to root for exactly this one
           # script with these subcommands only, and nothing else.
           Defaults!{{ install_dir }}/runtime/app/os/bt_pan.py !requiretty
-          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/runtime/app/os/bt_pan.py up *, {{ install_dir }}/runtime/app/os/bt_pan.py down *, {{ install_dir }}/runtime/app/os/bt_pan.py logout *
+          {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/runtime/app/os/bt_pan.py up *, {{ install_dir }}/runtime/app/os/bt_pan.py down *, {{ install_dir }}/runtime/app/os/bt_pan.py logout
 
     - name: Install {{ app_name | lower }}-ble systemd unit
       ansible.builtin.copy:
@@ -772,6 +772,26 @@
           [Install]
           WantedBy=multi-user.target
       notify: reload systemd
+
+    - name: Pre-create /run/faillock so pam_faillock can write under ProtectSystem=strict
+      ansible.builtin.file:
+        path: /run/faillock
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Persist /run/faillock across reboots via tmpfiles.d
+      ansible.builtin.copy:
+        dest: /etc/tmpfiles.d/{{ app_name | lower }}-faillock.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by setup/initial-first-run/provision.yml — do not edit by hand.
+          # Creates /run/faillock on every boot so pam_faillock works under
+          # the ble-gatt-service.py systemd sandbox (ProtectSystem=strict).
+          d /run/faillock 0755 root root -
 
     - name: Enable and start {{ app_name | lower }}-ble service
       ansible.builtin.systemd:

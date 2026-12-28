@@ -80,9 +80,9 @@ def _check_gps(device: Path) -> constants.GpsCode:
 def _read_cpu_temp() -> constants.CpuCode:
     millideg = sensors.read_cpu_millidegrees()
     if millideg is None:
-        logger.warning("CPU temperature sensor unreadable — reporting %s (safe failure direction triggers alert)", constants.CPU_HEATING)
-        return constants.CPU_HEATING
-    return constants.cpu_code_for_temp(int(millideg / _MILLIDEGREES_PER_DEGREE))
+        logger.warning("CPU temperature sensor unreadable — reporting %s (conservative failure direction triggers alert)", constants.CPU_CRITICAL)
+        return constants.CPU_CRITICAL
+    return constants.cpu_code_for_temp(millideg // _MILLIDEGREES_PER_DEGREE)
 
 
 def _read_uptime() -> str:
