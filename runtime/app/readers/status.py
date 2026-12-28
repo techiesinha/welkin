@@ -30,6 +30,7 @@ def read(status_file: Path) -> bytes:
     try:
         data = status_file.read_bytes()
     except OSError:
+        logger.warning("status: cannot read %s — using fallback", status_file, exc_info=True)
         return _FALLBACK_BYTES
 
     data = data.rstrip(b"\r\n")

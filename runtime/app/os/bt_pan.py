@@ -84,10 +84,14 @@ def main() -> None:
 
     cmd = args[0]
 
-    # Acquire an exclusive lock before any state-modifying command so that
-    # concurrent callers (BLE disconnect, NM dispatcher, PAM session-teardown)
-    # serialise on the state file and iptables rules rather than racing.
-    # Usage validation and read-only commands run outside the lock.
+    # Acquire an exclusive lock before dispatching any command so that concurrent
+    # callers (BLE disconnect, NM dispatcher, PAM session-teardown) serialise on
+    # the state file and iptables rules rather than racing.
+    # All argument validation also runs inside the lock (after flock returns).
+    # lock_fd is intentionally never closed: closing it would release the lock,
+    # since the kernel releases flock locks when the last fd referencing the file
+    # is closed.  The fd leaks at process exit — that is correct behaviour here,
+    # as flock is automatically released when the process terminates.
     lock_path = cfg.run_dir / _LOCK_FILENAME
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR)

@@ -42,23 +42,33 @@ done <<< "$staged_files"
 
 # --- 2. Secret-shaped filenames (mirrors .gitignore, as a belt-and-braces
 #        check for files added with -f) ---
+shopt -s nocasematch
 while IFS= read -r f; do
     [[ -z "$f" ]] && continue
     base="$(basename -- "$f")"
-    shopt -s nocasematch
     if [[ "$base" == *password* || "$base" == *secret* || "$base" == *.pem || "$base" == *.key || "$base" == id_rsa* ]]; then
         echo "pre-commit: blocked — '$f' has a filename pattern reserved for secrets and must not be committed." >&2
         fail=1
     fi
-    shopt -u nocasematch
 done <<< "$staged_files"
+shopt -u nocasematch
 
 # --- 3. Secret-shaped content in the actual diff being committed ---
-secret_patterns='-----BEGIN (RSA|OPENSSH|DSA|EC|PGP) PRIVATE KEY-----|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{36}|xox[baprs]-[0-9A-Za-z-]{10,}'
+# Pattern covers:
+#   - Standard PEM private keys (RSA, OPENSSH, DSA, EC, plain PKCS#8, encrypted PKCS#8)
+#   - GnuPG/PGP private key block (the real header format is "PGP PRIVATE KEY BLOCK")
+#   - AWS IAM access key IDs (AKIA...)
+#   - Google API keys (AIza...)
+#   - GitHub personal access tokens (ghp_...)
+#   - Slack API tokens (xox[baprs]-...)
+# Only added lines (starting with '+' but not '++' diff header) are checked.
+secret_patterns='-----BEGIN (RSA|OPENSSH|DSA|EC|ENCRYPTED |)PRIVATE KEY-----|-----BEGIN PGP PRIVATE KEY BLOCK-----|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{36}|xox[baprs]-[0-9A-Za-z-]{10,}'
 while IFS= read -r f; do
     [[ -z "$f" ]] && continue
     # Skip binary files — grep -I auto-skips them; nothing further needed.
-    if git diff --cached -U0 -- "$f" | grep -I -E "$secret_patterns" >/dev/null 2>&1; then
+    # Filter to added lines only ('^[+][^+]') to avoid false positives from
+    # diff headers ('+++ b/file') and context lines (' unchanged').
+    if git diff --cached -U0 -- "$f" | grep -E '^[+][^+]' | grep -I -E "$secret_patterns" >/dev/null 2>&1; then
         echo "pre-commit: blocked — the staged change to '$f' contains what looks like a private key or API credential." >&2
         fail=1
     fi

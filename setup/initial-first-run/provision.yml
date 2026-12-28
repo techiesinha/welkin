@@ -247,9 +247,9 @@
         src: "{{ repo_setup_dir }}/script/"
         dest: "{{ install_dir }}/setup/script/"
         owner: root
-        group: "{{ ble_service_user }}"
-        mode: "0750"
-        directory_mode: "0750"
+        group: root
+        mode: "0755"
+        directory_mode: "0755"
 
     - name: Deploy runtime application
       ansible.builtin.copy:
@@ -331,12 +331,14 @@
       loop:
         - { key: "ClientAliveInterval", value: "{{ ssh_client_alive_interval }}" }
         - { key: "ClientAliveCountMax", value: "{{ ssh_client_alive_count_max }}" }
+      notify: reload sshd
 
     - name: Ensure password authentication stays enabled (Rule 2)
       ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config
         regexp: "^#?PasswordAuthentication\\s"
         line: "PasswordAuthentication yes"
+      notify: reload sshd
 
     - name: Explicitly reject empty passwords
       ansible.builtin.lineinfile:
@@ -418,7 +420,7 @@
         chain: INPUT
         in_interface: lo
         jump: ACCEPT
-        action: append
+        action: insert
       notify: persist iptables
 
     - name: Allow established and related connections
@@ -428,7 +430,7 @@
           - ESTABLISHED
           - RELATED
         jump: ACCEPT
-        action: append
+        action: insert
       notify: persist iptables
 
     - name: Allow DHCP client responses
@@ -437,7 +439,7 @@
         protocol: udp
         destination_port: "68"
         jump: ACCEPT
-        action: append
+        action: insert
       notify: persist iptables
 
     - name: Set INPUT chain default policy to DROP
@@ -623,7 +625,7 @@
     - name: Check whether the BLE auth account exists and is in the admin group
       tags: [account-setup]
       ansible.builtin.shell:
-        cmd: "id -nG {{ admin_ble_name }} | tr ' ' '\\n' | grep -qx {{ admin_group }}"
+        cmd: "id -nG {{ admin_ble_name }} | tr ' ' '\\n' | grep -qx '{{ group_admin }}'"
       register: ble_account_check
       changed_when: false
       failed_when: false
@@ -736,6 +738,8 @@
           ExecStart=/usr/bin/python3 {{ install_dir }}/runtime/app/service/ble-gatt-service.py
           Restart=on-failure
           RestartSec={{ ble_service_restart_sec }}
+          StartLimitIntervalSec=120
+          StartLimitBurst=5
 
           # Sandbox: limit blast radius if ble-gatt-service.py is ever exploited.
           # NoNewPrivileges intentionally omitted — the service calls sudo, which
@@ -860,11 +864,6 @@
     - name: reload systemd
       ansible.builtin.systemd:
         daemon_reload: true
-
-    - name: restart systemd-logind
-      ansible.builtin.systemd:
-        name: systemd-logind
-        state: restarted
 
     - name: persist iptables
       ansible.builtin.command:

@@ -24,7 +24,7 @@ except ImportError:
     )
     sys.exit(1)
 
-from app.constants import GROUP_ADMIN, GROUP_VIEWER, TEXT_ENCODING  # noqa: E402  # re-exported for callers
+from app.constants import GROUP_ADMIN, GROUP_VIEWER, TEXT_ENCODING  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -41,11 +41,30 @@ def authenticate(username: str, password: str, pam_service: str) -> bool:
     if "\x00" in username or "\x00" in password:
         logger.warning("authenticate(): null byte in credentials for user='%s' — rejecting", username)
         return False
-    if len(username.encode(TEXT_ENCODING, errors="replace")) > _CREDENTIAL_MAX_BYTES:
-        logger.warning("authenticate(): username exceeds %d bytes — rejecting", _CREDENTIAL_MAX_BYTES)
+    try:
+        username_bytes = username.encode(TEXT_ENCODING, errors="strict")
+    except UnicodeEncodeError:
+        logger.warning("authenticate(): username contains unencodable characters — rejecting")
         return False
-    if len(password.encode(TEXT_ENCODING, errors="replace")) > _CREDENTIAL_MAX_BYTES:
-        logger.warning("authenticate(): password exceeds %d bytes for user='%s' — rejecting", _CREDENTIAL_MAX_BYTES, username)
+    if len(username_bytes) > _CREDENTIAL_MAX_BYTES:
+        logger.warning(
+            "authenticate(): username='%s' exceeds %d bytes — rejecting",
+            username, _CREDENTIAL_MAX_BYTES,
+        )
+        return False
+    try:
+        password_bytes = password.encode(TEXT_ENCODING, errors="strict")
+    except UnicodeEncodeError:
+        logger.warning(
+            "authenticate(): password for user='%s' contains unencodable characters — rejecting",
+            username,
+        )
+        return False
+    if len(password_bytes) > _CREDENTIAL_MAX_BYTES:
+        logger.warning(
+            "authenticate(): password exceeds %d bytes for user='%s' — rejecting",
+            _CREDENTIAL_MAX_BYTES, username,
+        )
         return False
     try:
         return bool(pam.pam().authenticate(username, password, service=pam_service))

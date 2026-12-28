@@ -26,7 +26,10 @@ _SCRIPT_NAME = "bt-pan"
 _SYSTEMCTL = "/bin/systemctl"
 
 # ---- timeouts ----
-_SYSTEMD_RUN_TIMEOUT = 10  # seconds; systemd-run itself returns quickly (--no-block), but D-Bus can hang
+# _SYSTEMD_RUN_TIMEOUT: systemd-run --no-block returns as soon as the transient
+# unit is dispatched (D-Bus round-trip), not when the enclosed command finishes.
+# 10s covers D-Bus latency under load; the enclosed command itself runs asynchronously.
+_SYSTEMD_RUN_TIMEOUT = 10
 
 # ---- minimal subprocess environment ----
 # Minimal env for bluetoothctl/nmcli: forces deterministic output (LC_ALL)
@@ -55,7 +58,9 @@ _MAC_SEP = ":"   # standard MAC octet separator; stripped when building nmcli co
 _BLUETOOTHCTL_DEVICES_MAC_FIELD  = 1   # zero-indexed position of the MAC in each output line
 _BLUETOOTHCTL_DEVICES_MIN_FIELDS = 2   # minimum field count needed to safely access the MAC field
 
-_IPTABLES_TIMEOUT = 5  # seconds; quick OS command, no network involved
+# _IPTABLES_TIMEOUT: iptables operates on in-kernel tables — no network round-trip.
+# 5s is generous for a local kernel call; it allows for a briefly loaded system.
+_IPTABLES_TIMEOUT = 5
 
 # Module-level logger; _setup_logging() in bt_pan.py adds the FileHandler after cfg is loaded.
 logger = logging.getLogger("welkin.bt-pan")
@@ -87,13 +92,17 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
         raise
 
 
-def _nmcli(cfg: Config, *args: str, timeout: int | None = None,
+def _nmcli(cfg: Config, *args: str, timeout: int,
            check: bool = True, ignore_errors: bool = False) -> str:
     """Run an nmcli command. Returns stdout text. ignore_errors suppresses
-    exceptions and returns empty string on failure."""
-    t = timeout if timeout is not None else cfg.nmcli_down_timeout
+    exceptions and returns empty string on failure.
+
+    timeout is required: nmcli_up_timeout and nmcli_down_timeout differ
+    significantly and the wrong default would silently under/over-wait.
+    Always pass the appropriate cfg timeout explicitly.
+    """
     try:
-        result = run(["nmcli", *args], timeout=t, check=check,
+        result = run(["nmcli", *args], timeout=timeout, check=check,
                      capture_output=True, text=True, encoding=TEXT_ENCODING,
                      env=_LC_ENV)
         return result.stdout
@@ -141,6 +150,7 @@ def _write_state_atomically(path: Path, content: str) -> None:
         finally:
             os.close(dir_fd)
     except Exception:
+        logger.error("_write_state_atomically: failed to write state file %s", path, exc_info=True)
         try:
             os.unlink(tmp)
         except OSError:
@@ -198,21 +208,34 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
         )
 
 
+_IPTABLES = "/usr/sbin/iptables"
+
+
 def _iptables_open(iface: str, port: int) -> bool:
     try:
-        result = run(["iptables", "-I", "INPUT", "1", "-i", iface,
+        result = run([_IPTABLES, "-I", "INPUT", "1", "-i", iface,
                       "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
-                     capture_output=True, timeout=_IPTABLES_TIMEOUT)
-        return result.returncode == 0
+                     capture_output=True, timeout=_IPTABLES_TIMEOUT, env=_LC_ENV)
+        if result.returncode != 0:
+            logger.warning(
+                "_iptables_open: iptables returned exit %d for iface=%s port=%d",
+                result.returncode, iface, port,
+            )
+            return False
+        return True
     except Exception:
+        logger.warning(
+            "_iptables_open: failed to open SSH firewall rule for iface=%s port=%d",
+            iface, port, exc_info=True,
+        )
         return False
 
 
 def _iptables_close(iface: str, port: int) -> None:
     try:
-        run(["iptables", "-D", "INPUT", "-i", iface,
+        run([_IPTABLES, "-D", "INPUT", "-i", iface,
              "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
-            stdout=DEVNULL, stderr=DEVNULL, timeout=_IPTABLES_TIMEOUT)
+            stdout=DEVNULL, stderr=DEVNULL, timeout=_IPTABLES_TIMEOUT, env=_LC_ENV)
     except Exception:
         pass
 
@@ -289,19 +312,23 @@ def cmd_up(cfg: Config, addr: str) -> None:
         # creating a fresh one — avoids nmcli refusing to add an already-named profile.
         _nmcli(cfg, "connection", "delete", conn,
                timeout=cfg.nmcli_down_timeout, ignore_errors=True)
-        add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
-               "bluetooth.type", "panu", "bluetooth.bdaddr", addr,
-               "con-name", conn,
-               "ipv4.method", "manual",
-               "ipv4.addresses", cfg.pan_static_ip,
-               timeout=cfg.nmcli_up_timeout, ignore_errors=True)
+        try:
+            add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
+                   "bluetooth.type", "panu", "bluetooth.bdaddr", addr,
+                   "con-name", conn,
+                   "ipv4.method", "manual",
+                   "ipv4.addresses", cfg.pan_static_ip,
+                   timeout=cfg.nmcli_up_timeout)
+        except CalledProcessError as exc:
+            raise RuntimeError(
+                f"up: nmcli connection add failed for {addr} (exit {exc.returncode})"
+            ) from exc
         if not add_out.strip():
-            # Empty stdout usually means the connection already exists (nmcli
-            # may print nothing on a no-op add). The subsequent 'connection up'
-            # will fail fast with a clear error if the connection is truly absent.
+            # Empty stdout is unusual after a successful add; log it so we know
+            # if nmcli's output format ever changes in a way that breaks our check.
             logger.warning(
                 "up: nmcli connection add returned empty output for %s — "
-                "connection may already exist; proceeding to 'connection up'", addr,
+                "proceeding to 'connection up'", addr,
             )
         _nmcli(cfg, "connection", "up", conn, timeout=cfg.nmcli_up_timeout)
 
@@ -312,8 +339,9 @@ def cmd_up(cfg: Config, addr: str) -> None:
                 "tearing back down (fail safe: never leave SSH reachable "
                 "without a known, lockable interface)", conn,
             )
-            cmd_down(cfg, addr)
-            _explicit_teardown = True   # cmd_down ran; skip BaseException cleanup
+            _explicit_teardown = True   # set before cmd_down: if cmd_down raises,
+                                        # the BaseException handler must not re-attempt teardown
+            cmd_down(cfg, addr, restart_ble=False)   # BLE not yet stopped on this path
             _die(f"no PAN interface found for {addr} — torn back down")
 
         if not _iptables_open(_iface, cfg.ssh_port):
@@ -321,8 +349,8 @@ def cmd_up(cfg: Config, addr: str) -> None:
                 "up: FAILED to open SSH firewall rule for %s — tearing back down (fail safe)",
                 _iface,
             )
-            cmd_down(cfg, addr)
-            _explicit_teardown = True   # cmd_down ran; skip BaseException cleanup
+            _explicit_teardown = True   # set before cmd_down (see above)
+            cmd_down(cfg, addr, restart_ble=False)   # BLE not yet stopped on this path
             _die(f"SSH firewall rule failed for {addr} — torn back down")
         _iptables_ssh_rule_added = True
         # Decoder web UI — non-fatal if it fails; SSH access is already up.
@@ -376,7 +404,8 @@ def cmd_up(cfg: Config, addr: str) -> None:
                 # remove runs even when trust failed: a paired-but-not-trusted
                 # device must still be cleared from BlueZ's device list.
                 _bt(cfg, "remove", addr, ignore_errors=True)
-            _nmcli(cfg, "connection", "delete", conn, ignore_errors=True)
+            _nmcli(cfg, "connection", "delete", conn,
+                   timeout=cfg.nmcli_down_timeout, ignore_errors=True)
             if _iface:
                 if _iptables_ssh_rule_added:
                     _iptables_close(_iface, cfg.ssh_port)
@@ -385,7 +414,8 @@ def cmd_up(cfg: Config, addr: str) -> None:
         raise
 
 
-def cmd_down(cfg: Config, addr: str) -> None:
+def cmd_down(cfg: Config, addr: str, *, restart_ble: bool = True) -> None:
+    logger.info("down: tearing down PAN for %s", addr)
     conn = _conn_name(cfg.pan_conn_prefix, addr)
     sf   = _state_file(cfg)
 
@@ -423,20 +453,21 @@ def cmd_down(cfg: Config, addr: str) -> None:
 
     # Decouple start from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
     # UNVERIFIED: cgroup isolation behavior must be tested on the real Pi.
-    try:
-        result = run(["systemd-run", "--no-block", "--quiet", "--collect",
-                      _SYSTEMCTL, "start", cfg.ble_service],
-                     stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
-        if result.returncode != 0:
-            logger.error(
-                "down: systemd-run start %s returned exit %d", cfg.ble_service, result.returncode,
-            )
-    except TimeoutExpired:
-        logger.error("down: systemd-run start %s timed out — BLE service may not have restarted", cfg.ble_service)
+    if restart_ble:
+        try:
+            result = run(["systemd-run", "--no-block", "--quiet", "--collect",
+                          _SYSTEMCTL, "start", cfg.ble_service],
+                         stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
+            if result.returncode != 0:
+                logger.error(
+                    "down: systemd-run start %s returned exit %d", cfg.ble_service, result.returncode,
+                )
+        except TimeoutExpired:
+            logger.error("down: systemd-run start %s timed out — BLE service may not have restarted", cfg.ble_service)
 
     logger.info(
-        "down: torn down %s (nmcli '%s' removed, pairing forgotten, SSH rule removed, BLE restarted)",
-        addr, conn,
+        "down: torn down %s (nmcli '%s' removed, pairing forgotten, SSH rule removed%s)",
+        addr, conn, ", BLE restarted" if restart_ble else "",
     )
 
 

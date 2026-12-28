@@ -24,5 +24,6 @@
     "bt_connect_timeout": 30,
     "nmcli_up_timeout": 30,
     "nmcli_down_timeout": 10,
-    "log_timestamp_fmt": "%Y-%m-%dT%H:%M:%SZ"
+    "_note_log_timestamp_fmt": "No trailing Z or %Z: the Pi has no reliable clock (Rule 15) so timestamps are not guaranteed UTC. Treat all log timestamps as best-effort only.",
+    "log_timestamp_fmt": "%Y-%m-%dT%H:%M:%S"
 }
