@@ -62,7 +62,7 @@ GpsCode: TypeAlias = Literal["G", "g"]
 #: "0"–"9" = percentage decile (0 = 0–9%, 9 = 90–99%), "F" = 100%, "?" = no sensor.
 BatteryCode: TypeAlias = Literal["F", "?", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
 
-#: Byte 8 — CPU temperature band. "L" < 0°C  |  "N" 0–74°C  |  "H" 75–79°C  |  "C" ≥80°C.
+#: Byte 8 — CPU temp. "L" below 0°C | "N" 0–74°C normal | "H" 75–79°C high | "C" ≥80°C critical.
 CpuCode: TypeAlias = Literal["L", "N", "H", "C"]
 
 
@@ -180,9 +180,9 @@ _CPU_BAND_LOW      = _CpuBand(threshold_celsius=_ABSOLUTE_ZERO_C,       code="L"
 
 #: All CPU bands, hottest-first. Pass to cpu_code_for_temp(); do not iterate directly.
 CPU_BANDS: Final[tuple[_CpuBand, ...]] = (
-    _CPU_BAND_CRITICAL,   # ≥ 80 °C — throttling active
-    _CPU_BAND_HEATING,    # ≥ 75 °C — elevated, approaching throttle
-    _CPU_BAND_NORMAL,     # ≥  0 °C — normal (including under sustained SDR load)
+    _CPU_BAND_CRITICAL,   # ≥ 80 °C — critical; throttling active, shutdown risk
+    _CPU_BAND_HEATING,    # ≥ 75 °C — high; approaching throttle
+    _CPU_BAND_NORMAL,     # ≥  0 °C — normal
     _CPU_BAND_LOW,        # < 0 °C  — SD card and RAM at risk
 )
 

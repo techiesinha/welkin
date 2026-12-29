@@ -1,5 +1,6 @@
 {
     "name": "adsb",
     "label": "ADS-B decoder bridge",
-    "run_interval_sec": 60
+    "run_interval_sec": 60,
+    "payload_format": "NNN NNN — aircraft seen in last hour (3 digits, zero-padded) SPACE max range km (3 digits, zero-padded). Example: 142 287 = 142 aircraft seen, furthest at 287 km. 000 000 = no decoder running or no data yet."
 }

@@ -209,19 +209,20 @@ truth for available bridges. If the bridge is not running, the payload bytes sho
 
 ## data-pull status string
 
-Every read returns 20 bytes, for example:
+Every read returns 20 bytes. Examples:
 
 ```
- RSG F N 36h 142 287
+ RSG F N 36h 142 287   all good
+!rsg 1 C 03s 000 000   radio down, software down, no GPS, battery critical, CPU critical
 ```
 
-A `!` in the first position means a fault. Read the `RSG` group to find which peripheral: uppercase = ok, lowercase = fault.
+A `!` in the first position means a fault. Read `RSG` to find which peripheral: uppercase = ok, lowercase = fault.
 
 | Group | What it shows |
 |---|---|
 | `RSG` | Radio / Software / GPS |
 | Battery | `0`–`9` (% decile), `F` full, `?` no sensor |
-| CPU temp | `N` normal, `H` elevated, `C` throttling, `L` below 0°C |
+| CPU temp | `L` below 0°C / `N` 0–74°C normal / `H` 75–79°C high / `C` ≥80°C critical |
 | Uptime | 3 chars: `36h`, `04d`, `02W`, etc. |
 | Last 7 bytes | Bridge payload |
 
@@ -229,41 +230,33 @@ A `!` in the first position means a fault. Read the `RSG` group to find which pe
 
 ## How access works
 
-1. Phone writes `username:password` to the BLE auth characteristic. PAM
-   authenticates; role (admin or viewer) is read from Linux group membership.
-2. Admin only: a second BLE write triggers classic Bluetooth PAN, pairs the phone,
-   opens an SSH firewall rule on the BT interface, and stops the BLE service.
-3. SSH is reachable over Bluetooth PAN. BLE and classic BT are mutually exclusive
-   on the combo chip; the BLE service stops while classic BT is active.
-4. Session ends on `logout` (PAM fires teardown) or BT link drop for any reason:
-   phone out of range, BT off, battery dead. NetworkManager dispatcher fires within
-   ~1 second. Both paths run the same teardown: disconnect BT, forget pairing,
-   remove SSH firewall rule, restart BLE.
+1. Open **nRF Connect** on your phone, connect to **WELKIN_XXXXX**, find the
+   `auth` characteristic, and write `username:password` (UTF-8). PAM authenticates;
+   role (admin or viewer) is read from Linux group membership.
+2. Admin only: write anything to the `enable-bt-network` characteristic. The Pi
+   pairs your phone, opens an SSH firewall rule on the BT interface, and stops
+   the BLE service.
+3. SSH over Bluetooth PAN from your phone or laptop:
+   ```bash
+   ssh <ssh-username>@<hostname>.local
+   ```
+4. Session ends on `logout` or BT link drop (phone out of range, BT off, battery
+   dead). Both paths run the same teardown: disconnect BT, forget pairing, remove
+   firewall rule, restart BLE.
 
 ---
 
 ## Access control
 
-Everything under `/opt/welkin/runtime/` is owned `root:welkin-blesvc`, mode `0640`
-(files) / `0750` (directories). `session-teardown.sh` is `0750 root:root` (PAM
-calls it as root). No other account can read or run anything there without `sudo`.
-
-The bridge data directory `/opt/welkin/data/` is `0775 root:welkin-bridge`. The
-bridge service runs as the dedicated `welkin-bridge` system user and group
-(both created automatically at install time). Only `welkin-bridge` can write
-there; the status file itself is `0644` so the runtime service can read it.
-
-Log files at `/var/log/welkin/` are `0660 root:welkin-blesvc`.
-
-SSH is restricted to the admin SSH account only (`AllowUsers` in `sshd_config`).
+SSH is restricted to the admin account only. The BLE service and bridge each run
+as dedicated unprivileged system users with no shell and no sudo access beyond
+the specific commands they need.
 
 ---
 
 ## Releasing a new version
 
-1. Bump the version in two places — both must match or the build fails:
-   - `common/config.json` — `app_version`
-   - `build-deb-package/debian/control` — `Version:`
+1. Bump `app_version` in `common/config.json`.
 
 2. Build the `.deb` (requires `dpkg-deb` and `fakeroot`):
 
@@ -271,7 +264,8 @@ SSH is restricted to the admin SSH account only (`AllowUsers` in `sshd_config`).
    build-deb-package/build-deb.sh
    ```
 
-   Output: `build-deb-package/welkin_<version>_all.deb`
+   Output: `build-deb-package/welkin_<version>_all.deb`. The build script writes
+   the version into `debian/control` automatically.
 
 3. Commit, tag, and push:
 

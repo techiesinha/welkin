@@ -12,12 +12,7 @@ export LC_ALL=C.UTF-8
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _REPO_ROOT="${_SCRIPT_DIR}/.."
 _VERSION="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_version'])" "${_REPO_ROOT}/common/config.json")"
-_CTRL_VERSION="$(grep '^Version:' "${_SCRIPT_DIR}/debian/control" | awk '{print $2}')"
-if [[ "${_VERSION}" != "${_CTRL_VERSION}" ]]; then
-    echo "build-deb.sh: version mismatch — common/config.json says ${_VERSION} but build-deb-package/debian/control says ${_CTRL_VERSION}" >&2
-    echo "Update build-deb-package/debian/control to match common/config.json before building." >&2
-    exit 1
-fi
+sed -i "s/^Version:.*/Version: ${_VERSION}/" "${_SCRIPT_DIR}/debian/control"
 _OUTPUT="${_SCRIPT_DIR}/welkin_${_VERSION}_all.deb"
 _BUILD_DIR="$(mktemp -d)"
 
