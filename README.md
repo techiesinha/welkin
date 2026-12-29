@@ -126,7 +126,7 @@ confirm a password for the BLE account. After that it pauses for BLE verificatio
 
 **Do not type `yes` at the BLE verification prompt until you have confirmed BLE
 access from your phone (see below). After `yes`, WiFi and Ethernet are permanently
-disabled and the provisioning scripts are removed from the device.**
+disabled.**
 
 ---
 
@@ -205,7 +205,7 @@ sudo welkin-bridge enable                # enable and start the bridge service
 welkin status                            # overall view: BLE service, bridge, payload
 ```
 
-The active bridge is set in `bridge/config.json` (`active_bridge` key). Each bridge
+The active bridge is set in `common/decoders/config.json` (`active_decoder_type` key). Each bridge
 lives in its own subdirectory under `bridge/` with a `label` in its own `config.json`.
 `welkin-bridge list` reads that directory structure directly as the single source of
 truth for available bridges. If the bridge is not running, the payload bytes show
@@ -239,7 +239,7 @@ A `!` in the first position means a fault. Read `RSG` to find which peripheral: 
 - Right `NNN` — max detection range in **km**, zero-padded to 3 digits. `287` = 287 km.
 - `000 000` — no ADS-B decoder running, or no data yet.
 
-The time window these numbers cover (e.g. past hour, running total) depends on which stats fields the active decoder config reads — set by `aircraft_field` and `distance_field` in `bridge/adsb/decoder-configs/*.json`. The shipped configs use `last1h`, so by default both numbers reflect the past 60 minutes.
+The time window these numbers cover (e.g. past hour, running total) depends on which stats fields the active decoder config reads — set by `aircraft_field` and `distance_field` in `common/decoders/adsb/*.json`. The shipped configs use `last1h`, so by default both numbers reflect the past 60 minutes.
 
 ---
 
@@ -274,27 +274,14 @@ the specific commands they need.
 
 ## Releasing a new version
 
-1. Bump `app_version` in `common/config.json`.
+Go to **GitHub → Actions → Release → Run workflow**, select the version bump type, enter release notes, and click **Run workflow**. GitHub builds the `.deb` and publishes the release automatically.
 
-2. Build the `.deb` (requires `dpkg-deb` and `fakeroot`):
-
-   ```bash
-   build-deb-package/build-deb.sh
-   ```
-
-   Output: `build-deb-package/welkin_<version>_all.deb`. The build script writes
-   the version into `debian/control` automatically.
-
-3. Commit, tag, and push:
-
-   ```bash
-   git add common/config.json build-deb-package/debian/control
-   git commit -m "Release v<version>"
-   git tag v<version>
-   git push && git push --tags
-   ```
-
-4. On GitHub, go to **Releases** > **Draft a new release**, select the tag, and attach `welkin_<version>_all.deb`.
+| Bump | Example |
+|---|---|
+| `patch` | 1.0.0 → 1.0.1 — bug fixes |
+| `minor` | 1.0.0 → 1.1.0 — new features |
+| `major` | 1.0.0 → 2.0.0 — breaking changes |
+| `none`  | first release — publishes the current version as-is |
 
 ---
 
