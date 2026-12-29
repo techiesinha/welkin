@@ -37,11 +37,12 @@ A headless field device has no business exposing a persistent network stack. The
 
 ## First-time setup
 
-> **Third-party tools:** Raspberry Pi Imager and nRF Connect are independent
-> products not affiliated with or endorsed by this project. They are referenced
-> here only because they are widely available and convenient for setup and testing.
-> Welkin uses standard protocols — any SD card flashing tool and any BLE scanner
-> app that supports GATT characteristic writes will work.
+> **Third-party tools:** Raspberry Pi Imager, nRF Connect, Termius, JuiceSSH,
+> and Prompt are independent products not affiliated with or endorsed by this
+> project. They are referenced here only because they are widely available and
+> convenient for setup and testing. Welkin uses standard protocols — any SD card
+> flashing tool, any BLE scanner app that supports GATT characteristic writes,
+> and any standard SSH client will work.
 
 ### What you need
 
@@ -242,10 +243,13 @@ A `!` in the first position means a fault. Read `RSG` to find which peripheral: 
 2. Admin only: write anything to the `enable-bt-network` characteristic. The Pi
    pairs your phone, opens an SSH firewall rule on the BT interface, and stops
    the BLE service.
-3. SSH over Bluetooth PAN from your phone or laptop:
-   ```bash
-   ssh <ssh-username>@<hostname>.local
-   ```
+3. SSH into the Pi over Bluetooth PAN using any standard SSH client:
+   - **Laptop / desktop**: use the built-in `ssh` command in a terminal
+     ```bash
+     ssh <ssh-username>@<hostname>.local
+     ```
+   - **Phone**: use any SSH client app (e.g. Termius, JuiceSSH on Android,
+     Prompt on iOS). Connect to `<hostname>.local` or the BT PAN IP, port 22.
 4. Session ends on `logout` or BT link drop (phone out of range, BT off, battery
    dead). Both paths run the same teardown: disconnect BT, forget pairing, remove
    firewall rule, restart BLE.
