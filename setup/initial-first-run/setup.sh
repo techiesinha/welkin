@@ -32,8 +32,8 @@
 #     account's password yourself — nothing generates or guesses it.
 #     Stops to let you verify BLE access from a real phone.
 #     Cuts ordinary WiFi/Ethernet (irreversible).
-#     Cleans up this directory — provisioning scripts have no further purpose
-#     once everything is deployed to /opt/welkin.
+#     The setup directory is kept on the device — the playbook is reused
+#     by future package upgrades to apply new system-level changes.
 #
 # Must be run as root.
 
@@ -126,15 +126,7 @@ fi
 "$SCRIPT_DIR/disable-wifi-ethernet.sh"
 
 echo
-echo "=== Cleanup: removing provisioning scripts ==="
-# Every script that matters is now deployed to /opt/welkin/. These
-# initial-first-run scripts have no further purpose on the device.
-rm -rf "$SCRIPT_DIR" \
-    || echo "setup.sh: WARNING: could not fully remove $SCRIPT_DIR — remove it manually once done" >&2
-# The repo checkout in your home directory is also no longer needed.
-# Remove it manually once you are done: rm -rf ~/welkin
-
-echo
 echo "=== Done ==="
 echo "${BLE_ACCOUNT} and ${SSH_ACCOUNT} are set up, and the ordinary network is now disabled."
 echo "From here on, this device is reachable only over Bluetooth."
+echo "The repo checkout in your home directory is no longer needed: rm -rf ~/welkin"
