@@ -62,17 +62,27 @@ ble_service_stop_overhead_sec: 15
 # unlikely to appear on public WiFi — 10.42.0.100/24 is a safe alternative.
 
 # ----- PAM lockout policy (pam_faillock) -----
-faillock_deny: 5
+# faillock_deny is set to match _AUTH_FAIL_BLOCK_THRESHOLD (3) in
+# ble-gatt-service.py. The app-layer rate limiter caps each address at 3 PAM
+# failures within a 60-second window, spaced at least 3 seconds apart — so
+# all 3 failures land within ~8 seconds and therefore within pam_faillock's
+# 30-second fail_interval window. Setting deny=3 means the 3rd PAM failure
+# from one address triggers lockout, which the app layer then also prevents
+# from being repeated (it has already blocked that address). This keeps both
+# defenses reachable and consistent: a deny value higher than
+# _AUTH_FAIL_BLOCK_THRESHOLD would be structurally unreachable from a single
+# MAC, because the app layer's 60-second window would let faillock's 30-second
+# window expire between bursts, resetting faillock's counter before it reaches
+# the higher threshold.
+faillock_deny: 3
 # fail_interval: window in which faillock_deny failures trigger a lockout.
-# Kept in sync with _AUTH_FAIL_WINDOW_S / _AUTH_FAIL_MIN_INTERVAL_S in
-# ble-gatt-service.py — the application-layer rate limiter caps each address
-# at _AUTH_FAIL_BLOCK_THRESHOLD (3) PAM failures per 60 s, so an attacker
-# needs MAC rotation to reach this threshold. The short fail_interval (30 s)
-# means pam_faillock's own counter resets quickly between rotation attempts.
+# Must be >= _AUTH_FAIL_MIN_INTERVAL_S * faillock_deny (3 s × 3 = 9 s) so all
+# failures from one app-layer burst fall within a single faillock window.
+# 30 s comfortably covers the worst-case 8-second burst (3 attempts × 3 s each).
 faillock_fail_interval: 30        # seconds
-# unlock_time reduced from 900 s: even if lockout is triggered, it clears in
-# 30 s. Combined with the app-layer rate limiter, sustained lockout requires
-# active, continuous MAC rotation by an attacker within physical BLE range.
+# unlock_time: how long the lockout lasts. 30 s means even if an attacker with
+# MAC rotation triggers lockout, it clears quickly. Combined with the app-layer
+# 60-second window, the admin can retry after at most 60 s.
 faillock_unlock_time: 30          # seconds
 
 # ----- password quality (pam_pwquality) -----
