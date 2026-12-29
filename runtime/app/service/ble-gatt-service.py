@@ -50,7 +50,7 @@ from app.constants import (                                   # noqa: E402
 from app.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL  # noqa: E402
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
-from app.security.auth import authenticate, get_role  # noqa: E402
+from app.security.auth import authenticate, get_role, check_role_groups_exist  # noqa: E402
 from app.constants import GROUP_ADMIN  # noqa: E402  (also in constants; import directly — not via auth)
 
 # --------------------------------------------------------------------
@@ -76,6 +76,7 @@ if not _PAM_SERVICE_PATH.exists():
         file=_sys.stderr,
     )
     _sys.exit(1)
+_SUDOERS_PATH  = Path(f"/etc/sudoers.d/{APP_NAME.lower()}-ble")
 _LOCK_FILENAME = "ble-gatt-service.lock"
 LOCK_FILE      = _cfg.run_dir / _LOCK_FILENAME
 
@@ -745,8 +746,18 @@ def _setup_logging(cfg: Config) -> None:
       - crash_log → file, ERROR/CRITICAL only (subprocess failures, unrecoverable startup errors)
       - security_log → file, INFO+, no propagation (all auth and session events)
     """
-    cfg.security_log.parent.mkdir(parents=True, exist_ok=True)
-    cfg.crash_log.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        cfg.security_log.parent.mkdir(parents=True, exist_ok=True)
+        cfg.crash_log.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        # Logging is not yet configured — print so the message lands in the
+        # journal via systemd's stderr capture before we exit.
+        print(
+            f"FATAL: cannot create log directory {cfg.security_log.parent}: {exc} — "
+            "run provision.yml before starting this service",
+            file=sys.stderr,
+        )
+        sys.exit(1)
 
     fmt = logging.Formatter(
         "%(asctime)s | %(levelname)s | %(message)s",
@@ -925,6 +936,20 @@ def _gatt_enable_bt_network_write(value: list, options: dict) -> None:
 def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     _setup_logging(_cfg)
     acquire_single_instance_lock()
+
+    # Verify role groups exist before advertising over BLE. Without them the
+    # service starts and looks healthy but silently rejects every login.
+    check_role_groups_exist()
+
+    # Sudoers rule is required for enable-bt-network. Its absence doesn't stop
+    # auth or data-pull, so warn rather than exit — the operator may be doing
+    # a partial bring-up and can still read station status.
+    if not _SUDOERS_PATH.exists():
+        logger.warning(
+            "%s: sudoers file %s not found — enable-bt-network will always fail; "
+            "run provision.yml to create it",
+            BLE_SERVICE, _SUDOERS_PATH,
+        )
 
     try:
         from bluezero import peripheral, adapter  # type: ignore

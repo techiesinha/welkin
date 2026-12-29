@@ -28,6 +28,35 @@ from app.constants import GROUP_ADMIN, GROUP_VIEWER, TEXT_ENCODING  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
+
+def check_role_groups_exist() -> None:
+    """Verify both role groups exist in /etc/group. Call at service startup.
+
+    sys.exit(1) if either group is absent — the entire auth model depends on
+    group membership, so starting without the groups produces a service that
+    advertises over BLE but silently rejects every login attempt.
+    """
+    missing: list[str] = []
+    for group_name in (GROUP_ADMIN, GROUP_VIEWER):
+        try:
+            grp.getgrnam(group_name)
+        except KeyError:
+            missing.append(group_name)
+        except (PermissionError, OSError, UnicodeDecodeError) as exc:
+            logger.critical(
+                "check_role_groups_exist: cannot query group '%s': %s — "
+                "run provision.yml before starting this service",
+                group_name, exc,
+            )
+            sys.exit(1)
+    if missing:
+        logger.critical(
+            "required role groups not found: %s — "
+            "run provision.yml before starting this service",
+            ", ".join(repr(g) for g in missing),
+        )
+        sys.exit(1)
+
 _CREDENTIAL_MAX_BYTES = 256  # hard cap before passing to PAM to prevent DoS via huge input
 
 
