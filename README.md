@@ -37,6 +37,12 @@ A headless field device has no business exposing a persistent network stack. The
 
 ## First-time setup
 
+> **Third-party tools:** Raspberry Pi Imager and nRF Connect are independent
+> products not affiliated with or endorsed by this project. They are referenced
+> here only because they are widely available and convenient for setup and testing.
+> Welkin uses standard protocols — any SD card flashing tool and any BLE scanner
+> app that supports GATT characteristic writes will work.
+
 ### What you need
 
 - Raspberry Pi 3, 4, 5, or Zero 2 W (any model with onboard Bluetooth)
