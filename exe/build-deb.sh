@@ -11,7 +11,7 @@ export LC_ALL=C.UTF-8
 
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 _REPO_ROOT="${_SCRIPT_DIR}/.."
-_VERSION="1.0.0"
+_VERSION="$(grep '^Version:' "${_SCRIPT_DIR}/debian/control" | awk '{print $2}')"
 _OUTPUT="${_SCRIPT_DIR}/welkin_${_VERSION}_all.deb"
 _BUILD_DIR="$(mktemp -d)"
 
