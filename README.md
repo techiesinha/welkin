@@ -207,39 +207,23 @@ truth for available bridges. If the bridge is not running, the payload bytes sho
 
 ---
 
-## data-pull packet format
+## data-pull status string
 
-Every read of the `data-pull` characteristic returns exactly 20 bytes of ASCII text.
-All byte positions are fixed; no framing, no length prefix.
+Every read returns 20 bytes, for example:
 
 ```
-Byte:  1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16  17  18  19  20
-       !   R   S   G       F       N       3   6   h       1   4   2       2   8   7
+ RSG F N 36h 142 287
 ```
 
-| Bytes | Field | Values |
-|---|---|---|
-| 1 | Alert | `!` any fault present / ` ` all normal |
-| 2 | Radio | `R` hardware detected / `r` missing |
-| 3 | Software | `S` process running and fresh / `s` crashed or stale |
-| 4 | GPS | `G` fix acquired / `g` no fix |
-| 5 | — | space |
-| 6 | Battery | `0`–`9` percentage decile / `F` full / `?` no sensor |
-| 7 | — | space |
-| 8 | CPU temp | `L` below 0°C / `N` normal / `H` elevated / `C` throttling |
-| 9 | — | space |
-| 10–12 | Uptime | 3 chars, e.g. `36h`, `04d`, `02W` |
-| 13 | — | space |
-| 14–20 | Bridge payload | 7 bytes written by the active bridge |
+A `!` in the first position means a fault. Read the `RSG` group to find which peripheral: uppercase = ok, lowercase = fault.
 
-Bytes 1–13 are owned by Welkin. Bytes 14–20 are written by the bridge service;
-Welkin reads them blindly with no knowledge of their content.
-
-The alert byte (byte 1) is `!` if any of bytes 2–4 are lowercase, battery is `0` or
-`1`, or CPU is `H` or `C`. Read bytes 2–4 to identify which peripheral has faulted.
-
-Uptime resets to `00s` on each reboot. Units switch automatically:
-`s` seconds → `m` minutes → `h` hours → `d` days → `W` weeks → `M` months → `Y` years.
+| Group | What it shows |
+|---|---|
+| `RSG` | Radio / Software / GPS |
+| Battery | `0`–`9` (% decile), `F` full, `?` no sensor |
+| CPU temp | `N` normal, `H` elevated, `C` throttling, `L` below 0°C |
+| Uptime | 3 chars: `36h`, `04d`, `02W`, etc. |
+| Last 7 bytes | Bridge payload |
 
 ---
 
@@ -269,31 +253,25 @@ bridge service runs as the dedicated `welkin-bridge` system user and group
 (both created automatically at install time). Only `welkin-bridge` can write
 there; the status file itself is `0644` so the runtime service can read it.
 
-Log files at `/var/log/welkin/` are `0660 root:welkin-blesvc`. To read them:
-
-```bash
-sudo welkin logs            # security log — auth outcomes, PAN events
-sudo welkin logs service    # BLE service journal
-sudo welkin logs bridge     # bridge service journal
-```
+Log files at `/var/log/welkin/` are `0660 root:welkin-blesvc`.
 
 SSH is restricted to the admin SSH account only (`AllowUsers` in `sshd_config`).
 
 ---
 
-## Design notes
+## Files and logs
 
-- No credential logic lives in application code. PAM authenticates; Linux groups
-  determine roles.
-- Admin and viewer cannot be authenticated simultaneously; enforced at the auth
-  gate, not by policy.
-- Repeated failed BLE auth attempts are rate-limited at the application layer
-  (minimum interval between attempts, plus a per-address failure cap) before
-  reaching PAM. PAM's own lockout policy is a second, independent backstop.
-  Both layers use the same threshold (3 failures) so both are always reachable.
-- Status file writes are atomic (temp file + rename) with `fdatasync` and
-  directory sync, so a crash between the write and rename never leaves a partial
-  or zero-length payload visible to the runtime.
-- No process runs continuously unless something is actively using it. The BLE
-  service stops while classic BT is active and restarts when it tears down.
-- Every irreversible step requires explicit confirmation. Nothing destructive runs unattended.
+| What | Path |
+|---|---|
+| Runtime config | `/opt/welkin/runtime/config.json` |
+| Common config | `/opt/welkin/common/config.json` |
+| Bridge config | `/opt/welkin/bridge/config.json` |
+| Security log | `/var/log/welkin/runtime-security.log` |
+| Crash log | `/var/log/welkin/runtime-crash.log` |
+| Account audit log | `/var/log/welkin/setup-audit.log` |
+
+```bash
+sudo welkin logs            # security log: auth outcomes, PAN events
+sudo welkin logs service    # BLE service journal
+sudo welkin logs bridge     # bridge service journal
+```
