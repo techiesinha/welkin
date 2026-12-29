@@ -3,7 +3,7 @@
 run.py — bridge launcher for Welkin.
 
 Reads bridge/config.json to find the active bridge, then exec()s into
-that bridge's app/bridge.py, forwarding all arguments unchanged.
+that bridge's bridge.py, forwarding all arguments unchanged.
 Called by welkin-bridge.service and by the welkin CLI.
 """
 import json
@@ -19,7 +19,7 @@ try:
 except Exception as exc:
     sys.exit(f"welkin-bridge: cannot read active bridge from {_CFG}: {exc}")
 
-script = _BRIDGE_DIR / active / "app" / "bridge.py"
+script = _BRIDGE_DIR / active / "bridge.py"
 if not script.exists():
     sys.exit(f"welkin-bridge: active bridge '{active}' not found ({script})")
 
