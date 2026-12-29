@@ -276,7 +276,7 @@ def main() -> None:
         return
 
     common   = _load_json(_COMMON_CFG, "common/config.json")
-    bridge   = _load_json(_BRIDGE_CFG, "bridge/config.json")
+    bridge   = _load_json(_BRIDGE_CFG, "bridge/adsb/config.json")
     decoders = _load_decoders()
 
     if _CFG_KEY_STATUS_FILE not in common:
