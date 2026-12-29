@@ -268,8 +268,18 @@
         dest: "{{ install_dir }}/runtime/"
         owner: root
         group: "{{ ble_service_user }}"
-        mode: "0750"
+        mode: "0640"
         directory_mode: "0750"
+
+    # session-teardown.sh is called directly by PAM as root (pam_exec.so without
+    # seteuid) and must be executable. All other runtime files are data/modules
+    # that Python reads — they need no execute bit.
+    - name: Make session-teardown.sh executable by root
+      ansible.builtin.file:
+        path: "{{ install_dir }}/runtime/app/security/session-teardown.sh"
+        owner: root
+        group: root
+        mode: "0750"
 
     # ------------------------------------------------------------------
     # Password policy (Rule 12) — standard PAM modules, no custom code
@@ -375,7 +385,7 @@
       ansible.builtin.lineinfile:
         path: /etc/pam.d/sshd
         regexp: "pam_exec.*session-teardown"
-        line: "session optional pam_exec.so seteuid {{ install_dir }}/runtime/app/security/session-teardown.sh"
+        line: "session optional pam_exec.so {{ install_dir }}/runtime/app/security/session-teardown.sh"
         state: present
       notify: reload sshd
 
