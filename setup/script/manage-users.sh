@@ -178,11 +178,13 @@ cmd_add_admin() {
     fi
 
     if admin_exists; then
+        log_action ERROR "add-admin: rejected — admin group already has a member (ble=$ble_acct ssh=$ssh_acct)"
         die "at least one account is already in the '$GROUP_ADMIN' group — run 'remove' on the existing admin accounts first (note: group may hold a partial pair if a previous add-admin was interrupted)"
     fi
 
     # BLE auth account: nologin, no sudo, in admin group.
     if account_exists "$ble_acct"; then
+        log_action ERROR "add-admin: rejected — $ble_acct already exists"
         die "$ble_acct already exists"
     fi
     useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_ADMIN" -- "$ble_acct"
@@ -202,6 +204,9 @@ cmd_add_admin() {
             # by useradd --create-home for the SSH account.
             if ! userdel -rf -- "$ssh_acct" 2>/dev/null; then
                 echo "manage-users: WARNING: rollback failed — '$ssh_acct' may still exist. Remove it manually before retrying: welkin remove $ssh_acct" >&2
+                log_action ERROR "add-admin: rollback failed — $ssh_acct may still exist; remove manually"
+            else
+                log_action WARN "add-admin: interrupted — rolled back $ssh_acct"
             fi
         fi
         if [[ "${_ble_acct_created:-0}" -eq 1 ]]; then
@@ -211,6 +216,9 @@ cmd_add_admin() {
             # non-existent directory and could leave the account in place.
             if ! userdel -f -- "$ble_acct" 2>/dev/null; then
                 echo "manage-users: WARNING: rollback failed — '$ble_acct' may still be in the '$GROUP_ADMIN' group. Remove it manually before retrying: welkin remove $ble_acct" >&2
+                log_action ERROR "add-admin: rollback failed — $ble_acct still in $GROUP_ADMIN group; remove manually before retrying"
+            else
+                log_action WARN "add-admin: interrupted — rolled back $ble_acct"
             fi
         fi
     ' INT TERM EXIT
