@@ -121,10 +121,11 @@ admin_exists() {
 is_admin_account() {
     # Returns true if account is part of the admin pair:
     # - BLE admin: member of GROUP_ADMIN
-    # - SSH admin: member of sudo group (only the admin SSH account gets sudo)
-    local account="$1"
+    # - SSH admin: matches AllowUsers in sshd_config (set once during provisioning)
+    local account="$1" ssh_admin=""
     getent group -- "$GROUP_ADMIN" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | grep -qx -- "$account" && return 0
-    id -nG -- "$account" 2>/dev/null | tr ' ' '\n' | grep -qx sudo && return 0
+    ssh_admin="$(grep '^AllowUsers ' /etc/ssh/sshd_config 2>/dev/null | awk '{print $2}')"
+    [[ -n "$ssh_admin" && "$account" == "$ssh_admin" ]] && return 0
     return 1
 }
 
