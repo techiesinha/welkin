@@ -227,7 +227,7 @@ A `!` in the first position means a fault. Read `RSG` to find which peripheral: 
 | Field | What it shows |
 |---|---|
 | `R` / `r` | **Radio** — SDR USB dongle detected by the OS (`lsusb`). `r` = hardware missing or not recognised. |
-| `S` / `s` | **Software** — ADS-B decoder process running AND its stats file written within the last 90 s. `s` = process dead or stats stale (decoder hung). |
+| `S` / `s` | **Software** — configured decoder process running AND its stats file written within the last 90 s. `s` = process dead or stats stale (decoder hung). Process name and stats file are set in `runtime/config.json` (`decoder_process`, `decoder_status_file`). |
 | `G` / `g` | **GPS** — GPS module has a valid fix. `g` = no fix (just started, obstructed sky, or module fault). |
 | Battery | `0`–`9` (% decile), `F` full, `?` no sensor |
 | CPU temp | `L` below 0°C / `N` 0–74°C normal / `H` 75–79°C high / `C` ≥80°C critical |
