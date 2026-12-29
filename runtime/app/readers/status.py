@@ -15,22 +15,13 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from app.constants import STATUS_LENGTH as _STATUS_LENGTH
+from app.constants import STATUS_LENGTH as _STATUS_LENGTH, STATUS_FALLBACK as _FALLBACK_BYTES
 
 logger = logging.getLogger(__name__)
 
 _ASCII_PRINTABLE_MIN:    int   = ord(' ')   # 0x20 — first printable ASCII character
 _ASCII_PRINTABLE_MAX:    int   = ord('~')   # 0x7E — last printable ASCII character
 
-# Fallback when status_file is missing, unreadable, or malformed.
-# 'XXXXXXX' rather than '000 000' — zeros look like valid data (aircraft
-# count zero, range zero) and would be indistinguishable from a writer that
-# ran and genuinely found nothing. X is unambiguously "no data yet".
-_FALLBACK_BYTES: bytes = b"XXXXXXX"
-if len(_FALLBACK_BYTES) != _STATUS_LENGTH:
-    raise ValueError(
-        f"_FALLBACK_BYTES must be exactly {_STATUS_LENGTH} bytes to match STATUS_LENGTH"
-    )
 
 def read(status_file: Path) -> bytes:
     try:

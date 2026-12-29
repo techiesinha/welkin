@@ -371,6 +371,17 @@ USER_DESC_UUID: Final[str] = "00002901-0000-1000-8000-00805f9b34fb"
 # Never return 0 bytes — the BLE protocol contract is exactly 20 bytes always.
 # ---------------------------------------------------------------------------
 
+# STATUS_FILE fallback — returned by status.py when the file is missing,
+# unreadable, or malformed. 'X' is the same sentinel used in PACKET_ERROR:
+# not a valid protocol value, so the reader can clearly distinguish
+# "no writer has run yet" from valid data that happens to be zero.
+# Length is verified against STATUS_LENGTH at import time below.
+STATUS_FALLBACK: Final[bytes] = b"XXXXXXX"
+if len(STATUS_FALLBACK) != STATUS_LENGTH:
+    raise ValueError(
+        f"STATUS_FALLBACK must be exactly {STATUS_LENGTH} bytes to match STATUS_LENGTH"
+    )
+
 PACKET_ERROR: Final[bytes] = b"!XXX X X XXX XXX XXX"
 if len(PACKET_ERROR) != PACKET_LENGTH:
     raise ValueError(
