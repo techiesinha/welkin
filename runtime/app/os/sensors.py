@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 _CPU_TEMP_PATH    = Path("/sys/class/thermal/thermal_zone0/temp")
 _UPTIME_PATH      = Path("/proc/uptime")
 _USB_DEVICES_PATH = Path("/sys/bus/usb/devices")
+_PROC_PATH        = Path("/proc")  # process list; each numeric subdirectory is a PID
+_PROC_COMM_FILE   = "comm"         # filename inside /proc/<pid>/ containing the process name
 
 _GPS_SENTENCE_TIMEOUT_S  = 5         # max wait for a valid GPGGA sentence
 _GPS_SERIAL_ENCODING     = "ascii"   # NMEA sentences are 7-bit ASCII by spec
@@ -74,11 +76,11 @@ def process_running(name: str) -> bool:
     are well under that limit.
     """
     try:
-        for entry in Path("/proc").iterdir():
+        for entry in _PROC_PATH.iterdir():
             if not entry.name.isdigit():
                 continue
             try:
-                if (entry / "comm").read_text().strip() == name:
+                if (entry / _PROC_COMM_FILE).read_text().strip() == name:
                     return True
             except OSError:
                 pass

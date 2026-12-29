@@ -52,7 +52,8 @@ from app.os.custom_commands import (                        # noqa: E402
 _LOCK_FILENAME = "bt_pan.lock"
 # How long to poll for the lock before giving up. Normal bt_pan.py operations
 # (up/down/logout) each take at most ~90s. 2× that is a reasonable upper bound.
-_LOCK_ACQUIRE_TIMEOUT_S = 180
+_LOCK_ACQUIRE_TIMEOUT_S  = 180
+_LOCK_POLL_INTERVAL_S    = 0.1   # seconds between flock(LOCK_NB) retry attempts
 
 
 def _setup_logging(cfg: Config) -> None:
@@ -113,7 +114,7 @@ def main() -> None:
             if time.monotonic() >= _lock_deadline:
                 os.close(lock_fd)
                 _die(f"cannot acquire operation lock within {_LOCK_ACQUIRE_TIMEOUT_S}s — a previous bt_pan.py call may be stuck")
-            time.sleep(0.1)
+            time.sleep(_LOCK_POLL_INTERVAL_S)
 
     if cmd == BT_PAN_CMD_UP:
         if len(args) != 2:

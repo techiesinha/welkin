@@ -218,6 +218,18 @@
         group: root
         mode: "0755"
 
+    # Create runtime/ explicitly before run_dir so Ansible does not fall through
+    # to makedirs() defaults (0755 root:root) for the intermediate directory.
+    # Without this, ansible.builtin.file on run_dir creates the intermediate
+    # /opt/welkin/runtime/ with the umask default instead of the intended 0750.
+    - name: Ensure runtime directory exists with correct ownership
+      ansible.builtin.file:
+        path: "{{ install_dir }}/runtime"
+        state: directory
+        owner: root
+        group: "{{ ble_service_user }}"
+        mode: "0750"
+
     # Both runtime apps (ble-gatt-service, bt_pan) and setup scripts
     # write to /var/log/welkin/. Created here because /var/log/ is
     # root-owned (755) — only root can create entries inside it, so the
@@ -756,7 +768,7 @@
           # gaining root, breaking the bt_pan.py call entirely.
           PrivateTmp=true
           ProtectSystem=strict
-          ReadWritePaths=/var/log/welkin {{ run_dir }} /run/faillock
+          ReadWritePaths=/var/log/welkin {{ run_dir }} /run/faillock /run/sudo/ts
           ProtectHome=true
           ProtectKernelTunables=true
           ProtectKernelModules=true
