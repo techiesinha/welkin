@@ -149,7 +149,12 @@ try_remove_one() {
     # (b) The account still exists (e.g. active session). Plain userdel also fails.
     #     Report the error so the operator knows a manual retry is needed.
     if err="$(userdel -- "$acct" 2>&1)"; then
-        # userdel -r left the account in place; plain userdel removed it. Home dir gone.
+        # userdel -r left the account in place; plain userdel removed it.
+        # Home dir was NOT removed — warn if it still exists on disk.
+        if [[ -n "$home_dir" && -d "$home_dir" ]]; then
+            echo "manage-users: WARNING: '$acct' removed but home directory '$home_dir' was not deleted (userdel -r failed). Remove it manually: rm -rf '$home_dir'" >&2
+            log_action WARN "remove: deleted $acct but home directory $home_dir not removed — delete manually"
+        fi
         return 0
     fi
     if echo "$err" | grep -qi "does not exist"; then

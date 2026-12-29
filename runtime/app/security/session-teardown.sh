@@ -41,7 +41,7 @@ _DEFAULT_NMCLI_DOWN_TIMEOUT=10  # must match nmcli_down_timeout in config.json
 _BT_LOGOUT_TIMEOUT=$(python3 - "${_CONFIG}" "${_BT_DOWN_CMD_SLOTS}" "${_BT_DOWN_NMCLI_SLOTS}" "${_BT_DOWN_MARGIN}" "${_LOCK_WAIT_BUDGET_S}" << 'PYEOF'
 import json, sys
 try:
-    with open(sys.argv[1]) as f:
+    with open(sys.argv[1], encoding="utf-8") as f:
         c = json.load(f)
     print(int(sys.argv[5]) + c['bt_cmd_timeout'] * int(sys.argv[2]) + c['nmcli_down_timeout'] * int(sys.argv[3]) + int(sys.argv[4]))
 except Exception:
