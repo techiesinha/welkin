@@ -65,6 +65,10 @@ _REJECT_PAIRINGS_MAX_ROGUE = 2
 # _IPTABLES_TIMEOUT: iptables operates on in-kernel tables — no network round-trip.
 # 5s is generous for a local kernel call; it allows for a briefly loaded system.
 _IPTABLES_TIMEOUT = 5
+# INSERT position "1" places the allow rule at the top of the INPUT chain, before any DROP.
+_IPTABLES_INSERT_POS = "1"
+# POSIX convention: -1 as a sentinel meaning "fd has been closed; skip double-close in finally."
+_FD_CLOSED: int = -1
 
 # Module-level logger; _setup_logging() in bt_pan.py adds the FileHandler after cfg is loaded.
 logger = logging.getLogger("welkin.bt-pan")
@@ -145,7 +149,7 @@ def _write_state_atomically(path: Path, content: str) -> None:
         os.write(fd, content.encode(TEXT_ENCODING))
         os.fdatasync(fd)   # flush to storage before rename; prevents stale state on power loss
         os.close(fd)
-        fd = -1  # prevent double-close in finally
+        fd = _FD_CLOSED  # prevent double-close in finally
         os.replace(tmp, path)
         # fsync the directory entry so the rename itself survives a power loss
         dir_fd = os.open(str(path.parent), os.O_RDONLY)
@@ -161,7 +165,7 @@ def _write_state_atomically(path: Path, content: str) -> None:
             pass
         raise
     finally:
-        if fd != -1:
+        if fd != _FD_CLOSED:
             try:
                 os.close(fd)
             except OSError:
@@ -225,7 +229,7 @@ _IPTABLES = "/usr/sbin/iptables"
 
 def _iptables_open(iface: str, port: int) -> bool:
     try:
-        result = run([_IPTABLES, "-I", "INPUT", "1", "-i", iface,
+        result = run([_IPTABLES, "-I", "INPUT", _IPTABLES_INSERT_POS, "-i", iface,
                       "-p", "tcp", "--dport", str(port), "-j", "ACCEPT"],
                      capture_output=True, timeout=_IPTABLES_TIMEOUT, env=_LC_ENV)
         if result.returncode != 0:

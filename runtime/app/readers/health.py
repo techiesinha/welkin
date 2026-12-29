@@ -44,7 +44,8 @@ _MILLIDEGREES_PER_DEGREE = 1000  # sysfs reports temperature in millidegrees C
 _MIN_UPTIME_SECONDS      = 0     # /proc/uptime is non-negative; clamp any unexpected negative float
 _UPTIME_FIELD_LEN        = 3     # uptime field is always exactly 3 characters (Rule 17)
 _UPTIME_NUMBER_WIDTH     = 2     # numeric part of the uptime string (2 digits + 1 unit char = 3)
-_UPTIME_FALLBACK         = "00s" # returned when /proc/uptime is unreadable
+_UPTIME_UNIT_SECONDS     = "s"   # unit suffix for the seconds display band (must be 1 char)
+_UPTIME_FALLBACK         = f"{'0' * _UPTIME_NUMBER_WIDTH}{_UPTIME_UNIT_SECONDS}"  # "00s"
 if len(_UPTIME_FALLBACK) != _UPTIME_FIELD_LEN:
     raise ValueError(
         f"_UPTIME_FALLBACK must be exactly {_UPTIME_FIELD_LEN} chars to match the fixed uptime field"
@@ -60,17 +61,26 @@ def _check_software(process: str, status_file: Path, max_age: int) -> constants.
     process_ok = sensors.process_running(process)
     if not process_ok:
         return constants.SOFTWARE_DOWN
-    # File age uses wall-clock time (Rule 15: clock may be unreliable after a long
-    # power-off). Treat a stale or unreadable file as a warning but not a hard failure
-    # when the process is confirmed running — a wrong clock is indistinguishable from
-    # a genuinely stale file, and a running process will keep writing.
     age = sensors.file_age_seconds(status_file)
-    if age is None or age >= max_age:
+    if age is None:
+        # Clock is behind the file's mtime — genuinely indeterminate (Rule 15).
+        # A running process continues writing stats.json; treat as UP rather than
+        # incorrectly flagging a healthy decoder whose file mtime is in the future.
         logger.warning(
-            "_check_software: process '%s' running but stats file appears stale "
-            "(age=%s, max=%ds) — reporting UP; clock may be unreliable per Rule 15",
-            process, f"{age:.0f}s" if age is not None else "unavailable", max_age,
+            "_check_software: process '%s' running but stats file mtime is in the future "
+            "(clock may be behind per Rule 15) — reporting UP",
+            process,
         )
+        return constants.SOFTWARE_UP
+    if age >= max_age:
+        # Clock is ahead of the file — it IS stale. A hung or deadlocked process
+        # keeps /proc/<pid>/comm alive but stops writing stats.json; this is the
+        # definitive signal that the decoder has effectively crashed (Rule 17).
+        logger.warning(
+            "_check_software: process '%s' running but stats file is stale (%ds >= max %ds) — reporting DOWN",
+            process, int(age), max_age,
+        )
+        return constants.SOFTWARE_DOWN
     return constants.SOFTWARE_UP
 
 
@@ -94,7 +104,7 @@ def _read_uptime() -> str:
 
     w = _UPTIME_NUMBER_WIDTH
     if seconds < _MINUTE:
-        return f"{seconds:0{w}d}s"
+        return f"{seconds:0{w}d}{_UPTIME_UNIT_SECONDS}"
     if seconds < _HOUR:
         return f"{seconds // _MINUTE:0{w}d}m"
     if seconds < _DAY:

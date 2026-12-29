@@ -127,6 +127,9 @@ _SUBPROCESS_BT_DOWN_TIMEOUT = (
 
 ENABLE_BT_SCRIPT = Path(__file__).resolve().parent.parent / "os" / "bt_pan.py"
 
+# Sentinel passed to os.ftruncate() to clear the lock file before writing the PID.
+_LOCK_FILE_TRUNCATE_SIZE: int = 0
+
 # Full path to sudo — the same pattern as _SYSTEMCTL in custom_commands.py.
 _SUDO = "/usr/bin/sudo"
 
@@ -167,7 +170,7 @@ def acquire_single_instance_lock() -> None:
             BLE_SERVICE, LOCK_FILE, BLE_SERVICE,
         )
         sys.exit(1)
-    os.ftruncate(lock_fd, 0)
+    os.ftruncate(lock_fd, _LOCK_FILE_TRUNCATE_SIZE)
     os.write(lock_fd, str(os.getpid()).encode(TEXT_ENCODING))
     # fd intentionally leaked: closing it would release the flock. File
     # descriptors are OS-level resources; Python's GC of the local variable
@@ -378,18 +381,24 @@ class _HealthWorker(threading.Thread):
 
     def run(self) -> None:
         _signalled = False
-        while not self._stop.is_set():
-            try:
-                packet = reader.read(self._cfg)
-                with self._lock:
-                    self._packet = packet
-            except Exception:
-                logger.warning("health worker: read failed", exc_info=True)
-            finally:
-                if not _signalled:
-                    self._ready.set()
-                    _signalled = True
-            self._stop.wait(self._REFRESH_INTERVAL_S)
+        try:
+            while not self._stop.is_set():
+                try:
+                    packet = reader.read(self._cfg)
+                    with self._lock:
+                        self._packet = packet
+                except Exception:
+                    logger.warning("health worker: read failed", exc_info=True)
+                finally:
+                    if not _signalled:
+                        self._ready.set()
+                        _signalled = True
+                self._stop.wait(self._REFRESH_INTERVAL_S)
+        finally:
+            if not _signalled:
+                # stop() was called before the first loop iteration ever ran.
+                # Unblock wait_initial() so main() does not hang for the full timeout.
+                self._ready.set()
 
     def stop(self) -> None:
         self._stop.set()
@@ -549,30 +558,35 @@ def handle_disconnect(device_addr: str) -> None:
     """On BLE disconnect, tear down this device's BT session if one is active, then wipe in-memory state."""
     device_addr = normalize_device_identifier(device_addr)
     _had_bt_network = sessions.take_bt_network_up(device_addr)
-    if _had_bt_network:
-        try:
-            subprocess.run(
-                [_SUDO, str(ENABLE_BT_SCRIPT), BT_PAN_CMD_LOGOUT],
-                check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
-                timeout=_SUBPROCESS_BT_DOWN_TIMEOUT,
-            )
-        except subprocess.TimeoutExpired:
-            logger.error("enable-bt-network logout timed out for device=%s — NM dispatcher will clean up", device_addr)
-            _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: timeout)", device_addr)
-        except subprocess.CalledProcessError as exc:
-            logger.error("enable-bt-network logout failed for device=%s: %s", device_addr, exc.stderr)
-            _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: subprocess error)", device_addr)
-        except FileNotFoundError as exc:
-            logger.error("enable-bt-network logout: cannot exec sudo for device=%s: %s", device_addr, exc)
-            _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: sudo not found)", device_addr)
+    try:
+        if _had_bt_network:
+            try:
+                subprocess.run(
+                    [_SUDO, str(ENABLE_BT_SCRIPT), BT_PAN_CMD_LOGOUT],
+                    check=True, capture_output=True, text=True, encoding=TEXT_ENCODING,
+                    timeout=_SUBPROCESS_BT_DOWN_TIMEOUT,
+                )
+            except subprocess.TimeoutExpired:
+                logger.error("enable-bt-network logout timed out for device=%s — NM dispatcher will clean up", device_addr)
+                _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: timeout)", device_addr)
+            except subprocess.CalledProcessError as exc:
+                logger.error("enable-bt-network logout failed for device=%s: %s", device_addr, exc.stderr)
+                _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: subprocess error)", device_addr)
+            except FileNotFoundError as exc:
+                logger.error("enable-bt-network logout: cannot exec sudo for device=%s: %s", device_addr, exc)
+                _security_logger.error("BLE disconnect: device=%s (bt_network_up — teardown FAILED: sudo not found)", device_addr)
+            else:
+                _security_logger.info("BLE disconnect: device=%s (bt_network_up — torn down)", device_addr)
         else:
-            _security_logger.info("BLE disconnect: device=%s (bt_network_up — torn down)", device_addr)
-    else:
-        # Either the session had no BT network up, or the session was already
-        # cleared by a concurrent handle_disconnect call (double-call is safe —
-        # sessions.clear() below is a no-op when the slot is already gone).
-        logger.info("BLE disconnect: device=%s (no active BT network — session cleared)", device_addr)
-    sessions.clear(device_addr)
+            # Either the session had no BT network up, or the session was already
+            # cleared by a concurrent handle_disconnect call (double-call is safe —
+            # sessions.clear() below is a no-op when the slot is already gone).
+            logger.info("BLE disconnect: device=%s (no active BT network — session cleared)", device_addr)
+    finally:
+        # Always clear the session slot, even if the subprocess raised an unexpected
+        # OSError (e.g. PermissionError from a sudoers misconfiguration). Without the
+        # finally, a leaked slot would permanently reduce MAX_BLE_CONNECTIONS capacity.
+        sessions.clear(device_addr)
 
 
 # --------------------------------------------------------------------
@@ -752,7 +766,10 @@ def _on_device_properties_changed(
     if not path:
         logger.warning("_on_device_properties_changed: disconnect event with empty device path — ignoring")
         return
-    handle_disconnect(path)
+    try:
+        handle_disconnect(path)
+    except Exception:
+        logger.error("_on_device_properties_changed: handle_disconnect raised for path=%s", path, exc_info=True)
 
 
 def _setup_disconnect_watcher(bus: Any) -> None:

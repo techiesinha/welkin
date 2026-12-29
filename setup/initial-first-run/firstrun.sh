@@ -70,10 +70,9 @@ ansible-playbook -i localhost, -c local "$SCRIPT_DIR/provision.yml" \
     --skip-tags account-setup
 
 # Mark complete so setup.sh and re-runs of firstrun.sh skip this phase.
-# /opt/welkin/ is created by the playbook above; mkdir -p guards the rare case
-# where the playbook failed before creating it (prevents a confusing touch error
-# that would obscure the real playbook failure on re-run).
-mkdir -p "$(dirname "$FIRSTRUN_DONE_FLAG")"
+# /opt/welkin/ is created by the playbook above. If ansible-playbook failed,
+# set -e already exited before this line — the done-flag is only written after
+# a fully successful playbook run.
 touch "$FIRSTRUN_DONE_FLAG"
 
 echo

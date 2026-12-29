@@ -142,11 +142,20 @@ try_remove_one() {
     if userdel -r -- "$acct" 2>/dev/null; then
         return 0
     fi
-    # userdel -r failed (e.g. home dir has open files). Fall back to plain
-    # userdel which removes the account but leaves the home directory on disk.
+    # userdel -r failed. Two distinct cases:
+    # (a) The account entry was removed but the home dir deletion failed (e.g. EBUSY).
+    #     Plain userdel will now return "user does not exist" — that is not a real
+    #     error; the account is gone. Emit the orphaned-home warning and succeed.
+    # (b) The account still exists (e.g. active session). Plain userdel also fails.
+    #     Report the error so the operator knows a manual retry is needed.
     if err="$(userdel -- "$acct" 2>&1)"; then
+        # userdel -r left the account in place; plain userdel removed it. Home dir gone.
+        return 0
+    fi
+    if echo "$err" | grep -qi "does not exist"; then
+        # userdel -r removed the account entry but could not delete the home dir.
         if [[ -n "$home_dir" && -d "$home_dir" ]]; then
-            echo "manage-users: WARNING: '$acct' removed but home directory '$home_dir' was not deleted (userdel -r failed). Remove it manually: rm -rf '$home_dir'" >&2
+            echo "manage-users: WARNING: '$acct' removed but home directory '$home_dir' was not deleted (userdel -r partial failure). Remove it manually: rm -rf '$home_dir'" >&2
             log_action WARN "remove: deleted $acct but home directory $home_dir not removed — delete manually"
         fi
         return 0
@@ -217,6 +226,7 @@ cmd_add_admin() {
             log_action INFO "add-admin: $ssh_acct already existed — added to sudo"
             echo "Reused existing $ssh_acct (added to sudo)."
         fi
+        _ble_acct_created=0  # Both accounts committed — stop all rollback
     else
         useradd --create-home --shell /bin/bash -G sudo -- "$ssh_acct"
         _ssh_acct_created=1
