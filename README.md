@@ -23,9 +23,9 @@ Nothing reaches SSH without first authenticating over BLE.
 
 ## What Welkin does not do
 
-Welkin has no knowledge of the ADS-B receiver, decoder, GPS, or any other hardware running alongside it. It checks their health (SDR present, decoder alive, GPS locked) for the status byte but does not control or configure any of them.
+Welkin has no knowledge of the application hardware running alongside it. It checks peripheral health for the status packet but does not control or configure any of it.
 
-The 20-byte `data-pull` characteristic is a go/no-go health check only. Full data access happens over SSH once BT PAN is up. No custom mobile app is required or will ever be built — nRF Connect is the reference BLE client.
+The 20-byte `data-pull` characteristic is a health snapshot only. Full data access happens over SSH once BT PAN is up. No custom mobile app is required or will ever be built — nRF Connect is the reference BLE client.
 
 ---
 
@@ -118,7 +118,6 @@ disabled and the provisioning scripts are removed from the device.**
 While `welkin setup` is waiting at the verification prompt:
 
 1. Open **nRF Connect** → Scanner tab → start scanning → look for **WELKIN_XXXXX**
-   (five uppercase characters unique to this device's hardware serial number)
 2. Tap **Connect**
 3. Expand the custom GATT service → find the **`auth`** characteristic (the one
    with a Write flag — do not use the `enable-bt-network` characteristic)
@@ -176,28 +175,61 @@ sudo welkin set-ssh-admin <new-ssh-account>
 
 ## Bridge
 
-The bridge reads stats from a data source and writes the aircraft count and max
-range into the `data-pull` characteristic every 60 seconds. It runs as a background
-service, enabled by default. Only one bridge can be active at a time; the default is
-the ADS-B bridge. Disabling the bridge turns it off completely.
+The bridge reads stats from an external data source and writes a 7-byte payload into
+the last bytes of the `data-pull` characteristic every 60 seconds. It runs as a
+background service, enabled by default. Only one bridge can be active at a time.
+Disabling the bridge turns it off completely.
 
 ```bash
 welkin-bridge list                       # list available bridges and which is active
 welkin-bridge status                     # show active bridge and current payload
-sudo welkin-bridge select <name>         # switch active bridge (adsb, satellite, …)
+sudo welkin-bridge select <name>         # switch active bridge
 sudo welkin-bridge disable               # stop and disable the bridge service
 sudo welkin-bridge enable                # enable and start the bridge service
-welkin status                            # overall view: BLE service, bridge, decoder, payload
+welkin status                            # overall view: BLE service, bridge, payload
 ```
 
-The active bridge is set in `bridge/config.json` (`active_bridge` key, default `adsb`).
-Each bridge lives in its own subdirectory under `bridge/` with a `label` in its own
-`config.json` — `bridge/adsb/` for ADS-B, `bridge/satellite/` for a future receiver,
-and so on. `welkin-bridge list` reads that directory structure directly as the single
-source of truth for available bridges.
+The active bridge is set in `bridge/config.json` (`active_bridge` key). Each bridge
+lives in its own subdirectory under `bridge/` with a `label` in its own `config.json`.
+`welkin-bridge list` reads that directory structure directly as the single source of
+truth for available bridges. If the bridge is not running, the payload bytes show
+`000 000`.
 
-If no supported decoder is running, the ADS-B bridge writes `000 000` automatically —
-the `data-pull` characteristic always returns a valid payload.
+---
+
+## data-pull packet format
+
+Every read of the `data-pull` characteristic returns exactly 20 bytes of ASCII text.
+All byte positions are fixed — no framing, no length prefix.
+
+```
+Byte:  1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16  17  18  19  20
+       !   R   S   G       F       N       3   6   h       1   4   2       2   8   7
+```
+
+| Bytes | Field | Values |
+|---|---|---|
+| 1 | Alert | `!` any fault present / ` ` all normal |
+| 2 | Radio | `R` hardware detected / `r` missing |
+| 3 | Software | `S` process running and fresh / `s` crashed or stale |
+| 4 | GPS | `G` fix acquired / `g` no fix |
+| 5 | — | space |
+| 6 | Battery | `0`–`9` percentage decile / `F` full / `?` no sensor |
+| 7 | — | space |
+| 8 | CPU temp | `L` below 0°C / `N` normal / `H` elevated / `C` throttling |
+| 9 | — | space |
+| 10–12 | Uptime | 3 chars — e.g. `36h`, `04d`, `02W` |
+| 13 | — | space |
+| 14–20 | Bridge payload | 7 bytes written by the active bridge |
+
+Bytes 1–13 are owned by Welkin. Bytes 14–20 are written by the bridge service and
+read blindly by the runtime — Welkin has no knowledge of their content.
+
+The alert byte (byte 1) is `!` if any of bytes 2–4 are lowercase, battery is `0` or
+`1`, or CPU is `H` or `C`. Read bytes 2–4 to identify which peripheral has faulted.
+
+Uptime resets to `00s` on each reboot. Units switch automatically:
+`s` seconds → `m` minutes → `h` hours → `d` days → `W` weeks → `M` months → `Y` years.
 
 ---
 
