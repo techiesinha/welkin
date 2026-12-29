@@ -214,8 +214,8 @@
         path: "{{ install_dir }}/data"
         state: directory
         owner: root
-        group: root
-        mode: "0755"
+        group: "welkin-bridge"
+        mode: "0775"
 
     # Pre-create the status file so any bridge process can overwrite it without
     # needing directory write access (0755 root:root above allows only root to
@@ -296,6 +296,16 @@
         path: "{{ install_dir }}/runtime/app/security/session-teardown.sh"
         owner: root
         group: root
+        mode: "0750"
+
+    # bt_pan.py is invoked via sudo using its shebang — the kernel requires at
+    # least one execute bit to honour the shebang line. Without it, sudo returns
+    # ENOEXEC and every enable-bt-network and logout call fails.
+    - name: Make bt_pan.py executable by root
+      ansible.builtin.file:
+        path: "{{ install_dir }}/runtime/app/os/bt_pan.py"
+        owner: root
+        group: "{{ ble_service_user }}"
         mode: "0750"
 
     # ------------------------------------------------------------------

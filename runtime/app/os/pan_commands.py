@@ -58,10 +58,14 @@ _MAC_SEP = ":"   # standard MAC octet separator; stripped when building nmcli co
 _BLUETOOTHCTL_DEVICES_MAC_FIELD  = 1   # zero-indexed position of the MAC in each output line
 _BLUETOOTHCTL_DEVICES_MIN_FIELDS = 2   # minimum field count needed to safely access the MAC field
 # Maximum rogue devices cleaned up per pairing window. Each device costs 2 bt_cmd_timeout
-# slots (untrust + remove). Exported (no leading underscore) so ble-gatt-service.py can
-# import it and derive its _BT_UP_ROGUE_CLEANUP_SLOTS programmatically instead of
-# duplicating the number 2.
+# slots (untrust + remove). Exported so ble-gatt-service.py can derive its
+# _BT_UP_ROGUE_CLEANUP_SLOTS without duplicating the literal.
 REJECT_PAIRINGS_MAX_ROGUE = 2
+# How long bt_pan.py polls for the operation lock before giving up. Exported so callers
+# (ble-gatt-service.py, session-teardown.sh) can include this in their outer subprocess
+# timeout budgets — the lock-wait period must be covered or the caller kills bt_pan.py
+# mid-wait and leaves PAN state inconsistent.
+LOCK_ACQUIRE_TIMEOUT_S = 180
 
 # _IPTABLES_TIMEOUT: iptables operates on in-kernel tables — no network round-trip.
 # 5s is generous for a local kernel call; it allows for a briefly loaded system.
