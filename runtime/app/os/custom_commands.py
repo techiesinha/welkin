@@ -145,12 +145,14 @@ def _read_state_value(key: str, path: Path) -> str:
 def _write_state_atomically(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name)
+    _replaced = False  # True once os.replace succeeds; tmp no longer exists after that point
     try:
         os.write(fd, content.encode(TEXT_ENCODING))
         os.fdatasync(fd)   # flush to storage before rename; prevents stale state on power loss
         os.close(fd)
         fd = _FD_CLOSED  # prevent double-close in finally
         os.replace(tmp, path)
+        _replaced = True  # tmp is gone; path is now the committed state file
         # fsync the directory entry so the rename itself survives a power loss
         dir_fd = os.open(str(path.parent), os.O_RDONLY)
         try:
@@ -159,10 +161,14 @@ def _write_state_atomically(path: Path, content: str) -> None:
             os.close(dir_fd)
     except Exception:
         logger.error("_write_state_atomically: failed to write state file %s", path, exc_info=True)
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        if not _replaced:
+            # tmp still exists under its temp name — remove it.
+            # If _replaced is True, os.replace already renamed tmp → path, so there
+            # is nothing to unlink; attempting os.unlink(tmp) would raise FileNotFoundError.
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         raise
     finally:
         if fd != _FD_CLOSED:
