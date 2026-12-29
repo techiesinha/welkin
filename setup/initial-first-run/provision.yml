@@ -54,6 +54,7 @@
   connection: local
   become: true
   vars_files:
+    - ../../common/config.json
     - ../config.yml
   vars:
     # Computed from the playbook path — cannot live in config.yml.

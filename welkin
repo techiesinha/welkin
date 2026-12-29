@@ -1,0 +1,205 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
+#
+# welkin — single entry point for the Welkin station.
+#
+# Usage:
+#   welkin setup                        One-time provisioning (requires sudo)
+#   welkin add-viewer  <account>        Add a viewer BLE account
+#   welkin add-admin   <ble> <ssh>      Add an admin account pair
+#   welkin remove      <account>        Remove an account permanently
+#   welkin disable     <account>        Temporarily lock an account
+#   welkin enable      <account>        Unlock a disabled account
+#   welkin reset-password <account>     Reset an account password
+#   welkin --version                    Print version and exit
+
+set -euo pipefail
+export LC_ALL=C.UTF-8
+
+_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+_COMMON_CFG="/opt/welkin/common/config.json"
+if [[ ! -f "${_COMMON_CFG}" ]]; then
+    _COMMON_CFG="${_SCRIPT_DIR}/common/config.json"
+fi
+
+# --version must work even if other paths are unavailable; check before loading
+# the remaining config so a missing runtime/ does not block the version print.
+if [[ "${1:-}" == "--version" ]]; then
+    _version="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_version'])" "${_COMMON_CFG}" 2>/dev/null || echo 'unknown')"
+    _appname="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_name'])" "${_COMMON_CFG}" 2>/dev/null || echo 'Welkin')"
+    echo "${_appname} v${_version}"
+    exit 0
+fi
+
+_VERSION="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_version'])" "${_COMMON_CFG}")"
+_APP_NAME="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_name'])" "${_COMMON_CFG}")"
+
+# Resolve paths — works both from the repo and when installed as a package.
+if [[ -d "/opt/welkin/setup" ]]; then
+    _BASE="/opt/welkin/setup"
+else
+    _BASE="${_SCRIPT_DIR}/setup"
+fi
+_SETUP_SCRIPT="${_BASE}/initial-first-run/setup.sh"
+_MANAGE_USERS="${_BASE}/script/manage-users.sh"
+
+if [[ -d "/opt/welkin/bridge" ]]; then
+    _BRIDGE_BASE="/opt/welkin/bridge"
+else
+    _BRIDGE_BASE="${_SCRIPT_DIR}/bridge"
+fi
+_BRIDGE_SCRIPT="${_BRIDGE_BASE}/app/bridge.py"
+
+_RUNTIME_CFG="/opt/welkin/runtime/config.json"
+if [[ ! -f "${_RUNTIME_CFG}" ]]; then
+    _RUNTIME_CFG="${_SCRIPT_DIR}/runtime/config.json"
+fi
+_SECURITY_LOG="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['security_log'])" "${_RUNTIME_CFG}" 2>/dev/null || echo '/var/log/welkin/runtime-security.log')"
+_AUDIT_LOG="/var/log/welkin/setup-audit.log"
+
+# Account name validation — same rule as setup.sh (_ACCOUNT_RE) and manage-users.sh (NAME_RE).
+# All three must be updated together if the naming rules change.
+_ACCOUNT_RE='^[a-z][a-z0-9_-]{0,31}$'
+
+_usage() {
+    echo "${_APP_NAME} v${_VERSION}"
+    echo ""
+    echo "Usage: welkin <command> [args]"
+    echo ""
+    echo "Provisioning (run once, requires sudo):"
+    echo "  setup                           Provision this device"
+    echo ""
+    echo "Account management (requires sudo):"
+    echo "  add-viewer  <account>           Add a viewer BLE account"
+    echo "  add-admin   <ble> <ssh>         Add an admin account pair"
+    echo "  remove      <account>           Remove an account permanently"
+    echo "  disable     <account>           Temporarily lock an account"
+    echo "  enable      <account>           Unlock a disabled account"
+    echo "  reset-password <account>        Reset an account password"
+    echo "  set-ssh-admin  <account>        Update SSH AllowUsers to this account"
+    echo ""
+    echo "Bridge:"
+    echo "  bridge list                     List supported decoders and running status"
+    echo "  bridge status                   Show active decoder and current payload"
+    echo "  bridge enable                   Enable and start the bridge service"
+    echo "  bridge disable                  Stop and disable the bridge service"
+    echo ""
+    echo "Logs (follow mode — Ctrl-C to exit):"
+    echo "  logs                            Security log (auth, role decisions, PAN events)"
+    echo "  logs service                    BLE service journal"
+    echo "  logs bridge                     Bridge service journal"
+    echo ""
+    echo "Other:"
+    echo "  status                          Overall system status"
+    echo "  --version                       Print version and exit"
+}
+
+case "${1:-}" in
+    setup)
+        if [[ ! -f "${_SETUP_SCRIPT}" ]]; then
+            echo "welkin: device is already provisioned — setup scripts have been removed"
+            exit 0
+        fi
+        exec "${_SETUP_SCRIPT}" "${@:2}"
+        ;;
+    add-viewer|add-admin|remove|disable|enable|reset-password)
+        exec "${_MANAGE_USERS}" "$@"
+        ;;
+    bridge)
+        case "${2:-}" in
+            list)
+                exec python3 "${_BRIDGE_SCRIPT}" --list
+                ;;
+            status)
+                exec python3 "${_BRIDGE_SCRIPT}" --status
+                ;;
+            enable)
+                [[ "$EUID" -ne 0 ]] && echo "welkin bridge enable: requires sudo" >&2 && exit 1
+                systemctl enable welkin-bridge
+                systemctl start welkin-bridge
+                echo "Bridge enabled and started."
+                ;;
+            disable)
+                [[ "$EUID" -ne 0 ]] && echo "welkin bridge disable: requires sudo" >&2 && exit 1
+                systemctl disable --now welkin-bridge
+                echo "Bridge stopped and disabled."
+                ;;
+            "")
+                echo "welkin bridge: missing subcommand" >&2
+                echo "  welkin bridge list     List supported decoders" >&2
+                echo "  welkin bridge status   Show active decoder and current payload" >&2
+                echo "  welkin bridge enable   Enable and start the bridge (requires sudo)" >&2
+                echo "  welkin bridge disable  Stop and disable the bridge (requires sudo)" >&2
+                exit 1
+                ;;
+            *)
+                echo "welkin bridge: unknown subcommand '${2}'" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+    logs)
+        case "${2:-}" in
+            ""|security)
+                exec tail -f "${_SECURITY_LOG}"
+                ;;
+            service)
+                exec journalctl -u welkin-ble -f
+                ;;
+            bridge)
+                exec journalctl -u welkin-bridge -f
+                ;;
+            *)
+                echo "welkin logs: unknown log '${2}'" >&2
+                echo "  welkin logs            Security log (default)" >&2
+                echo "  welkin logs service    BLE service journal" >&2
+                echo "  welkin logs bridge     Bridge service journal" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+    status)
+        echo "${_APP_NAME} v${_VERSION}"
+        echo ""
+        _ble="$(systemctl is-active welkin-ble 2>/dev/null || echo 'unknown')"
+        _bridge="$(systemctl is-active welkin-bridge 2>/dev/null || echo 'unknown')"
+        echo "  BLE service:  ${_ble}"
+        echo "  Bridge:       ${_bridge}"
+        echo ""
+        python3 "${_BRIDGE_SCRIPT}" --status
+        ;;
+    set-ssh-admin)
+        [[ -z "${2:-}" ]] && echo "welkin set-ssh-admin: account name required" >&2 && exit 1
+        [[ "$EUID" -ne 0 ]] && echo "welkin set-ssh-admin: requires sudo" >&2 && exit 1
+        if ! [[ "${2}" =~ $_ACCOUNT_RE ]]; then
+            echo "welkin set-ssh-admin: invalid account name '${2}'" >&2
+            exit 1
+        fi
+        if ! grep -q "^AllowUsers " /etc/ssh/sshd_config; then
+            echo "welkin set-ssh-admin: 'AllowUsers' line not found in sshd_config — cannot update" >&2
+            exit 1
+        fi
+        sed -i "s/^AllowUsers .*/AllowUsers ${2}/" /etc/ssh/sshd_config
+        systemctl reload ssh
+        mkdir -p "$(dirname "${_AUDIT_LOG}")"
+        _LOG_TS="$(python3 -c "
+import json, sys, datetime
+c = json.load(open(sys.argv[1]))
+fmt = c.get('log_timestamp_fmt', '%Y-%m-%dT%H:%M:%S')
+print(datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).strftime(fmt))
+" "${_COMMON_CFG}" 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%S')"
+        printf '%s | INFO | set-ssh-admin: SSH AllowUsers updated to %s\n' \
+            "${_LOG_TS}" "${2}" >> "${_AUDIT_LOG}"
+        echo "SSH admin updated to '${2}'."
+        ;;
+    "")
+        _usage
+        exit 0
+        ;;
+    *)
+        echo "welkin: unknown command '${1}'" >&2
+        echo "Run 'welkin' for usage." >&2
+        exit 1
+        ;;
+esac

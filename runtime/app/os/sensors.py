@@ -24,7 +24,7 @@ _USB_DEVICES_PATH = Path("/sys/bus/usb/devices")
 _PROC_PATH        = Path("/proc")  # process list; each numeric subdirectory is a PID
 _PROC_COMM_FILE   = "comm"         # filename inside /proc/<pid>/ containing the process name
 
-_FILE_AGE_UNREADABLE: float = float("inf")  # returned when stat() fails; always >= any max_age threshold
+FILE_AGE_UNREADABLE: float = float("inf")  # returned when stat() fails; always >= any max_age threshold
 
 _GPS_SENTENCE_TIMEOUT_S  = 5         # max wait for a valid GPGGA sentence
 _GPS_SERIAL_ENCODING     = "ascii"   # NMEA sentences are 7-bit ASCII by spec
@@ -36,7 +36,7 @@ _GPGGA_NO_FIX            = "0"      # fix quality value meaning "invalid / no fi
 
 def read_cpu_millidegrees() -> int | None:
     try:
-        return int(_CPU_TEMP_PATH.read_text().strip())
+        return int(_CPU_TEMP_PATH.read_text(encoding=TEXT_ENCODING).strip())
     except Exception:
         logger.warning("read_cpu_millidegrees: failed to read %s", _CPU_TEMP_PATH, exc_info=True)
         return None
@@ -44,7 +44,7 @@ def read_cpu_millidegrees() -> int | None:
 
 def read_uptime_seconds() -> float | None:
     try:
-        return float(_UPTIME_PATH.read_text().split()[0])
+        return float(_UPTIME_PATH.read_text(encoding=TEXT_ENCODING).split()[0])
     except Exception:
         logger.warning("read_uptime_seconds: failed to read %s", _UPTIME_PATH, exc_info=True)
         return None
@@ -59,8 +59,8 @@ def usb_device_present(usb_id: str) -> bool:
     try:
         for device_dir in _USB_DEVICES_PATH.iterdir():
             try:
-                vid = (device_dir / "idVendor").read_text().strip()
-                pid = (device_dir / "idProduct").read_text().strip()
+                vid = (device_dir / "idVendor").read_text(encoding=TEXT_ENCODING).strip()
+                pid = (device_dir / "idProduct").read_text(encoding=TEXT_ENCODING).strip()
                 if vid.lower() == vendor_id.lower() and pid.lower() == product_id.lower():
                     return True
             except OSError:
@@ -82,7 +82,7 @@ def process_running(name: str) -> bool:
             if not entry.name.isdigit():
                 continue
             try:
-                if (entry / _PROC_COMM_FILE).read_text().strip() == name:
+                if (entry / _PROC_COMM_FILE).read_text(encoding=TEXT_ENCODING).strip() == name:
                     return True
             except OSError:
                 pass
@@ -98,7 +98,7 @@ def file_age_seconds(path: Path) -> float | None:
     Returns:
         float >= 0  — normal age
         None        — clock is behind the file's mtime (Rule 15 indeterminate case; treat conservatively as UP)
-        _FILE_AGE_UNREADABLE (float("inf")) — file cannot be stat'd (missing / permission error);
+        FILE_AGE_UNREADABLE (float("inf")) — file cannot be stat'd (missing / permission error);
                       always >= any max_age threshold, so callers that compare age >= max_age
                       will treat this as DOWN without a special case.
     """
@@ -110,9 +110,12 @@ def file_age_seconds(path: Path) -> float | None:
             # staleness check as inconclusive rather than incorrectly reporting 0s age.
             return None
         return age
+    except FileNotFoundError:
+        logger.debug("file_age_seconds: %s not found", path)
+        return FILE_AGE_UNREADABLE
     except OSError:
         logger.warning("file_age_seconds: cannot stat %s", path, exc_info=True)
-        return _FILE_AGE_UNREADABLE
+        return FILE_AGE_UNREADABLE
 
 
 _GPS_READ_CHUNK             = 64      # bytes per os.read() call; balances latency vs syscall overhead

@@ -1,13 +1,10 @@
 {
-    "app_name": "WELKIN",
     "ble_service": "welkin-ble",
     "sdr_usb_id": "0bda:2838",
     "decoder_process": "readsb",
     "decoder_status_file": "/run/readsb/stats.json",
     "decoder_status_max_age": 90,
-    "_note_gps_device": "USB serial paths are not stable across enumeration order. If the GPS appears at ttyUSB1 add a udev rule: SUBSYSTEM=='tty', ATTRS{idVendor}=='<VID>', ATTRS{idProduct}=='<PID>', SYMLINK+='welkin-gps' and set gps_device to /dev/welkin-gps.",
     "gps_device": "/dev/ttyUSB0",
-    "status_file": "/opt/welkin/data/status",
     "security_log": "/var/log/welkin/runtime-security.log",
     "crash_log": "/var/log/welkin/runtime-crash.log",
     "run_dir": "/opt/welkin/runtime/run",
@@ -17,13 +14,10 @@
     "pan_conn_prefix": "welkin-pan",
     "pan_static_ip": "192.168.44.44/24",
     "bt_cmd_timeout": 10,
-    "_note_bt_discoverable_timeout": "Value 0 means 'never timeout' in BlueZ (infinite discoverable window). Keep this non-zero; bt_pan.py turns discoverable off explicitly after pairing anyway.",
     "bt_discoverable_timeout": 30,
     "bt_pair_timeout": 30,
     "bt_trust_timeout": 10,
     "bt_connect_timeout": 30,
     "nmcli_up_timeout": 30,
-    "nmcli_down_timeout": 10,
-    "_note_log_timestamp_fmt": "No trailing Z or %Z: the Pi has no reliable clock (Rule 15) so timestamps are not guaranteed UTC. Treat all log timestamps as best-effort only.",
-    "log_timestamp_fmt": "%Y-%m-%dT%H:%M:%S"
+    "nmcli_down_timeout": 10
 }

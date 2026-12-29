@@ -1,0 +1,7 @@
+{
+    "name": "readsb",
+    "process_names": ["readsb"],
+    "stats_file": "/run/readsb/stats.json",
+    "aircraft_field": ["last1h", "aircraft"],
+    "distance_field": ["last1h", "max_distance"]
+}

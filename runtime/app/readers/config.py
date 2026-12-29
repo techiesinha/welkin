@@ -18,7 +18,8 @@ from typing import NamedTuple
 
 from app.constants import TEXT_ENCODING
 
-_CONFIG_FILE = Path(__file__).resolve().parent.parent.parent / "config.json"
+_CONFIG_FILE  = Path(__file__).resolve().parents[2] / "config.json"
+_COMMON_FILE  = Path(__file__).resolve().parents[3] / "common" / "config.json"
 
 
 class Config(NamedTuple):
@@ -29,7 +30,7 @@ class Config(NamedTuple):
     decoder_status_file:    Path
     decoder_status_max_age: int
     gps_device:             Path
-    status_file:            Path
+    status_file:            Path  # from common/config.json
     security_log:           Path
     crash_log:              Path
     run_dir:                Path
@@ -124,7 +125,7 @@ def _require_abspath(data: dict, key: str) -> Path:
 def _require_strftime_fmt(data: dict, key: str) -> str:
     val = _require_str(data, key)
     try:
-        datetime.datetime.now().strftime(val)
+        datetime.datetime(2000, 1, 1, 0, 0, 0).strftime(val)
     except ValueError as exc:
         print(f"config.json: '{key}' is not a valid strftime format: {exc}", file=sys.stderr)
         sys.exit(1)
@@ -165,6 +166,15 @@ def _require_cidr(data: dict, key: str) -> str:
 
 def load() -> Config:
     try:
+        common = json.loads(_COMMON_FILE.read_text(encoding=TEXT_ENCODING))
+    except FileNotFoundError:
+        print(f"common/config.json not found at {_COMMON_FILE}", file=sys.stderr)
+        sys.exit(1)
+    except json.JSONDecodeError as exc:
+        print(f"common/config.json is not valid JSON: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    try:
         data = json.loads(_CONFIG_FILE.read_text(encoding=TEXT_ENCODING))
     except FileNotFoundError:
         print(f"config.json not found at {_CONFIG_FILE}", file=sys.stderr)
@@ -174,14 +184,14 @@ def load() -> Config:
         sys.exit(1)
 
     return Config(
-        app_name                = _require_str(data, "app_name"),
+        app_name                = _require_str(common, "app_name"),
         ble_service             = _require_str(data, "ble_service"),
         sdr_usb_id              = _require_usb_id(data, "sdr_usb_id"),
         decoder_process         = _require_process_name(data, "decoder_process"),
         decoder_status_file     = _require_abspath(data, "decoder_status_file"),
         decoder_status_max_age  = _require_positive_int(data, "decoder_status_max_age"),
         gps_device              = _require_abspath(data, "gps_device"),
-        status_file             = _require_abspath(data, "status_file"),
+        status_file             = _require_abspath(common, "status_file"),
         security_log            = _require_abspath(data, "security_log"),
         crash_log               = _require_abspath(data, "crash_log"),
         run_dir                 = _require_abspath(data, "run_dir"),
@@ -197,5 +207,5 @@ def load() -> Config:
         bt_connect_timeout      = _require_positive_int(data, "bt_connect_timeout"),
         nmcli_up_timeout        = _require_positive_int(data, "nmcli_up_timeout"),
         nmcli_down_timeout      = _require_positive_int(data, "nmcli_down_timeout"),
-        log_timestamp_fmt       = _require_strftime_fmt(data, "log_timestamp_fmt"),
+        log_timestamp_fmt       = _require_strftime_fmt(common, "log_timestamp_fmt"),
     )

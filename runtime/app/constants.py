@@ -14,17 +14,27 @@ Requires Python 3.11+ (Raspberry Pi OS Bookworm).
 
 from __future__ import annotations
 
+import json as _json
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Final, Literal, TypeAlias
 
-from app.locale.locale_en import CHAR_AUTHENTICATE, CHAR_STATION_STATUS, CHAR_ADMIN_SSH
+from common.constants import TEXT_ENCODING, STATUS_LENGTH as _STATUS_LENGTH_CHECK, GROUP_ADMIN, GROUP_VIEWER  # noqa: E402
+from common.locale.locale_en import CHAR_AUTHENTICATE, CHAR_STATION_STATUS, CHAR_ADMIN_SSH  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
 # Application identity
 # ---------------------------------------------------------------------------
-APP_VERSION: Final[str] = "1.0.0"
+def _read_app_version() -> str:
+    p = Path(__file__).resolve().parents[2] / "common" / "config.json"
+    try:
+        return _json.loads(p.read_text(encoding=TEXT_ENCODING))["app_version"]
+    except Exception:
+        return "unknown"
+
+APP_VERSION: Final[str] = _read_app_version()
 
 # ---------------------------------------------------------------------------
 # BLE packet code types — strict Literal aliases, one per byte position.
@@ -237,16 +247,6 @@ ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
 })
 
 
-# ---------------------------------------------------------------------------
-# Text encoding — BLE packet bytes, log files, subprocess output.
-#
-# "utf-8" is the only tested value. Changing this affects every
-# bytes.encode/decode and subprocess text= call across the entire runtime.
-# Accepted values: any IANA charset name Python's codec supports — but do
-# not change without end-to-end testing on real hardware.
-# ---------------------------------------------------------------------------
-
-TEXT_ENCODING: Final[str] = "utf-8"
 
 
 # ---------------------------------------------------------------------------
@@ -258,24 +258,24 @@ MAC_RE: Final = re.compile(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$')
 
 
 # ---------------------------------------------------------------------------
-# Role group names — Linux group names created by the Ansible playbook.
-# These map 1-to-1 with the group_admin / group_viewer vars in config.yml.
-# All role checks import from here; never hardcode the string "admin"/"viewer"
-# elsewhere (Rule 18).
+# Role group names — single source is common/config.json via common.constants.
+# Imported above and re-exported here so existing `from app.constants import
+# GROUP_ADMIN` calls throughout the runtime do not need to change.
 # ---------------------------------------------------------------------------
 
-GROUP_ADMIN:  Final[str] = "admin"
-GROUP_VIEWER: Final[str] = "viewer"
+# GROUP_ADMIN and GROUP_VIEWER are imported from common.constants above.
 
 
 # ---------------------------------------------------------------------------
 # BLE packet layout — fixed byte counts.
-# Shared between reader.py (assembly) and status.py (STATUS_FILE read).
+# STATUS_LENGTH is the bridge file size; imported from common.constants (single
+# source shared with bridge/app/bridge.py). PACKET_LENGTH and HEALTH_LENGTH are
+# runtime-only and defined here.
 # ---------------------------------------------------------------------------
 
 PACKET_LENGTH: Final[int] = 20   # total bytes in every data-pull response
 HEALTH_LENGTH: Final[int] = 13   # bytes 1-13: Welkin owns entirely
-STATUS_LENGTH: Final[int] =  7   # bytes 14-20: STATUS_FILE owns
+STATUS_LENGTH: Final[int] = _STATUS_LENGTH_CHECK   # bytes 14-20: STATUS_FILE owns (from common.constants)
 if HEALTH_LENGTH + STATUS_LENGTH != PACKET_LENGTH:
     raise ValueError(
         f"HEALTH_LENGTH ({HEALTH_LENGTH}) + STATUS_LENGTH ({STATUS_LENGTH}) "
@@ -349,7 +349,7 @@ BT_NETWORK_CHAR: Final[_GattChar] = _GattChar(
 USER_DESC_UUID: Final[str] = "00002901-0000-1000-8000-00805f9b34fb"
 
 
-# Auth characteristic read responses live in app.locale.locale_en —
+# Auth characteristic read responses live in common.locale.locale_en —
 # import from there, not here. Protocol-level GATT wiring (UUIDs, packet bytes)
 # lives here; user-visible display strings live in locale_en.
 
