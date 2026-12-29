@@ -353,36 +353,23 @@ USER_DESC_UUID: Final[str] = "00002901-0000-1000-8000-00805f9b34fb"
 # Error packet — returned by the data-pull characteristic when the reader
 # fails (RuntimeError from reader.py or unauthenticated read path).
 #
-# Exactly 20 bytes, fixed-space layout (Rule 17):
-#   byte 1      = "!" alert
-#   bytes 2-4   = "XXX" radio/software/gps — X is not a valid protocol value,
-#                 so any client can distinguish this from a live status packet
-#   byte 5      = " "
-#   byte 6      = "X" battery
-#   byte 7      = " "
-#   byte 8      = "X" cpu
-#   byte 9      = " "
-#   bytes 10-12 = "XXX" uptime
-#   byte 13     = " "
-#   bytes 14-16 = "XXX" aircraft
-#   byte 17     = " "
-#   bytes 18-20 = "XXX" range
+# Exactly 20 X bytes. X is not a valid value in any field's Literal type,
+# so any client can instantly distinguish this from a live status packet.
+# All 20 bytes identical — no partial structure to maintain or misalign.
 #
 # Never return 0 bytes — the BLE protocol contract is exactly 20 bytes always.
 # ---------------------------------------------------------------------------
 
 # STATUS_FILE fallback — returned by status.py when the file is missing,
-# unreadable, or malformed. 'X' is the same sentinel used in PACKET_ERROR:
-# not a valid protocol value, so the reader can clearly distinguish
-# "no writer has run yet" from valid data that happens to be zero.
-# Length is verified against STATUS_LENGTH at import time below.
-STATUS_FALLBACK: Final[bytes] = b"XXXXXXX"
+# unreadable, or malformed. Same X sentinel as PACKET_ERROR: not a valid
+# protocol value, unambiguously meaning "no writer has run yet".
+STATUS_FALLBACK: Final[bytes] = b"X" * STATUS_LENGTH
 if len(STATUS_FALLBACK) != STATUS_LENGTH:
     raise ValueError(
         f"STATUS_FALLBACK must be exactly {STATUS_LENGTH} bytes to match STATUS_LENGTH"
     )
 
-PACKET_ERROR: Final[bytes] = b"!XXX X X XXX XXX XXX"
+PACKET_ERROR: Final[bytes] = b"X" * PACKET_LENGTH
 if len(PACKET_ERROR) != PACKET_LENGTH:
     raise ValueError(
         f"PACKET_ERROR must be exactly {PACKET_LENGTH} bytes to match PACKET_LENGTH"
