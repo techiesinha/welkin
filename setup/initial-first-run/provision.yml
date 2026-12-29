@@ -731,6 +731,12 @@
           Defaults!{{ install_dir }}/runtime/app/os/bt_pan.py !requiretty
           {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/runtime/app/os/bt_pan.py up *, {{ install_dir }}/runtime/app/os/bt_pan.py down *, {{ install_dir }}/runtime/app/os/bt_pan.py logout
 
+    - name: Compute bt_logout_timeout from runtime/config.json
+      vars:
+        _runtime_cfg: "{{ lookup('file', repo_setup_dir ~ '/../runtime/config.json') | from_json }}"
+      ansible.builtin.set_fact:
+        bt_logout_timeout: "{{ 180 + (_runtime_cfg.bt_cmd_timeout | int) * 5 + (_runtime_cfg.nmcli_down_timeout | int) * 3 + 20 }}"
+
     - name: Install {{ app_name | lower }}-ble systemd unit
       ansible.builtin.copy:
         dest: /etc/systemd/system/{{ app_name | lower }}-ble.service
@@ -881,10 +887,20 @@
           conn="$(awk -F'=' '$1=="conn"{print substr($0,length("conn")+2)}' "$STATE_FILE")"
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
 
-          # Covers bt_pan.py's full down sequence (_BT_DOWN_CMD_SLOTS * bt_cmd_timeout
-          # + _BT_DOWN_NMCLI_SLOTS * nmcli_down_timeout + margin) with a fixed ceiling.
-          # Must stay in sync with _SUBPROCESS_BT_DOWN_TIMEOUT in ble-gatt-service.py.
-          _BT_LOGOUT_TIMEOUT={{ bt_logout_timeout }}
+          # Covers bt_pan.py's full down sequence (lock-wait + cmd slots × bt_cmd_timeout
+          # + nmcli slots × nmcli_down_timeout + margin). Read dynamically from config.json
+          # so it stays in sync when timeouts change there; falls back to defaults on error.
+          # Slot counts must match _BT_DOWN_CMD_SLOTS/_BT_DOWN_NMCLI_SLOTS/_BT_DOWN_MARGIN
+          # and _LOCK_ACQUIRE_TIMEOUT_S in ble-gatt-service.py / bt_pan.py.
+          _BT_DOWN_CMD_SLOTS=5
+          _BT_DOWN_NMCLI_SLOTS=3
+          _BT_DOWN_MARGIN=20
+          _LOCK_WAIT_BUDGET_S=180
+          _DEFAULT_BT_CMD_TIMEOUT=10
+          _DEFAULT_NMCLI_DOWN_TIMEOUT=10
+          _CONFIG="{{ install_dir }}/runtime/config.json"
+          _BT_LOGOUT_TIMEOUT=$(python3 -c "import json,sys;c=json.load(open(sys.argv[1],encoding='utf-8'));print(${_LOCK_WAIT_BUDGET_S}+c['bt_cmd_timeout']*${_BT_DOWN_CMD_SLOTS}+c['nmcli_down_timeout']*${_BT_DOWN_NMCLI_SLOTS}+${_BT_DOWN_MARGIN})" "$_CONFIG" 2>/dev/null) || true
+          [[ "$_BT_LOGOUT_TIMEOUT" =~ ^[0-9]+$ ]] || _BT_LOGOUT_TIMEOUT=$(( _LOCK_WAIT_BUDGET_S + _DEFAULT_BT_CMD_TIMEOUT * _BT_DOWN_CMD_SLOTS + _DEFAULT_NMCLI_DOWN_TIMEOUT * _BT_DOWN_NMCLI_SLOTS + _BT_DOWN_MARGIN ))
 
           logger -t "welkin-pan-hook" -p user.info "PAN '$conn' went down — running bt_pan.py logout"
           timeout "$_BT_LOGOUT_TIMEOUT" /usr/bin/python3 "{{ install_dir }}/runtime/app/os/bt_pan.py" logout \
