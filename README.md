@@ -93,6 +93,14 @@ without changing any other part of the system.
 
 ## Files
 
+- **`exe/welkin`** — the single entry point for all operator interactions.
+  `welkin setup` provisions the device (one-time). `welkin add-viewer`,
+  `welkin add-admin`, `welkin remove`, `welkin disable`, `welkin enable`,
+  and `welkin reset-password` manage accounts after provisioning. Run
+  `welkin` with no arguments for the full usage list. `welkin --version`
+  prints the version. When installed as a package, available system-wide
+  as `welkin`. When running from the repo, invoke as `exe/welkin`.
+
 - **`runtime/app/service/ble-gatt-service.py`** — the BLE GATT server. Handles
   PAM authentication, role lookup, and the dead-man's switch teardown on
   BLE disconnect. Exposes three characteristics: `auth` (write),
@@ -237,7 +245,7 @@ cd ~/welkin
 ### Step 4 — run setup
 
 ```bash
-sudo ./setup/initial-first-run/setup.sh
+sudo exe/welkin setup
 ```
 
 The script prompts for two account names and then runs everything. Here is the
@@ -381,7 +389,7 @@ more involved than the standard path above.
    ```bash
    ssh <username>@<hostname>.local
    cd ~/welkin
-   sudo ./setup/initial-first-run/setup.sh
+   sudo exe/welkin setup
    ```
 
    It will prompt for account names and skip Phase 1 (already done).
@@ -418,13 +426,20 @@ ordinary networking, mount the SD card on a laptop and either:
 
 ```bash
 # Add a viewer (BLE auth only, no SSH)
-sudo /opt/welkin/setup/script/manage-users.sh add-viewer <account>
+sudo welkin add-viewer <account>
 
 # Add an admin (requires a BLE auth account and an SSH account)
-sudo /opt/welkin/setup/script/manage-users.sh add-admin <ble-account> <ssh-account>
+sudo welkin add-admin <ble-account> <ssh-account>
 
 # Remove an account permanently (run twice for an admin pair)
-sudo /opt/welkin/setup/script/manage-users.sh remove <account>
+sudo welkin remove <account>
+
+# Temporarily lock / unlock an account
+sudo welkin disable <account>
+sudo welkin enable <account>
+
+# Reset a password
+sudo welkin reset-password <account>
 ```
 
 Account names can be anything valid on Linux (`[a-z][a-z0-9_-]{0,31}`).
@@ -439,9 +454,10 @@ sudo systemctl reload ssh
 
 ## Access control
 
-Everything under `/opt/welkin/` is owned by `root`, group `welkin-blesvc`, with no
-permissions for anyone else (`0750` for directories and scripts, `0770` for the
-log and run directories). In practice this means:
+Everything under `/opt/welkin/runtime/` is owned by `root`, group `welkin-blesvc`,
+with no permissions for anyone else (`0750` for directories, `0640` for files,
+`0750` for `session-teardown.sh` which PAM calls directly). Log and run
+directories are `0770 root:welkin-blesvc`. In practice this means:
 
 | Account | Can see scripts? | Can run scripts? |
 |---|---|---|
