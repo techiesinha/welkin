@@ -118,6 +118,16 @@ admin_exists() {
     [[ -n "$members" ]]
 }
 
+is_admin_account() {
+    # Returns true if account is part of the admin pair:
+    # - BLE admin: member of GROUP_ADMIN
+    # - SSH admin: member of sudo group (only the admin SSH account gets sudo)
+    local account="$1"
+    getent group -- "$GROUP_ADMIN" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | grep -qx -- "$account" && return 0
+    id -nG -- "$account" 2>/dev/null | tr ' ' '\n' | grep -qx sudo && return 0
+    return 1
+}
+
 # Hands off entirely to passwd — no credential handling in this script (Rule 2).
 set_password_interactive() {
     local account="$1"
@@ -286,12 +296,9 @@ cmd_remove() {
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
     fi
-    # Warn if removing one half of an admin account pair: the remaining half
-    # will still exist in the admin group (or as a dangling sudo account),
-    # which may be confusing. The operator should remove both halves.
-    if getent group -- "$GROUP_ADMIN" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | grep -qx -- "$account"; then
-        echo "manage-users: WARNING: '$account' is a member of the '$GROUP_ADMIN' group." >&2
-        echo "manage-users: If this is one half of an admin pair, also remove the other account." >&2
+    if is_admin_account "$account"; then
+        log_action ERROR "remove: rejected — '$account' is an admin account; use reset-password to change credentials"
+        die "'$account' is an admin account and cannot be removed — use 'reset-password $account' to change its password"
     fi
     if try_remove_one "$account"; then
         log_action INFO "remove: deleted $account"
@@ -306,6 +313,10 @@ cmd_disable() {
     validate_account "$account"
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
+    fi
+    if is_admin_account "$account"; then
+        log_action ERROR "disable: rejected — '$account' is an admin account; use reset-password to change credentials"
+        die "'$account' is an admin account and cannot be disabled — use 'reset-password $account' to change its password"
     fi
     current_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
     if [[ "${current_hash:0:1}" == "!" ]]; then
