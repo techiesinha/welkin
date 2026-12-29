@@ -296,10 +296,15 @@ cmd_remove() {
 }
 
 cmd_disable() {
-    local account="$1"
+    local account="$1" current_hash=""
     validate_account "$account"
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
+    fi
+    current_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
+    if [[ "${current_hash:0:1}" == "!" ]]; then
+        echo "Account '$account' is already disabled — no change made."
+        exit 0
     fi
     usermod -L -- "$account"
     log_action INFO "disable: locked $account"
@@ -320,7 +325,7 @@ cmd_enable() {
     # or '*' (no-login placeholder). The unlock will appear to succeed but PAM
     # will still reject any login attempt.
     shadow_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
-    if [[ -z "$shadow_hash" || "$shadow_hash" == "!" || "$shadow_hash" == "*" || "$shadow_hash" == "!!" ]]; then
+    if [[ -z "$shadow_hash" || "${shadow_hash:0:1}" == "!" || "$shadow_hash" == "*" ]]; then
         echo "manage-users: WARNING: '$account' has no usable password hash (shadow field: '${shadow_hash:-empty}'). Run 'reset-password $account' to set one." >&2
         log_action WARN "enable: unlocked $account but no usable password hash (shadow: '${shadow_hash:-empty}') — run reset-password"
     fi
