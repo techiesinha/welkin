@@ -22,6 +22,11 @@ from app.locale.locale_en import CHAR_AUTHENTICATE, CHAR_STATION_STATUS, CHAR_AD
 
 
 # ---------------------------------------------------------------------------
+# Application identity
+# ---------------------------------------------------------------------------
+APP_VERSION: Final[str] = "1.0.0"
+
+# ---------------------------------------------------------------------------
 # BLE packet code types — strict Literal aliases, one per byte position.
 #
 # Using Literal means mypy/pyright rejects any attempt to pass the wrong

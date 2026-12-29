@@ -41,6 +41,7 @@ from typing import Any, Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from app.constants import (                                   # noqa: E402
+    APP_VERSION,
     TEXT_ENCODING, MAC_RE,
     HASH_ROUNDS, SUFFIX_LENGTH,
     SERVICE_UUID, AUTH_CHAR, DATA_PULL_CHAR, BT_NETWORK_CHAR,
@@ -52,6 +53,12 @@ from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, check_role_groups_exist  # noqa: E402
 from app.constants import GROUP_ADMIN  # noqa: E402  (also in constants; import directly — not via auth)
+
+# --version must be handled before config loads — config.json may be absent
+# on a fresh system and --version should always work.
+if len(sys.argv) == 2 and sys.argv[1] == "--version":
+    print(f"Welkin-Runtime v{APP_VERSION}")
+    sys.exit(0)
 
 # --------------------------------------------------------------------
 # Config and derived constants
