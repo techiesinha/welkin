@@ -40,6 +40,12 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
+_VERSION="1.0.0"
+if [[ "${1:-}" == "--version" ]]; then
+    echo "Welkin-Setup v${_VERSION}"
+    exit 0
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FIRSTRUN_DONE_FLAG="/opt/welkin/.firstrun-done"
 
