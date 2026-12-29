@@ -232,7 +232,7 @@ A `!` in the first position means a fault. Read `RSG` to find which peripheral: 
 | Uptime | 3 chars: `36h`, `04d`, `02W`, etc. |
 | Last 7 bytes | Bridge payload — format depends on the active bridge (see below) |
 
-**ADS-B bridge payload** (`NNN NNN`): aircraft count seen in the last hour (3 digits, zero-padded) followed by a space and max range in km (3 digits, zero-padded). Example: `142 287` = 142 aircraft seen, furthest at 287 km. `000 000` = no decoder running or no data yet. Each bridge documents its own format in the `payload_format` field of its `config.json`.
+**ADS-B bridge payload** (`NNN NNN`): aircraft count (3 digits, zero-padded) + space + max range in km (3 digits, zero-padded). Example: `142 287` = 142 aircraft, 287 km max range. `000 000` = no decoder running or no data yet. The specific stats fields that back these two numbers are set by `aircraft_field` and `distance_field` in the active decoder config (`bridge/adsb/decoder-configs/*.json`) — by default both point to `last1h` data, but that is configurable per decoder.
 
 ---
 
