@@ -353,9 +353,10 @@ USER_DESC_UUID: Final[str] = "00002901-0000-1000-8000-00805f9b34fb"
 # Error packet — returned by the data-pull characteristic when the reader
 # fails (RuntimeError from reader.py or unauthenticated read path).
 #
-# Exactly 20 X bytes. X is not a valid value in any field's Literal type,
-# so any client can instantly distinguish this from a live status packet.
-# All 20 bytes identical — no partial structure to maintain or misalign.
+# Byte 1 is ALERT_FAULT ("!") — signals a fault is present even when no
+# field data is available. Bytes 2-20 are "X" × 19: X is not a valid value
+# in any field's Literal type, so any client can instantly distinguish this
+# from a live status packet.
 #
 # Never return 0 bytes — the BLE protocol contract is exactly 20 bytes always.
 # ---------------------------------------------------------------------------
@@ -369,7 +370,9 @@ if len(STATUS_FALLBACK) != STATUS_LENGTH:
         f"STATUS_FALLBACK must be exactly {STATUS_LENGTH} bytes to match STATUS_LENGTH"
     )
 
-PACKET_ERROR: Final[bytes] = b"X" * PACKET_LENGTH
+PACKET_ERROR: Final[bytes] = (
+    ALERT_FAULT.encode(TEXT_ENCODING) + b"X" * (PACKET_LENGTH - len(ALERT_FAULT))
+)
 if len(PACKET_ERROR) != PACKET_LENGTH:
     raise ValueError(
         f"PACKET_ERROR must be exactly {PACKET_LENGTH} bytes to match PACKET_LENGTH"
