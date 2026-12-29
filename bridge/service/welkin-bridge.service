@@ -1,0 +1,15 @@
+[Unit]
+Description=Welkin ADS-B decoder bridge
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/welkin/bridge/app/bridge.py
+Restart=on-failure
+RestartSec=10
+User=welkin-bridge
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

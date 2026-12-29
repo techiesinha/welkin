@@ -4,7 +4,7 @@ bt_pan.py — classic Bluetooth PAN management entry point (up / down / logout).
 
 Sudoers-restricted entry point that validates arguments, acquires an exclusive
 operation lock, and dispatches to the command implementations in
-app.os.custom_commands.
+app.os.pan_commands.
 
 Called by:
   up/down  — ble-gatt-service.py (after PAM auth and role check, Rule 7)
@@ -29,19 +29,21 @@ import sys
 import time
 from pathlib import Path
 
-# Allow `from app.*` imports when invoked as root via sudo,
-# where the calling context may not have runtime/ in sys.path.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+# Allow `from app.*` and `from common.*` imports when invoked as root via sudo,
+# where the calling context may not have runtime/ or /opt/welkin/ in sys.path.
+_runtime_root = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(_runtime_root))
+sys.path.insert(0, str(_runtime_root.parent))
 
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.constants import (                                  # noqa: E402
     TEXT_ENCODING, MAC_RE,
     BT_PAN_CMD_UP, BT_PAN_CMD_DOWN, BT_PAN_CMD_LOGOUT,
 )
-from app.locale.locale_en import (                          # noqa: E402
+from common.locale.locale_en import (                       # noqa: E402
     BT_PAN_USAGE, BT_PAN_USAGE_UP, BT_PAN_USAGE_DOWN, BT_PAN_USAGE_LOGOUT,
 )
-from app.os.custom_commands import (                        # noqa: E402
+from app.os.pan_commands import (                           # noqa: E402
     cmd_up, cmd_down, cmd_logout, _die, logger,
 )
 

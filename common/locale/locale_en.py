@@ -1,5 +1,5 @@
 """
-locale_en.py — all user-visible strings for the Welkin runtime (English).
+locale_en.py — all user-visible strings for Welkin (English).
 
 Single source of truth for every string an operator or user reads:
 characteristic labels shown in BLE scanner apps, auth response text, and
@@ -7,9 +7,9 @@ CLI usage messages printed by bt_pan.py. No protocol constants, no UUIDs,
 no byte values — only display strings.
 
 Imported by:
-  constants.py          — GATT characteristic labels
-  ble-gatt-service.py   — auth responses
-  bt_pan.py             — CLI usage messages
+  runtime/app/constants.py          — GATT characteristic labels
+  runtime/app/service/ble-gatt-service.py   — auth responses
+  runtime/app/os/bt_pan.py             — CLI usage messages
 """
 
 from __future__ import annotations

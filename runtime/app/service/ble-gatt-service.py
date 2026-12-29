@@ -36,9 +36,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-# Allow `from app.*` imports when invoked by systemd, where runtime/ may not
-# be in sys.path (same pattern as bt_pan.py called via sudo).
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+# Allow `from app.*` and `from common.*` imports when invoked by systemd,
+# where runtime/ and /opt/welkin/ may not be in sys.path.
+_runtime_root = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(_runtime_root))
+sys.path.insert(0, str(_runtime_root.parent))
 
 from app.constants import (                                   # noqa: E402
     APP_VERSION,
@@ -48,11 +50,12 @@ from app.constants import (                                   # noqa: E402
     USER_DESC_UUID, PACKET_ERROR, PACKET_LENGTH,
     BT_PAN_CMD_UP, BT_PAN_CMD_LOGOUT,
 )
-from app.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL  # noqa: E402
+from common.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL  # noqa: E402
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, check_role_groups_exist  # noqa: E402
 from app.constants import GROUP_ADMIN  # noqa: E402  (also in constants; import directly — not via auth)
+from app.os.pan_commands import REJECT_PAIRINGS_MAX_ROGUE  # noqa: E402
 
 # --version must be handled before config loads — config.json may be absent
 # on a fresh system and --version should always work.
@@ -66,7 +69,7 @@ if len(sys.argv) == 2 and sys.argv[1] == "--version":
 
 _cfg = load_config()
 
-APP_NAME       = _cfg.app_name
+APP_NAME       = _cfg.app_name.upper()  # BLE advertisement name is always upper-case
 BLE_SERVICE    = _cfg.ble_service
 
 # Fail loudly at startup if the PAM service file is missing.
@@ -76,13 +79,12 @@ _PAM_SERVICE_PATH = Path(f"/etc/pam.d/{BLE_SERVICE}")
 if not _PAM_SERVICE_PATH.exists():
     # Use print+sys.exit so the message lands in the journal even before
     # logging handlers are configured.
-    import sys as _sys
     print(
         f"FATAL: PAM service file {_PAM_SERVICE_PATH} not found — "
         "run provision.yml before starting this service",
-        file=_sys.stderr,
+        file=sys.stderr,
     )
-    _sys.exit(1)
+    sys.exit(1)
 _SUDOERS_PATH  = Path(f"/etc/sudoers.d/{APP_NAME.lower()}-ble")
 _LOCK_FILENAME = "ble-gatt-service.lock"
 LOCK_FILE      = _cfg.run_dir / _LOCK_FILENAME
@@ -110,15 +112,16 @@ if _AUTH_READ_MAX_LEN > PACKET_LENGTH:
 
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
 # Counts reflect how many slots of each timeout appear on each code path.
-_BT_UP_ROGUE_CLEANUP_SLOTS = 4   # 2 bt_cmd_timeout slots per rogue device (untrust + remove) × cap of 2 devices — must match _REJECT_PAIRINGS_MAX_ROGUE in custom_commands.py
-_BT_UP_CMD_SLOTS        = 7 + _BT_UP_ROGUE_CLEANUP_SLOTS   # 11: power on, discoverable-timeout, pairable on, discoverable on, discoverable off, pairable off, devices Paired + rogue cleanup
+_BT_SLOTS_PER_ROGUE_DEVICE  = 2  # untrust + remove, each costs one bt_cmd_timeout slot
+_BT_UP_ROGUE_CLEANUP_SLOTS  = REJECT_PAIRINGS_MAX_ROGUE * _BT_SLOTS_PER_ROGUE_DEVICE
+_BT_UP_CMD_SLOTS        = 7 + _BT_UP_ROGUE_CLEANUP_SLOTS   # power on, discoverable-timeout, pairable on, discoverable on, discoverable off, pairable off, devices Paired + rogue cleanup
 _BT_UP_NMCLI_UP_SLOTS   = 2   # nmcli_up_timeout calls on the cmd_up path: connection add + connection up
 _BT_UP_NMCLI_DOWN_SLOTS = 2   # nmcli_down_timeout calls on the cmd_up path: connection delete (stale profile) + _lookup_iface
 _BT_UP_MARGIN           = 30  # extra buffer for systemd-run and kernel overhead
 _BT_DOWN_CMD_SLOTS      = 5   # bt_cmd_timeout calls on the cmd_down path
 _BT_DOWN_NMCLI_SLOTS    = 3   # nmcli_down_timeout calls on the cmd_down path: _lookup_iface (conditional, worst case) + connection down + connection delete
 _BT_DOWN_MARGIN         = 20
-# Extra margin added to _health_worker.join() timeout above _REFRESH_INTERVAL_S.
+# Extra margin added to _health_worker.join() timeout above REFRESH_INTERVAL_S.
 _HEALTH_WORKER_JOIN_MARGIN_S: float = 1.0
 
 _SUBPROCESS_BT_UP_TIMEOUT = (
@@ -157,7 +160,7 @@ _AUTH_FAIL_BLOCK_THRESHOLD  = 3     # PAM failures within window before PAM is b
 _AUTH_FAIL_WINDOW_S: float  = 60.0  # seconds over which _AUTH_FAIL_BLOCK_THRESHOLD is measured
 _AUTH_FAIL_MIN_INTERVAL_S: float = 3.0  # minimum seconds between consecutive PAM calls from one address
 
-# Full path to sudo — the same pattern as _SYSTEMCTL in custom_commands.py.
+# Full path to sudo — the same pattern as _SYSTEMCTL in pan_commands.py.
 _SUDO = "/usr/bin/sudo"
 
 # bluezero internal service, characteristic, and descriptor IDs — bookkeeping
@@ -420,7 +423,10 @@ class _AuthRateLimit:
                 return False
             # Layer 2: count cap within window
             if now - st.window_start >= _AUTH_FAIL_WINDOW_S:
-                return True  # window expired; record_failure will start a fresh one
+                # Window expired; record_failure will start a fresh one.
+                # Layer 1's min-interval check above already enforces the per-attempt
+                # delay at the window boundary — no second check needed here.
+                return True
             return st.count < _AUTH_FAIL_BLOCK_THRESHOLD
 
     def record_failure(self, address: str) -> None:
@@ -451,11 +457,11 @@ class _HealthWorker(threading.Thread):
     while the GPS serial device is polled.  That blocks all BLE keepalives and
     other GATT operations for the duration of each read.
 
-    The worker refreshes the cached packet every _REFRESH_INTERVAL_S seconds.
+    The worker refreshes the cached packet every REFRESH_INTERVAL_S seconds.
     Reads return the last successful packet (PACKET_ERROR on first access before
     the initial read completes, which typically resolves within a few seconds).
     """
-    _REFRESH_INTERVAL_S: float = 10.0
+    REFRESH_INTERVAL_S: float = 10.0
 
     def __init__(self, cfg: Config) -> None:
         super().__init__(daemon=True, name="health-worker")
@@ -487,7 +493,7 @@ class _HealthWorker(threading.Thread):
                     if not _signalled:
                         self._ready.set()
                         _signalled = True
-                self._stop.wait(self._REFRESH_INTERVAL_S)
+                self._stop.wait(self.REFRESH_INTERVAL_S)
         finally:
             if not _signalled:
                 # stop() was called before the first loop iteration ever ran.
@@ -547,6 +553,15 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         )
         return False
 
+    # authenticate() is a blocking PAM call. python-pam drives the full PAM
+    # conversation synchronously, which may touch /etc/shadow, pam_faillock, and
+    # pam_pwquality. This call is on the GLib event-loop thread — it blocks all
+    # BLE keepalives and GATT operations for its duration (typically <100ms on
+    # a Pi, but can reach several seconds if pam_faillock is contending).
+    # Mitigated by _AuthRateLimit above, which prevents rapid-fire attempts from
+    # stacking multiple PAM calls in flight.  Moving PAM off the event-loop thread
+    # would require a worker pool and a callback-chain rewrite; deferred to a
+    # future revision if real-hardware testing shows this causes BLE instability.
     if not authenticate(username, password, BLE_SERVICE):
         _security_logger.warning("auth FAILED for user='%s' device=%s", username, device_addr)
         _auth_rate_limit.record_failure(device_addr)
@@ -848,6 +863,7 @@ def _gatt_auth_read(options: dict) -> list:
         return list(AUTH_FAIL.encode(TEXT_ENCODING))
     role_info = sessions.get_role_info(device_addr)
     if role_info is None:
+        _security_logger.warning("auth read: device=%s not authenticated — returning FAIL", device_addr)
         return list(AUTH_FAIL.encode(TEXT_ENCODING))
     role, _ = role_info
     if role == GROUP_ADMIN:
@@ -975,7 +991,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
 
     _health_worker = _HealthWorker(_cfg)
     _health_worker.start()
-    _health_worker.wait_initial(timeout=float(_health_worker._REFRESH_INTERVAL_S))
+    _health_worker.wait_initial(timeout=float(_health_worker.REFRESH_INTERVAL_S))
 
     # Wire BLE disconnect handler via D-Bus PropertiesChanged signal.
     # Must happen before publish() starts the GLib main loop.
@@ -1047,13 +1063,18 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     finally:
         if _health_worker is not None:
             _health_worker.stop()
-            _health_worker.join(timeout=_health_worker._REFRESH_INTERVAL_S + _HEALTH_WORKER_JOIN_MARGIN_S)
+            _health_worker.join(timeout=_health_worker.REFRESH_INTERVAL_S + _HEALTH_WORKER_JOIN_MARGIN_S)
             if _health_worker.is_alive():
                 logger.error("health worker did not stop within join timeout — proceeding with teardown anyway")
-        # Tear down all active sessions on shutdown. Apply a budget equal to the
-        # bt_pan.py down timeout — in practice only one session ever has
-        # bt_network_up=True (admin+viewer mutual exclusion, Rule 7), but guard
-        # against the total exceeding TimeoutStopSec if that ever changes.
+        # Tear down all active sessions on shutdown.
+        # Rule 7's mutual exclusion means at most ONE session can have bt_network_up=True
+        # at any time, so only one handle_disconnect() call does real subprocess work
+        # (≤ _SUBPROCESS_BT_DOWN_TIMEOUT). The remaining sessions clear immediately.
+        # The budget guard below is correct for the theoretical N-session case but
+        # is structurally irrelevant in practice: each call uses the full timeout, so
+        # N sessions cost N × _SUBPROCESS_BT_DOWN_TIMEOUT, which would exceed
+        # TimeoutStopSec — this is tolerated because the N>1-active-BT case cannot
+        # arise under Rule 7.
         _teardown_start = time.monotonic()
         for addr in sessions.all_addresses():
             elapsed = time.monotonic() - _teardown_start

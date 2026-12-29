@@ -4,7 +4,7 @@ Architecture: all
 Maintainer: Abhishek Sinha <abhisheksinha.cdac@gmail.com>
 Section: net
 Priority: optional
-Depends: python3
+Depends: python3, python3-pam, bluez, python3-dbus, python3-gi, network-manager, libpam-pwquality, iptables
 Description: Welkin — BLE-gated secure access layer for headless Raspberry Pi
  Welkin cuts WiFi and Ethernet permanently at provisioning time and replaces
  them with a BLE-gated authentication layer. Classic Bluetooth PAN and SSH

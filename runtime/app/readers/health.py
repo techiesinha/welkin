@@ -82,7 +82,7 @@ def _check_software(process: str, status_file: Path, max_age: int) -> constants.
         # file_age_seconds() returns float("inf") when the file cannot be stat'd
         # (missing or unreadable) — a definitive fault distinct from the Rule 15
         # indeterminate case. A finite age >= max_age means a hung decoder.
-        age_display = "unreadable" if age == sensors._FILE_AGE_UNREADABLE else f"{int(age)}s"
+        age_display = "unreadable" if age == sensors.FILE_AGE_UNREADABLE else f"{int(age)}s"
         logger.warning(
             "_check_software: process '%s' running but stats file is %s (max %ds) — reporting DOWN",
             process, age_display, max_age,

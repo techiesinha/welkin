@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
 case "$1" in
-    remove|purge)
+    remove|purge|upgrade)
+        systemctl stop welkin-bridge 2>/dev/null || true
+        systemctl disable welkin-bridge 2>/dev/null || true
         systemctl stop welkin-ble 2>/dev/null || true
         systemctl disable welkin-ble 2>/dev/null || true
         systemctl daemon-reload || true

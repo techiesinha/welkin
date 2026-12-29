@@ -7,7 +7,6 @@
 
 # ----- application identity -----
 app_name: Welkin
-app_version: "1.0.0"
 
 # ----- deployment -----
 install_dir: /opt/welkin
@@ -19,11 +18,6 @@ security_log: /var/log/welkin/runtime-security.log
 crash_log: /var/log/welkin/runtime-crash.log
 setup_log_file: /var/log/welkin/setup-audit.log
 ble_service_user: welkin-blesvc
-
-# ----- role groups -----
-group_admin: admin
-group_viewer: viewer
-
 
 # ----- BLE service systemd settings -----
 ble_service_restart_sec: 5        # seconds before systemd restarts the service on failure

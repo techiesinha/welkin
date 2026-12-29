@@ -31,39 +31,33 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-_RUNTIME_CONFIG="/opt/welkin/runtime/config.json"
+
+_COMMON_CONFIG="/opt/welkin/common/config.json"
+if [[ ! -f "${_COMMON_CONFIG}" ]]; then
+    _COMMON_CONFIG="${SCRIPT_DIR}/../../common/config.json"
+fi
 
 # Root check comes first so we fail before running any subprocess.
 # (require_root() is defined below; called here as an inline check to
-# avoid running even the LOG_TIMESTAMP_FMT python3 subprocess as non-root.)
+# avoid running even the common-config python3 subprocesses as non-root.)
 [[ "$EUID" -eq 0 ]] || { echo "manage-users: must be run as root" >&2; exit 1; }
 
-# These values must match GROUP_ADMIN/GROUP_VIEWER in runtime/app/constants.py
-# and the group names created by provision.yml. All three are the authoritative
-# single source of truth for their own context (shell, Python, Ansible) — keep
-# them in sync if either value ever changes.
-GROUP_ADMIN="admin"
-GROUP_VIEWER="viewer"
+# GROUP_ADMIN and GROUP_VIEWER are the single source of truth in common/config.json,
+# shared with runtime/app/constants.py and provision.yml — one definition, three consumers.
+GROUP_ADMIN="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_admin'])" "${_COMMON_CONFIG}")" \
+    || { echo "manage-users: failed to read group_admin from ${_COMMON_CONFIG}" >&2; exit 1; }
+GROUP_VIEWER="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_viewer'])" "${_COMMON_CONFIG}")" \
+    || { echo "manage-users: failed to read group_viewer from ${_COMMON_CONFIG}" >&2; exit 1; }
+
 # IMPORTANT: NAME_RE is duplicated verbatim in setup/initial-first-run/setup.sh
 # as _ACCOUNT_RE. Both must be updated together if the naming rules change.
 NAME_RE='^[a-z][a-z0-9_-]{0,31}$'
 LOG_FILE="/var/log/welkin/setup-audit.log"
 
-# Read log_timestamp_fmt from runtime/config.json so timestamps in this log
-# stay in sync with the runtime logs if the format is ever changed there.
-# Falls back to the default if python3 or config.json is unavailable.
-# IMPORTANT: the fallback literal '%Y-%m-%dT%H:%M:%S' must match the value of
-# log_timestamp_fmt in config.json — it is the same value duplicated here as
-# a last-resort default when the config file is not yet readable.
-LOG_TIMESTAMP_FMT=$(python3 - "${_RUNTIME_CONFIG}" << 'PYEOF'
-import json, sys
-try:
-    with open(sys.argv[1]) as f:
-        print(json.load(f).get('log_timestamp_fmt', '%Y-%m-%dT%H:%M:%S'))
-except Exception:
-    sys.exit(1)
-PYEOF
-) 2>/dev/null || LOG_TIMESTAMP_FMT="%Y-%m-%dT%H:%M:%S"
+# Read log_timestamp_fmt from common/config.json — the single source for all log
+# consumers. Falls back to the default if python3 or the config is unavailable.
+LOG_TIMESTAMP_FMT="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c.get('log_timestamp_fmt','%Y-%m-%dT%H:%M:%S'))" "${_COMMON_CONFIG}")" \
+    2>/dev/null || LOG_TIMESTAMP_FMT="%Y-%m-%dT%H:%M:%S"
 
 log_action() {
     local level="$1" msg="$2"
@@ -312,23 +306,25 @@ cmd_disable() {
 }
 
 cmd_enable() {
-    local account="$1" shadow_hash=""
+    local account="$1" shadow_hash="" underlying_hash=""
     validate_account "$account"
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
     fi
+    # Check the hash BEFORE unlocking so the operator sees any warning before
+    # the action is taken. Strip one leading '!' (the lock prefix usermod -L
+    # adds) to inspect the underlying hash type — a locked account with a real
+    # hash behind the '!' will work normally after unlock; only accounts with
+    # a '*' or empty underlying hash remain non-functional even after unlock.
+    shadow_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
+    underlying_hash="${shadow_hash#!}"   # strip at most one leading '!'
+    if [[ -z "$underlying_hash" || "$underlying_hash" == "*" || "$underlying_hash" == "!" ]]; then
+        echo "manage-users: WARNING: '$account' has no usable password hash (shadow field: '${shadow_hash:-empty}'). Unlocking will succeed but PAM will still reject any login. Run 'reset-password $account' first." >&2
+        log_action WARN "enable: $account has unusable underlying hash (shadow: '${shadow_hash:-empty}') — unlock will proceed but logins will still fail; run reset-password"
+    fi
     usermod -U -- "$account"
     log_action INFO "enable: unlocked $account"
     echo "Account '$account' enabled (password unlocked)"
-    # Warn if the account has no usable password hash after unlock — e.g. if
-    # it was created but never had a password set, or the shadow entry is '!'
-    # or '*' (no-login placeholder). The unlock will appear to succeed but PAM
-    # will still reject any login attempt.
-    shadow_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
-    if [[ -z "$shadow_hash" || "${shadow_hash:0:1}" == "!" || "$shadow_hash" == "*" ]]; then
-        echo "manage-users: WARNING: '$account' has no usable password hash (shadow field: '${shadow_hash:-empty}'). Run 'reset-password $account' to set one." >&2
-        log_action WARN "enable: unlocked $account but no usable password hash (shadow: '${shadow_hash:-empty}') — run reset-password"
-    fi
 }
 
 cmd_reset_password() {

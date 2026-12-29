@@ -40,9 +40,14 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-_VERSION="1.0.0"
+_COMMON_CFG="/opt/welkin/common/config.json"
+if [[ ! -f "${_COMMON_CFG}" ]]; then
+    _COMMON_CFG="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../common/config.json"
+fi
+_VERSION="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_version'])" "${_COMMON_CFG}")"
+_APP_NAME="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_name'])" "${_COMMON_CFG}")"
 if [[ "${1:-}" == "--version" ]]; then
-    echo "Welkin-Setup v${_VERSION}"
+    echo "${_APP_NAME}-Setup v${_VERSION}"
     exit 0
 fi
 

@@ -58,9 +58,10 @@ _MAC_SEP = ":"   # standard MAC octet separator; stripped when building nmcli co
 _BLUETOOTHCTL_DEVICES_MAC_FIELD  = 1   # zero-indexed position of the MAC in each output line
 _BLUETOOTHCTL_DEVICES_MIN_FIELDS = 2   # minimum field count needed to safely access the MAC field
 # Maximum rogue devices cleaned up per pairing window. Each device costs 2 bt_cmd_timeout
-# slots (untrust + remove); _BT_UP_CMD_SLOTS in ble-gatt-service.py must include
-# 2 × this value to avoid the outer subprocess timeout firing early.
-_REJECT_PAIRINGS_MAX_ROGUE = 2
+# slots (untrust + remove). Exported (no leading underscore) so ble-gatt-service.py can
+# import it and derive its _BT_UP_ROGUE_CLEANUP_SLOTS programmatically instead of
+# duplicating the number 2.
+REJECT_PAIRINGS_MAX_ROGUE = 2
 
 # _IPTABLES_TIMEOUT: iptables operates on in-kernel tables — no network round-trip.
 # 5s is generous for a local kernel call; it allows for a briefly loaded system.
@@ -190,6 +191,7 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
         # Expected: "Device AA:BB:CC:DD:EE:FF Name" per line.
         if result.returncode != 0:
             logger.warning("_reject_unexpected_pairings: bluetoothctl devices Paired returned %d — cannot audit pairings", result.returncode)
+            return
         _rogue_cleaned = 0
         for line in result.stdout.splitlines():
             parts = line.split()
@@ -214,10 +216,10 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
                     _bt(cfg, "untrust", dev, ignore_errors=True)
                     _bt(cfg, "remove",  dev, ignore_errors=True)
                     _rogue_cleaned += 1
-                    if _rogue_cleaned >= _REJECT_PAIRINGS_MAX_ROGUE:
+                    if _rogue_cleaned >= REJECT_PAIRINGS_MAX_ROGUE:
                         logger.warning(
                             "_reject_unexpected_pairings: capped at %d rogue device(s) cleaned up — further unexpected devices not removed",
-                            _REJECT_PAIRINGS_MAX_ROGUE,
+                            REJECT_PAIRINGS_MAX_ROGUE,
                         )
                         break
     except Exception:
@@ -406,14 +408,16 @@ def cmd_up(cfg: Config, addr: str) -> None:
             result = run(["systemd-run", "--no-block", "--quiet", "--collect",
                           _SYSTEMCTL, "stop", cfg.ble_service],
                          stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
-            _ble_stopped = True
-            if result.returncode != 0:
+            if result.returncode == 0:
+                _ble_stopped = True
+            else:
                 logger.error(
                     "up: systemd-run stop %s returned exit %d", cfg.ble_service, result.returncode,
                 )
         except TimeoutExpired:
-            _ble_stopped = True  # stop was dispatched; flag cleanup path to restart
-            logger.error("up: systemd-run stop %s timed out — BLE service may still be running", cfg.ble_service)
+            # systemd-run --no-block itself hung before returning; the stop was likely
+            # never dispatched, so leave _ble_stopped False — do not attempt a restart.
+            logger.error("up: systemd-run stop %s timed out — stop dispatch may have failed", cfg.ble_service)
         except OSError:
             logger.error("up: could not launch systemd-run to stop %s — BLE service still running", cfg.ble_service)
             # _ble_stopped stays False — do not attempt spurious restart in cleanup
