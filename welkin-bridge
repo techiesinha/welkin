@@ -93,13 +93,22 @@ PYEOF
             echo "welkin-bridge select: '${_sel}' not found — available: ${_avail}" >&2; exit 1; \
         }
         python3 - "${_DECODERS_CFG}" "${_sel}" << 'PYEOF'
-import json, sys
-p, name = sys.argv[1], sys.argv[2]
-c = json.load(open(p))
+import json, os, sys, tempfile
+from pathlib import Path
+path, name = Path(sys.argv[1]), sys.argv[2]
+c = json.loads(path.read_text(encoding="utf-8"))
 c["active_decoder_type"] = name
-with open(p, "w") as f:
-    json.dump(c, f, indent=4)
-    f.write("\n")
+content = (json.dumps(c, indent=4) + "\n").encode("utf-8")
+fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".select-")
+try:
+    os.write(fd, content)
+    os.fdatasync(fd)
+    os.close(fd)
+    os.replace(tmp, str(path))
+except Exception:
+    try: os.unlink(tmp)
+    except OSError: pass
+    raise
 PYEOF
         if systemctl is-active welkin-bridge >/dev/null 2>&1; then
             systemctl restart welkin-bridge
