@@ -208,6 +208,7 @@
         - "{{ install_dir }}"
         - "{{ install_dir }}/setup"
         - "{{ install_dir }}/setup/script"
+        - "{{ install_dir }}/setup/initial-first-run"
 
     - name: Ensure the data directory exists
       ansible.builtin.file:
@@ -278,6 +279,27 @@
         group: root
         mode: "0755"
         directory_mode: "0755"
+
+    # Kept on-device so future package upgrades can re-run the playbook
+    # with --skip-tags account-setup to apply new system-level changes
+    # (new packages, new PAM rules, new sudoers entries) without
+    # re-prompting for account names or passwords.
+    - name: Deploy provisioning playbook for future upgrades
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/"
+        dest: "{{ install_dir }}/setup/initial-first-run/"
+        owner: root
+        group: root
+        mode: "0644"
+        directory_mode: "0755"
+
+    - name: Deploy setup config alongside playbook
+      ansible.builtin.copy:
+        src: "{{ repo_setup_dir }}/config.yml"
+        dest: "{{ install_dir }}/setup/config.yml"
+        owner: root
+        group: root
+        mode: "0644"
 
     - name: Deploy runtime application
       ansible.builtin.copy:
