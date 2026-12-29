@@ -204,7 +204,7 @@ def _cmd_list(decoders: list[dict]) -> None:
         running   = "RUNNING" if _detector.detect_running([d]) is not None else "not running"
         print(f"  {d.get('name', '<unnamed>'):<20} processes: {processes:<30} [{running}]")
     if not decoders:
-        print("  (none — check common/decoders/adsb/)")
+        print(f"  (none — check common/decoders/{_detector.active_decoder_type() or '<type>'}/)")
 
 
 def _cmd_status(decoders: list[dict], status_file: Path) -> None:
@@ -263,7 +263,7 @@ def main() -> None:
     try:
         interval_sec = int(bridge.get(_CFG_KEY_RUN_INTERVAL, _DEFAULT_RUN_INTERVAL))
     except (ValueError, TypeError) as exc:
-        logger.error("bridge/config.json: invalid value for '%s': %s", _CFG_KEY_RUN_INTERVAL, exc)
+        logger.error("bridge/adsb/config.json: invalid value for '%s': %s", _CFG_KEY_RUN_INTERVAL, exc)
         sys.exit(1)
 
     logger.info(

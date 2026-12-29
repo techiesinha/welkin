@@ -132,8 +132,8 @@ case "${1:-}" in
     status)
         echo "${_APP_NAME} v${_VERSION}"
         echo ""
-        _ble="$(systemctl is-active welkin-ble 2>/dev/null || echo 'unknown')"
-        _bridge="$(systemctl is-active welkin-bridge 2>/dev/null || echo 'unknown')"
+        _ble="$(systemctl is-active welkin-ble 2>/dev/null || true)"; _ble="${_ble:-unknown}"
+        _bridge="$(systemctl is-active welkin-bridge 2>/dev/null || true)"; _bridge="${_bridge:-unknown}"
         _active="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('active_decoder_type','unknown'))" "${_DECODERS_CFG}" 2>/dev/null || echo 'unknown')"
         echo "  BLE service:  ${_ble}"
         echo "  Bridge:       ${_bridge} (${_active})"
