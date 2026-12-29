@@ -799,10 +799,21 @@
         group: root
         mode: "0755"
 
-    # Pre-create /run/sudo/ts so systemd can bind-mount it under ProtectSystem=strict.
-    # Without this, the directory doesn't exist on a fresh deployment (sudo creates it
-    # lazily on first use), causing the service to fail to start on first boot.
-    # Permissions match sudo's own expectations: 0711 for /run/sudo, 0700 for /run/sudo/ts.
+    # Pre-create /run/sudo and /run/sudo/ts so systemd can bind-mount them under
+    # ProtectSystem=strict. Without this, the directories don't exist on a fresh
+    # deployment (sudo creates them lazily on first use), causing the service to
+    # fail to start on first boot. Permissions match sudo's own expectations:
+    # 0711 for /run/sudo (world-execute needed for SUID transitions), 0700 for /run/sudo/ts.
+    # The parent /run/sudo must be an explicit task — ansible.builtin.file creates
+    # intermediate directories with the umask default (0755) rather than the specified mode.
+    - name: Pre-create /run/sudo with correct mode
+      ansible.builtin.file:
+        path: /run/sudo
+        state: directory
+        owner: root
+        group: root
+        mode: "0711"
+
     - name: Pre-create /run/sudo/ts so it can be bind-mounted under ProtectSystem=strict
       ansible.builtin.file:
         path: /run/sudo/ts
