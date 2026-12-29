@@ -2,6 +2,9 @@
 runtime/data/*
 *.log
 
+# Built package — distributed via GitHub Releases, not committed.
+*.deb
+
 # Python
 __pycache__/
 *.pyc
