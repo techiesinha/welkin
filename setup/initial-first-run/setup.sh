@@ -125,6 +125,8 @@ fi
 
 "$SCRIPT_DIR/disable-wifi-ethernet.sh"
 
+touch /opt/welkin/.setup-done
+
 echo
 echo "=== Done ==="
 echo "${BLE_ACCOUNT} and ${SSH_ACCOUNT} are set up, and the ordinary network is now disabled."
