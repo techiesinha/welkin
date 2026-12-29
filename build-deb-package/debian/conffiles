@@ -1,5 +1,6 @@
 /opt/welkin/runtime/config.json
 /opt/welkin/common/config.json
+/opt/welkin/bridge/config.json
 /opt/welkin/bridge/adsb/config.json
 /opt/welkin/bridge/adsb/decoders/readsb.json
 /opt/welkin/bridge/adsb/decoders/dump1090-fa.json
