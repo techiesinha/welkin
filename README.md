@@ -259,6 +259,33 @@ SSH is restricted to the admin SSH account only (`AllowUsers` in `sshd_config`).
 
 ---
 
+## Releasing a new version
+
+1. Bump the version in two places — both must match or the build fails:
+   - `common/config.json` — `app_version`
+   - `build-deb-package/debian/control` — `Version:`
+
+2. Build the `.deb` (requires `dpkg-deb` and `fakeroot`):
+
+   ```bash
+   build-deb-package/build-deb.sh
+   ```
+
+   Output: `build-deb-package/welkin_<version>_all.deb`
+
+3. Commit, tag, and push:
+
+   ```bash
+   git add common/config.json build-deb-package/debian/control
+   git commit -m "Release v<version>"
+   git tag v<version>
+   git push && git push --tags
+   ```
+
+4. On GitHub, go to **Releases** > **Draft a new release**, select the tag, and attach `welkin_<version>_all.deb`.
+
+---
+
 ## Files and logs
 
 | What | Path |
