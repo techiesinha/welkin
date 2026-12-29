@@ -85,11 +85,10 @@ The Pi has WiFi at this point. That stays up until `welkin setup` finishes in St
 
 ### Step 3: Install Welkin
 
-Download the package directly on the Pi:
+Download and install in one step directly on the Pi:
 
 ```bash
-wget https://github.com/techiesinha/welkin/releases/download/v<version>/welkin_<version>_all.deb
-sudo apt install ./welkin_<version>_all.deb
+wget https://github.com/techiesinha/welkin/releases/download/v<version>/welkin_<version>_all.deb && sudo apt install -y ./welkin_<version>_all.deb
 ```
 
 Or, if you prefer to download to a laptop first, copy it over from a second terminal:
@@ -231,7 +230,9 @@ A `!` in the first position means a fault. Read `RSG` to find which peripheral: 
 | Battery | `0`–`9` (% decile), `F` full, `?` no sensor |
 | CPU temp | `L` below 0°C / `N` 0–74°C normal / `H` 75–79°C high / `C` ≥80°C critical |
 | Uptime | 3 chars: `36h`, `04d`, `02W`, etc. |
-| Last 7 bytes | Bridge payload |
+| Last 7 bytes | Bridge payload — format depends on the active bridge (see below) |
+
+**ADS-B bridge payload** (`NNN NNN`): aircraft count seen in the last hour (3 digits, zero-padded) followed by a space and max range in km (3 digits, zero-padded). Example: `142 287` = 142 aircraft seen, furthest at 287 km. `000 000` = no decoder running or no data yet. Each bridge documents its own format in the `payload_format` field of its `config.json`.
 
 ---
 
