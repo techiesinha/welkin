@@ -1,5 +1,5 @@
 """
-custom_commands.py — bt_pan subcommand implementations (up / down / logout).
+pan_commands.py — bt_pan subcommand implementations (up / down / logout).
 
 Contains the three invented CLI subcommands and all their helpers.
 Dispatched exclusively via bt_pan.py, which is the sudoers-restricted entry
