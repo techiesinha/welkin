@@ -27,10 +27,16 @@ group_viewer: viewer
 # ----- BLE service systemd settings -----
 ble_service_restart_sec: 5        # seconds before systemd restarts the service on failure
 
-# Extra seconds systemd waits after bt_pan.py's computed logout timeout before
-# sending SIGKILL. Covers Python teardown overhead and the finally block.
-# bt_logout_timeout itself is computed at playbook run time from runtime/config.json
-# via a set_fact task — not stored here.
+# NM dispatcher and session-teardown.sh timeout — ceiling for bt_pan.py logout.
+# Formula (must stay in sync with bt_pan.py and ble-gatt-service.py named constants):
+#   _LOCK_ACQUIRE_TIMEOUT_S(180) in bt_pan.py              = 180
+#   bt_cmd_timeout  × _BT_DOWN_CMD_SLOTS(5)    = 10 × 5   =  50
+#   nmcli_down_timeout × _BT_DOWN_NMCLI_SLOTS(3) = 10 × 3 =  30
+#   _BT_DOWN_MARGIN(20)                                    =  20
+#   Total                                                  = 280s
+bt_logout_timeout: 280
+# Extra seconds systemd waits after bt_logout_timeout before sending SIGKILL.
+# Covers Python teardown overhead and the finally block in bt_pan.py.
 ble_service_stop_overhead_sec: 15
 
 # pan_static_ip is set in runtime/config.json only (not here).
