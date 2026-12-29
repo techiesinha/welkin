@@ -100,8 +100,8 @@ _usage() {
 
 case "${1:-}" in
     setup)
-        if [[ ! -f "${_SETUP_SCRIPT}" ]]; then
-            echo "welkin: device is already provisioned — setup scripts have been removed"
+        if [[ -f "/opt/welkin/.setup-done" ]]; then
+            echo "welkin: device is already provisioned — run 'sudo apt install ./welkin_<version>_all.deb' to upgrade"
             exit 0
         fi
         exec "${_SETUP_SCRIPT}" "${@:2}"
