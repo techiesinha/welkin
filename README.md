@@ -179,7 +179,7 @@ Welkin has two roles: **admin** and **viewer**.
 - A **BLE account** (`<ble>`) — used only for BLE authentication. No shell, no sudo. You choose the name (e.g. `bleadmin`).
 - An **SSH account** (`<ssh>`) — the account you created in Raspberry Pi Imager when flashing the SD card (e.g. `pi` or `abhishek`). This already exists; `add-ble-admin` reuses it. Has a shell and sudo.
 
-The two accounts are independent credentials — the BLE account authenticates you over Bluetooth, the SSH account is what you log into over SSH once BT PAN is up. A compromised BLE password never grants SSH access, and vice versa.
+The two accounts are independent credentials with no technical connection between them. The BLE account authenticates you over Bluetooth; once BT PAN is up you SSH in using the SSH account. A compromised BLE password never grants SSH access, and vice versa.
 
 **Viewer** requires one account — BLE auth only, no SSH counterpart.
 
