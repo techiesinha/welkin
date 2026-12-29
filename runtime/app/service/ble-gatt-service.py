@@ -134,6 +134,15 @@ ENABLE_BT_SCRIPT = Path(__file__).resolve().parent.parent / "os" / "bt_pan.py"
 # Sentinel passed to os.ftruncate() to clear the lock file before writing the PID.
 _LOCK_FILE_TRUNCATE_SIZE: int = 0
 
+# Status codes returned by SessionStore.check_admin_for_bt_up() and consumed by
+# handle_enable_bt_network_write(). Defined once here to prevent silent typo mismatches
+# between the producer and consumer — a misspelled literal would silently fall through
+# to the subprocess call with a device that should have been rejected.
+_BT_UP_STATUS_OK               = "ok"
+_BT_UP_STATUS_NOT_AUTHENTICATED = "not_authenticated"
+_BT_UP_STATUS_NOT_ADMIN         = "not_admin"
+_BT_UP_STATUS_ALREADY_UP        = "already_up"
+
 # Full path to sudo — the same pattern as _SYSTEMCTL in custom_commands.py.
 _SUDO = "/usr/bin/sudo"
 
@@ -306,12 +315,12 @@ class SessionStore:
         with self._lock:
             session = self._sessions.get(device_addr)
             if session is None or session.role is None:
-                return ("not_authenticated", "")
+                return (_BT_UP_STATUS_NOT_AUTHENTICATED, "")
             if session.role != GROUP_ADMIN:
-                return ("not_admin", f"{session.username or ''}:{session.role}")
+                return (_BT_UP_STATUS_NOT_ADMIN, f"{session.username or ''}:{session.role}")
             if session.bt_network_up:
-                return ("already_up", "")
-            return ("ok", session.username or "")
+                return (_BT_UP_STATUS_ALREADY_UP, "")
+            return (_BT_UP_STATUS_OK, session.username or "")
 
     def active_role_elsewhere(self, device_addr: str, candidate_role: str) -> bool:
         """True if any other device already holds a *different* active role.
@@ -497,20 +506,23 @@ def handle_data_pull_read(device_addr: str) -> Optional[bytes]:
 def handle_enable_bt_network_write(device_addr: str) -> bool:
     # All session field reads under lock — no race with concurrent auth/disconnect.
     status, detail = sessions.check_admin_for_bt_up(device_addr)
-    if status == "not_authenticated":
+    if status == _BT_UP_STATUS_NOT_AUTHENTICATED:
         _security_logger.warning("enable-bt-network rejected: device=%s not authenticated", device_addr)
         return False
-    if status == "not_admin":
+    if status == _BT_UP_STATUS_NOT_ADMIN:
         username, _, role = detail.partition(":")
         _security_logger.warning(
             "enable-bt-network rejected: user='%s' role=%s is not admin",
             username, role,
         )
         return False
-    if status == "already_up":
+    if status == _BT_UP_STATUS_ALREADY_UP:
         logger.info("enable-bt-network: already up for device=%s — ignoring duplicate write", device_addr)
         return True
-    # status == "ok"; detail is username confirmed atomically under lock
+    if status != _BT_UP_STATUS_OK:
+        logger.error("enable-bt-network: unexpected status %r from check_admin_for_bt_up — rejecting", status)
+        return False
+    # status == _BT_UP_STATUS_OK; detail is username confirmed atomically under lock
 
     try:
         subprocess.run(
