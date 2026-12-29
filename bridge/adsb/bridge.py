@@ -248,14 +248,28 @@ def _cmd_list(decoders: list[dict]) -> None:
 def _cmd_status(decoders: list[dict], status_file: Path) -> None:
     decoder = _detect_decoder(decoders)
     print(f"  Active decoder:  {decoder.get('name', '<unnamed>') if decoder else 'none detected'}")
+    if decoder:
+        aircraft_path = decoder.get("aircraft_field", [])
+        distance_path = decoder.get("distance_field", [])
+        if aircraft_path:
+            print(f"  Aircraft field:  {' > '.join(str(k) for k in aircraft_path)}")
+        if distance_path:
+            print(f"  Distance field:  {' > '.join(str(k) for k in distance_path)}")
     if status_file.exists():
         try:
-            payload = status_file.read_bytes().decode(STATUS_ENCODING, errors="replace")
-            print(f"  Status payload:  {payload}")
+            raw   = status_file.read_bytes().decode(STATUS_ENCODING, errors="replace").strip()
+            parts = raw.split()
+            if len(parts) == 2:
+                aircraft_str, range_str = parts
+                print(f"  BLE payload:     {raw}")
+                print(f"    bytes 14-16:   {aircraft_str}  (aircraft count)")
+                print(f"    bytes 18-20:   {range_str}  (max range, km)")
+            else:
+                print(f"  BLE payload:     {raw}  (unexpected format)")
         except Exception:
-            print("  Status payload:  (unreadable)")
+            print("  BLE payload:     (unreadable)")
     else:
-        print("  Status payload:  (status file not found)")
+        print("  BLE payload:     000 000  (bridge not running or no data yet)")
 
 
 # ---------------------------------------------------------------------------

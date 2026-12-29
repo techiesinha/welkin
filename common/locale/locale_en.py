@@ -23,7 +23,7 @@ from typing import Final
 # ---------------------------------------------------------------------------
 
 CHAR_AUTHENTICATE:   Final[str] = "Authenticate"
-CHAR_STATION_STATUS: Final[str] = "Station Status"
+CHAR_STATION_STATUS: Final[str] = "Station Status: [!]RSG bat cpu uptime aircraft_1h max_km"
 CHAR_ADMIN_SSH:      Final[str] = "Admin SSH"
 
 # ---------------------------------------------------------------------------
