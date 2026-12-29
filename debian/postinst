@@ -1,0 +1,4 @@
+#!/bin/sh
+# Delegate to the installed upgrade script — single source of truth.
+set -e
+exec /opt/welkin/setup/upgrade/postinst.sh "$@"

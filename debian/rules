@@ -1,0 +1,96 @@
+#!/usr/bin/make -f
+# debian/rules — must be executable (chmod +x debian/rules) before building.
+
+PKG := debian/welkin
+
+%:
+	dh $@
+
+# Nothing to configure, build, or test — Python/shell package.
+override_dh_auto_configure:
+override_dh_auto_build:
+override_dh_auto_test:
+override_dh_auto_install:
+
+override_dh_install:
+	# --- Executables (/usr/bin) ---
+	install -d $(PKG)/usr/bin
+	install -m 0755 welkin         $(PKG)/usr/bin/welkin
+	install -m 0755 welkin-bridge  $(PKG)/usr/bin/welkin-bridge
+
+	# --- common ---
+	install -d $(PKG)/opt/welkin/common
+	install -m 0644 common/__init__.py   $(PKG)/opt/welkin/common/
+	install -m 0644 common/constants.py  $(PKG)/opt/welkin/common/
+	install -d $(PKG)/opt/welkin/common/locale
+	install -m 0644 common/locale/__init__.py   $(PKG)/opt/welkin/common/locale/
+	install -m 0644 common/locale/locale_en.py  $(PKG)/opt/welkin/common/locale/
+	install -d $(PKG)/opt/welkin/common/decoders
+	install -m 0644 common/decoders/__init__.py  $(PKG)/opt/welkin/common/decoders/
+	install -m 0644 common/decoders/detector.py  $(PKG)/opt/welkin/common/decoders/
+	install -d $(PKG)/opt/welkin/common/decoders/adsb
+	install -m 0644 common/decoders/adsb/dump1090-fa.json  $(PKG)/opt/welkin/common/decoders/adsb/
+	install -m 0644 common/decoders/adsb/readsb.json       $(PKG)/opt/welkin/common/decoders/adsb/
+	# Config files installed as .dist — postinst merges new keys into the live
+	# file, preserving any operator-set values (Rule 9 upgrade path).
+	install -m 0644 common/config.json           $(PKG)/opt/welkin/common/config.json.dist
+	install -m 0644 common/decoders/config.json  $(PKG)/opt/welkin/common/decoders/config.json.dist
+
+	# --- runtime ---
+	install -d $(PKG)/opt/welkin/runtime
+	install -m 0644 runtime/requirements.txt  $(PKG)/opt/welkin/runtime/
+	install -m 0644 runtime/config.json       $(PKG)/opt/welkin/runtime/config.json.dist
+	install -d $(PKG)/opt/welkin/runtime/app
+	install -m 0644 runtime/app/__init__.py   $(PKG)/opt/welkin/runtime/app/
+	install -m 0644 runtime/app/constants.py  $(PKG)/opt/welkin/runtime/app/
+	install -d $(PKG)/opt/welkin/runtime/app/service
+	install -m 0644 runtime/app/service/__init__.py          $(PKG)/opt/welkin/runtime/app/service/
+	install -m 0755 runtime/app/service/ble-gatt-service.py  $(PKG)/opt/welkin/runtime/app/service/
+	install -d $(PKG)/opt/welkin/runtime/app/os
+	install -m 0644 runtime/app/os/__init__.py    $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0755 runtime/app/os/bt_pan.py      $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0644 runtime/app/os/pan_commands.py $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0644 runtime/app/os/sensors.py     $(PKG)/opt/welkin/runtime/app/os/
+	install -d $(PKG)/opt/welkin/runtime/app/security
+	install -m 0644 runtime/app/security/__init__.py     $(PKG)/opt/welkin/runtime/app/security/
+	install -m 0644 runtime/app/security/auth.py         $(PKG)/opt/welkin/runtime/app/security/
+	install -m 0750 runtime/app/security/session-teardown.sh  $(PKG)/opt/welkin/runtime/app/security/
+	install -d $(PKG)/opt/welkin/runtime/app/logic
+	install -m 0644 runtime/app/logic/__init__.py  $(PKG)/opt/welkin/runtime/app/logic/
+	install -m 0644 runtime/app/logic/reader.py    $(PKG)/opt/welkin/runtime/app/logic/
+	install -d $(PKG)/opt/welkin/runtime/app/readers
+	install -m 0644 runtime/app/readers/__init__.py  $(PKG)/opt/welkin/runtime/app/readers/
+	install -m 0644 runtime/app/readers/config.py    $(PKG)/opt/welkin/runtime/app/readers/
+	install -m 0644 runtime/app/readers/health.py    $(PKG)/opt/welkin/runtime/app/readers/
+	install -m 0644 runtime/app/readers/status.py    $(PKG)/opt/welkin/runtime/app/readers/
+
+	# --- bridge ---
+	install -d $(PKG)/opt/welkin/bridge
+	install -m 0755 bridge/run.py  $(PKG)/opt/welkin/bridge/
+	install -d $(PKG)/opt/welkin/bridge/adsb
+	install -m 0644 bridge/adsb/__init__.py  $(PKG)/opt/welkin/bridge/adsb/
+	install -m 0755 bridge/adsb/bridge.py    $(PKG)/opt/welkin/bridge/adsb/
+	install -m 0644 bridge/adsb/config.json  $(PKG)/opt/welkin/bridge/adsb/config.json.dist
+	# systemd service file — installed to /opt/welkin for the playbook to deploy
+	# to /etc/systemd/system/ on upgrade (via its own copy task).
+	install -d $(PKG)/opt/welkin/bridge/service
+	install -m 0644 bridge/service/welkin-bridge.service  $(PKG)/opt/welkin/bridge/service/
+
+	# --- setup/script ---
+	install -d $(PKG)/opt/welkin/setup/script
+	install -m 0755 setup/script/manage-users.sh  $(PKG)/opt/welkin/setup/script/
+
+	# --- setup/initial-first-run ---
+	install -d $(PKG)/opt/welkin/setup/initial-first-run
+	install -m 0755 setup/initial-first-run/firstrun.sh               $(PKG)/opt/welkin/setup/initial-first-run/
+	install -m 0755 setup/initial-first-run/setup.sh                  $(PKG)/opt/welkin/setup/initial-first-run/
+	install -m 0755 setup/initial-first-run/disable-wifi-ethernet.sh  $(PKG)/opt/welkin/setup/initial-first-run/
+	install -m 0644 setup/initial-first-run/provision.yml             $(PKG)/opt/welkin/setup/initial-first-run/
+
+	# --- setup/upgrade ---
+	install -d $(PKG)/opt/welkin/setup/upgrade
+	install -m 0755 setup/upgrade/postinst.sh      $(PKG)/opt/welkin/setup/upgrade/
+	install -m 0755 setup/upgrade/merge-config.py  $(PKG)/opt/welkin/setup/upgrade/
+
+	# --- setup/config.yml — replaced entirely on upgrade (not merged) ---
+	install -m 0644 setup/config.yml  $(PKG)/opt/welkin/setup/config.yml.dist
