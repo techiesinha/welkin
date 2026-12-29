@@ -18,9 +18,12 @@
 #     ble-gatt-service.py reads this after a successful PAM auth.
 #
 # Usage:
-#   manage-users.sh add-admin <ble-account> <ssh-account>
+#   manage-users.sh add-admin     <ble-account> <ssh-account>
 #   manage-users.sh add-viewer    <account>
 #   manage-users.sh remove        <account>
+#   manage-users.sh disable       <account>
+#   manage-users.sh enable        <account>
+#   manage-users.sh reset-password <account>
 #
 # Must be run as root.
 
