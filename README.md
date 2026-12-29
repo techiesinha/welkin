@@ -1,4 +1,4 @@
-# Welkin — by Sixpack Lab
+# Welkin
 
 Welkin is a **BLE-gated access layer** for a headless Raspberry Pi.
 
