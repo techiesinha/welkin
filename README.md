@@ -291,7 +291,8 @@ Go to **GitHub → Actions → Release → Run workflow**, select the version bu
 |---|---|
 | Runtime config | `/opt/welkin/runtime/config.json` |
 | Common config | `/opt/welkin/common/config.json` |
-| Bridge config | `/opt/welkin/bridge/config.json` |
+| Bridge config | `/opt/welkin/bridge/adsb/config.json` |
+| Decoder config | `/opt/welkin/common/decoders/config.json` |
 | Security log | `/var/log/welkin/runtime-security.log` |
 | Crash log | `/var/log/welkin/runtime-crash.log` |
 | Account audit log | `/var/log/welkin/setup-audit.log` |
