@@ -508,9 +508,10 @@ def cmd_down(cfg: Config, addr: str, *, restart_ble: bool = True) -> None:
         except Exception:
             logger.error("down: failed to restart BLE service — it may need manual restart", exc_info=True)
 
+    _firewall_status = f"SSH rule removed on {iface}" if iface else "SSH rule status unknown — check iptables"
     logger.info(
-        "down: torn down %s (nmcli '%s' removed, pairing forgotten, SSH rule removed%s)",
-        addr, conn, ", BLE restarted" if restart_ble else "",
+        "down: torn down %s (nmcli '%s' removed, pairing forgotten, %s%s)",
+        addr, conn, _firewall_status, ", BLE restarted" if restart_ble else "",
     )
 
 

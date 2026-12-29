@@ -116,8 +116,12 @@ _HEALTH_WORKER_JOIN_MARGIN_S: float = 1.0
 _SUBPROCESS_BT_UP_TIMEOUT = (
     _cfg.bt_pair_timeout + _cfg.bt_trust_timeout + _cfg.bt_connect_timeout +
     _cfg.nmcli_up_timeout * _BT_UP_NMCLI_UP_SLOTS +
-    _cfg.nmcli_down_timeout * _BT_UP_NMCLI_DOWN_SLOTS +
-    _cfg.bt_cmd_timeout * _BT_UP_CMD_SLOTS + _BT_UP_MARGIN
+    # nmcli_down_timeout: covers both the up-path slots AND the full cmd_down
+    # teardown that runs on the two explicit-failure paths inside cmd_up
+    # (iface not found, iptables failed).  Without this, the outer timeout
+    # fires while bt_pan.py is mid-teardown, leaving rules dangling.
+    _cfg.nmcli_down_timeout * (_BT_UP_NMCLI_DOWN_SLOTS + _BT_DOWN_NMCLI_SLOTS) +
+    _cfg.bt_cmd_timeout * (_BT_UP_CMD_SLOTS + _BT_DOWN_CMD_SLOTS) + _BT_UP_MARGIN
 )
 _SUBPROCESS_BT_DOWN_TIMEOUT = (
     _cfg.bt_cmd_timeout * _BT_DOWN_CMD_SLOTS +

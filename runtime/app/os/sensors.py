@@ -24,6 +24,8 @@ _USB_DEVICES_PATH = Path("/sys/bus/usb/devices")
 _PROC_PATH        = Path("/proc")  # process list; each numeric subdirectory is a PID
 _PROC_COMM_FILE   = "comm"         # filename inside /proc/<pid>/ containing the process name
 
+_FILE_AGE_UNREADABLE: float = float("inf")  # returned when stat() fails; always >= any max_age threshold
+
 _GPS_SENTENCE_TIMEOUT_S  = 5         # max wait for a valid GPGGA sentence
 _GPS_SERIAL_ENCODING     = "ascii"   # NMEA sentences are 7-bit ASCII by spec
 _GPGGA_SENTENCE_ID       = "$GPGGA"  # NMEA sentence type for GPS fix data
@@ -91,6 +93,15 @@ def process_running(name: str) -> bool:
 
 
 def file_age_seconds(path: Path) -> float | None:
+    """Return the age of path in seconds, or a sentinel on error.
+
+    Returns:
+        float >= 0  — normal age
+        None        — clock is behind the file's mtime (Rule 15 indeterminate case; treat conservatively as UP)
+        _FILE_AGE_UNREADABLE (float("inf")) — file cannot be stat'd (missing / permission error);
+                      always >= any max_age threshold, so callers that compare age >= max_age
+                      will treat this as DOWN without a special case.
+    """
     try:
         age = time.time() - path.stat().st_mtime
         if age < 0:
@@ -101,7 +112,7 @@ def file_age_seconds(path: Path) -> float | None:
         return age
     except OSError:
         logger.warning("file_age_seconds: cannot stat %s", path, exc_info=True)
-        return None
+        return _FILE_AGE_UNREADABLE
 
 
 _GPS_READ_CHUNK             = 64      # bytes per os.read() call; balances latency vs syscall overhead

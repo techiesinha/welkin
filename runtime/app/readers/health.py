@@ -44,7 +44,13 @@ _MILLIDEGREES_PER_DEGREE = 1000  # sysfs reports temperature in millidegrees C
 _MIN_UPTIME_SECONDS      = 0     # /proc/uptime is non-negative; clamp any unexpected negative float
 _UPTIME_FIELD_LEN        = 3     # uptime field is always exactly 3 characters (Rule 17)
 _UPTIME_NUMBER_WIDTH     = 2     # numeric part of the uptime string (2 digits + 1 unit char = 3)
-_UPTIME_UNIT_SECONDS     = "s"   # unit suffix for the seconds display band (must be 1 char)
+_UPTIME_UNIT_SECONDS     = "s"   # unit suffix — seconds band (must be 1 char per Rule 17 uptime field)
+_UPTIME_UNIT_MINUTES     = "m"   # unit suffix — minutes band
+_UPTIME_UNIT_HOURS       = "h"   # unit suffix — hours band
+_UPTIME_UNIT_DAYS        = "d"   # unit suffix — days band
+_UPTIME_UNIT_WEEKS       = "W"   # unit suffix — weeks band (uppercase to distinguish from minutes)
+_UPTIME_UNIT_MONTHS      = "M"   # unit suffix — months band (uppercase to distinguish from minutes)
+_UPTIME_UNIT_YEARS       = "Y"   # unit suffix — years band
 _UPTIME_FALLBACK         = f"{'0' * _UPTIME_NUMBER_WIDTH}{_UPTIME_UNIT_SECONDS}"  # "00s"
 if len(_UPTIME_FALLBACK) != _UPTIME_FIELD_LEN:
     raise ValueError(
@@ -73,12 +79,13 @@ def _check_software(process: str, status_file: Path, max_age: int) -> constants.
         )
         return constants.SOFTWARE_UP
     if age >= max_age:
-        # Clock is ahead of the file — it IS stale. A hung or deadlocked process
-        # keeps /proc/<pid>/comm alive but stops writing stats.json; this is the
-        # definitive signal that the decoder has effectively crashed (Rule 17).
+        # file_age_seconds() returns float("inf") when the file cannot be stat'd
+        # (missing or unreadable) — a definitive fault distinct from the Rule 15
+        # indeterminate case. A finite age >= max_age means a hung decoder.
+        age_display = "unreadable" if age == sensors._FILE_AGE_UNREADABLE else f"{int(age)}s"
         logger.warning(
-            "_check_software: process '%s' running but stats file is stale (%ds >= max %ds) — reporting DOWN",
-            process, int(age), max_age,
+            "_check_software: process '%s' running but stats file is %s (max %ds) — reporting DOWN",
+            process, age_display, max_age,
         )
         return constants.SOFTWARE_DOWN
     return constants.SOFTWARE_UP
@@ -106,16 +113,16 @@ def _read_uptime() -> str:
     if seconds < _MINUTE:
         return f"{seconds:0{w}d}{_UPTIME_UNIT_SECONDS}"
     if seconds < _HOUR:
-        return f"{seconds // _MINUTE:0{w}d}m"
+        return f"{seconds // _MINUTE:0{w}d}{_UPTIME_UNIT_MINUTES}"
     if seconds < _DAY:
-        return f"{seconds // _HOUR:0{w}d}h"
+        return f"{seconds // _HOUR:0{w}d}{_UPTIME_UNIT_HOURS}"
     if seconds < _WEEK:
-        return f"{seconds // _DAY:0{w}d}d"
+        return f"{seconds // _DAY:0{w}d}{_UPTIME_UNIT_DAYS}"
     if seconds < _MONTH:
-        return f"{seconds // _WEEK:0{w}d}W"
+        return f"{seconds // _WEEK:0{w}d}{_UPTIME_UNIT_WEEKS}"
     if seconds < _YEAR:
-        return f"{seconds // _MONTH:0{w}d}M"
-    return f"{min(seconds // _YEAR, _MAX_DISPLAY_YEARS):0{w}d}Y"
+        return f"{seconds // _MONTH:0{w}d}{_UPTIME_UNIT_MONTHS}"
+    return f"{min(seconds // _YEAR, _MAX_DISPLAY_YEARS):0{w}d}{_UPTIME_UNIT_YEARS}"
 
 
 def _compute_alert(
