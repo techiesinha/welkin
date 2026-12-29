@@ -224,9 +224,11 @@ Every read returns 20 bytes. Examples:
 
 A `!` in the first position means a fault. Read `RSG` to find which peripheral: uppercase = ok, lowercase = fault.
 
-| Group | What it shows |
+| Field | What it shows |
 |---|---|
-| `RSG` | Radio / Software / GPS |
+| `R` / `r` | **Radio** — SDR USB dongle detected by the OS (`lsusb`). `r` = hardware missing or not recognised. |
+| `S` / `s` | **Software** — ADS-B decoder process running AND its stats file written within the last 90 s. `s` = process dead or stats stale (decoder hung). |
+| `G` / `g` | **GPS** — GPS module has a valid fix. `g` = no fix (just started, obstructed sky, or module fault). |
 | Battery | `0`–`9` (% decile), `F` full, `?` no sensor |
 | CPU temp | `L` below 0°C / `N` 0–74°C normal / `H` 75–79°C high / `C` ≥80°C critical |
 | Uptime | 3 chars: `36h`, `04d`, `02W`, etc. |
