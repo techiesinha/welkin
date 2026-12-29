@@ -8,17 +8,17 @@
 # no authentication decision itself (Rule 2).
 #
 # Account model (Rule 7):
-#   - Exactly one admin, permanent. Admin requires TWO accounts:
-#       <ble-account>  — BLE auth only: nologin shell, no sudo
-#       <ssh-account>  — SSH shell: real shell, sudo group
-#     Account names are your choice.
+#   - Exactly one admin, permanent. Admin uses TWO accounts:
+#       <ble-account>  — BLE auth only: nologin shell, no sudo. Created by add-ble-admin.
+#       <ssh-account>  — SSH shell: real shell, sudo. Pre-existing from the device imaging
+#                        tool; add-ble-admin does not create or touch it.
 #   - Any number of viewers. Viewer requires ONE account:
 #       <account>      — BLE auth only: nologin shell, no sudo
 #   - Role comes from Linux group membership (admin / viewer).
 #     ble-gatt-service.py reads this after a successful PAM auth.
 #
 # Usage:
-#   manage-users.sh add-ble-admin     <ble-account> <ssh-account>
+#   manage-users.sh add-ble-admin     <ble-account>
 #   manage-users.sh add-viewer    <account>
 #   manage-users.sh remove        <account>
 #   manage-users.sh disable       <account>
@@ -179,47 +179,23 @@ try_remove_one() {
 }
 
 cmd_add_ble_admin() {
-    local ble_acct="$1" ssh_acct="$2"
+    local ble_acct="$1"
     require_groups
     validate_account "$ble_acct"
-    validate_account "$ssh_acct"
-
-    if [[ "$ble_acct" == "$ssh_acct" ]]; then
-        die "BLE account and SSH account must be different names — '$ble_acct' was given for both"
-    fi
 
     if admin_exists; then
-        log_action ERROR "add-ble-admin: rejected — admin group already has a member (ble=$ble_acct ssh=$ssh_acct)"
+        log_action ERROR "add-ble-admin: rejected — admin group already has a member (ble=$ble_acct)"
         die "at least one account is already in the '$GROUP_ADMIN' group — run 'remove' on the existing admin accounts first (note: group may hold a partial pair if a previous add-ble-admin was interrupted)"
     fi
 
-    # BLE auth account: nologin, no sudo, in admin group.
     if account_exists "$ble_acct"; then
         log_action ERROR "add-ble-admin: rejected — $ble_acct already exists"
         die "$ble_acct already exists"
     fi
     useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_ADMIN" -- "$ble_acct"
 
-    # Rollback trap: covers the entire rest of this function. Any interrupt
-    # (Ctrl-C, SIGTERM, or unexpected exit) while _ble_acct_created=1 or
-    # _ssh_acct_created=1 removes the partially-created accounts so that
-    # admin_exists() doesn't return true with no usable credentials behind it.
-    # _ssh_acct_created is only set to 1 for newly created SSH accounts —
-    # a reused pre-existing account is never deleted by this trap.
     _ble_acct_created=1
-    _ssh_acct_created=0
     trap '
-        if [[ "${_ssh_acct_created:-0}" -eq 1 ]]; then
-            echo "manage-users: rolling back — removing $ssh_acct" >&2
-            # -rf: force-remove and delete the home directory, which was created
-            # by useradd --create-home for the SSH account.
-            if ! userdel -rf -- "$ssh_acct" 2>/dev/null; then
-                echo "manage-users: WARNING: rollback failed — '$ssh_acct' may still exist. Remove it manually before retrying: welkin remove $ssh_acct" >&2
-                log_action ERROR "add-ble-admin: rollback failed — $ssh_acct may still exist; remove manually"
-            else
-                log_action WARN "add-ble-admin: interrupted — rolled back $ssh_acct"
-            fi
-        fi
         if [[ "${_ble_acct_created:-0}" -eq 1 ]]; then
             echo "manage-users: rolling back — removing $ble_acct" >&2
             # -f only (no -r): the BLE account was created with --no-create-home,
@@ -235,36 +211,11 @@ cmd_add_ble_admin() {
     ' INT TERM EXIT
 
     set_password_interactive "$ble_acct"
-    log_action INFO "add-ble-admin: created $ble_acct (ble auth, group $GROUP_ADMIN)"
-
-    # SSH account: real shell, sudo.
-    if account_exists "$ssh_acct"; then
-        # Reuse a pre-existing account (e.g. the one created by the device
-        # imaging tool during flashing). Verify sudo membership — the one structural
-        # requirement — and add it if missing.
-        # _ssh_acct_created stays 0: this account existed before us, do not delete on rollback.
-        if id -nG -- "$ssh_acct" | tr ' ' '\n' | grep -qx sudo; then
-            log_action INFO "add-ble-admin: $ssh_acct already existed (sudo already set) — reused"
-            echo "Reused existing $ssh_acct (sudo already set)."
-        else
-            usermod -aG sudo -- "$ssh_acct"
-            log_action INFO "add-ble-admin: $ssh_acct already existed — added to sudo"
-            echo "Reused existing $ssh_acct (added to sudo)."
-        fi
-        _ble_acct_created=0  # Both accounts committed — stop all rollback
-    else
-        useradd --create-home --shell /bin/bash -G sudo -- "$ssh_acct"
-        _ssh_acct_created=1
-        set_password_interactive "$ssh_acct"
-        _ssh_acct_created=0   # SSH account fully created — stop rolling it back on interrupt
-        _ble_acct_created=0   # Both accounts committed — stop all rollback
-        log_action INFO "add-ble-admin: created $ssh_acct (ssh, group sudo)"
-    fi
-
+    _ble_acct_created=0
     trap - INT TERM EXIT
 
-    echo "Admin accounts ready: $ble_acct (BLE auth), $ssh_acct (SSH)"
-    echo "Note: if this is a post-provisioning admin change, update AllowUsers in /etc/ssh/sshd_config to $ssh_acct and run: systemctl reload ssh"
+    log_action INFO "add-ble-admin: created $ble_acct (ble auth, group $GROUP_ADMIN)"
+    echo "Admin BLE account ready: $ble_acct"
 }
 
 cmd_add_viewer() {
@@ -371,7 +322,7 @@ cmd_reset_password() {
 }
 
 case "${1:-}" in
-    add-ble-admin)      [[ $# -eq 3 ]] || die "usage: add-ble-admin <ble-account> <ssh-account>"; cmd_add_ble_admin "$2" "$3" ;;
+    add-ble-admin)      [[ $# -eq 2 ]] || die "usage: add-ble-admin <ble-account>"; cmd_add_ble_admin "$2" ;;
     add-viewer)     [[ $# -eq 2 ]] || die "usage: add-viewer <account>"; cmd_add_viewer "$2" ;;
     remove)         [[ $# -eq 2 ]] || die "usage: remove <account>"; cmd_remove "$2" ;;
     disable)        [[ $# -eq 2 ]] || die "usage: disable <account>"; cmd_disable "$2" ;;
@@ -379,7 +330,7 @@ case "${1:-}" in
     reset-password) [[ $# -eq 2 ]] || die "usage: reset-password <account>"; cmd_reset_password "$2" ;;
     *)
         echo "Usage: $0 <command> [args]" >&2
-        echo "  Commands: add-ble-admin <ble-account> <ssh-account>" >&2
+        echo "  Commands: add-ble-admin <ble-account>" >&2
         echo "            add-viewer <account>" >&2
         echo "            remove <account>" >&2
         echo "            disable <account>" >&2

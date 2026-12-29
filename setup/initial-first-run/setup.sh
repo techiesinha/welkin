@@ -14,9 +14,9 @@
 # pass them on the command line if you prefer:
 #   sudo ./setup/initial-first-run/setup.sh <ble-account> <ssh-account>
 #
-# <ble-account>: BLE auth account (nologin shell, in the admin group).
-# <ssh-account>: SSH account (real shell, sudo) — normally the account
-#   created by the device imaging tool at flash time.
+# <ble-account>: new BLE-only auth account created here (nologin shell, admin group).
+# <ssh-account>: pre-existing SSH account from the device imaging tool (real shell,
+#   sudo) — used to configure AllowUsers in sshd_config. NOT created by this script.
 # Account names are yours to choose.
 #
 # Two-phase design:
@@ -129,6 +129,6 @@ touch /opt/welkin/.setup-done
 
 echo
 echo "=== Done ==="
-echo "${BLE_ACCOUNT} and ${SSH_ACCOUNT} are set up, and the ordinary network is now disabled."
+echo "BLE account ${BLE_ACCOUNT} is set up. SSH access is configured for ${SSH_ACCOUNT}. The ordinary network is now disabled."
 echo "From here on, this device is reachable only over Bluetooth."
 echo "The repo checkout in your home directory is no longer needed: rm -rf ~/welkin"

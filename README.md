@@ -119,7 +119,7 @@ The script prompts for:
    (e.g. `bleadmin`). Names must start with a lowercase letter, use only `a-z`,
    `0-9`, `_`, `-`, and be at most 32 characters.
 2. **SSH account name**: the username you created in Imager (this account already
-   exists; setup reuses it rather than creating a new one).
+   exists and is not modified — the name is used only to configure SSH access).
 
 It then installs packages, configures the system, and prompts you to type and
 confirm a password for the BLE account. After that it pauses for BLE verification.
@@ -177,7 +177,7 @@ Welkin has two roles: **admin** and **viewer**.
 
 **Admin** requires two separate Linux accounts:
 - A **BLE account** (`<ble>`) — used only for BLE authentication. No shell, no sudo. You choose the name (e.g. `bleadmin`).
-- An **SSH account** (`<ssh>`) — the account you created in Raspberry Pi Imager when flashing the SD card (e.g. `pi` or `abhishek`). This already exists; `add-ble-admin` reuses it. Has a shell and sudo.
+- An **SSH account** — the account you created in Raspberry Pi Imager when flashing the SD card (e.g. `pi` or `abhishek`). This already exists; it is not touched by `add-ble-admin`. Has a shell and sudo.
 
 The two accounts are independent credentials with no technical connection between them. The BLE account authenticates you over Bluetooth; once BT PAN is up you SSH in using the SSH account. A compromised BLE password never grants SSH access, and vice versa.
 
@@ -188,7 +188,7 @@ There is exactly one admin. Admin accounts cannot be removed or disabled — use
 ### Commands
 
 ```bash
-sudo welkin add-ble-admin <ble> <ssh>      # e.g: sudo welkin add-ble-admin bleadmin abhishek
+sudo welkin add-ble-admin <ble>            # e.g: sudo welkin add-ble-admin bleadmin
 sudo welkin add-viewer <account>           # e.g: sudo welkin add-viewer alice
 sudo welkin remove     <account>           # permanent removal (viewers only)
 sudo welkin disable    <account>           # temporary lock (viewers only)

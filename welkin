@@ -6,7 +6,7 @@
 # Usage:
 #   welkin setup                        One-time provisioning (requires sudo)
 #   welkin add-viewer  <account>        Add a viewer BLE account
-#   welkin add-ble-admin   <ble> <ssh>      Add an admin account pair
+#   welkin add-ble-admin   <ble>            Add the admin BLE auth account
 #   welkin remove      <account>        Remove an account permanently
 #   welkin disable     <account>        Temporarily lock an account
 #   welkin enable      <account>        Unlock a disabled account
@@ -78,7 +78,7 @@ _usage() {
     echo ""
     echo "Account management (requires sudo):"
     echo "  add-viewer  <account>           Add a viewer BLE account"
-    echo "  add-ble-admin   <ble> <ssh>         Add an admin account pair"
+    echo "  add-ble-admin   <ble>               Add the admin BLE auth account"
     echo "  remove      <account>           Remove an account permanently"
     echo "  disable     <account>           Temporarily lock an account"
     echo "  enable      <account>           Unlock a disabled account"

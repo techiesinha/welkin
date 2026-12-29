@@ -19,9 +19,9 @@
 #       --ask-become-pass \
 #       -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
 #
-# Account names are yours to choose — no convention is assumed or
-# enforced (manage-users.sh handles the reuse of an existing ssh
-# account from the device imaging tool, per Rule 7).
+# admin_ble_name: new BLE-only auth account to create (nologin shell, admin group).
+# admin_ssh_name: pre-existing SSH account from Imager — used only for AllowUsers in
+#   sshd_config and sudoers; not created or modified by manage-users.sh add-ble-admin.
 #
 # This playbook only ever orchestrates standard tools and our own
 # already-written, already-tested scripts (Rule 2/4) — it contains no
@@ -74,6 +74,8 @@
         fail_msg: >-
           Pass both account names, e.g.:
           ansible-playbook ... -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>.
+          admin_ble_name is the new BLE-only auth account; admin_ssh_name is the pre-existing
+          SSH account created at flash time (used for AllowUsers/sudoers, not for account creation).
           Names must start with a lowercase letter, contain only a-z/0-9/_/-, and be at most 32 chars.
 
   tasks:
@@ -684,12 +686,9 @@
     # in memory, for the few seconds between being typed and being
     # handed to `passwd`.
     #
-    # Assumes `{{ admin_ssh_name }}` already exists (created at
-    # flash time, Rule 9) — the normal, documented flow. If it
-    # doesn't, manage-users.sh's add-ble-admin will also try to set a
-    # password for the new ssh account, with no further input queued
-    # up for it — that second `passwd` prompt gets EOF and the task
-    # fails loudly, rather than silently setting a bad password.
+    # `{{ admin_ssh_name }}` must already exist (created at flash time,
+    # Rule 9). manage-users.sh add-ble-admin no longer touches it —
+    # admin_ssh_name is used only for AllowUsers and sudoers below.
     #
     # Idempotency note (found by deliberately re-running this
     # playbook a second time with the SAME admin name, to check what
@@ -711,13 +710,12 @@
       changed_when: false
       failed_when: false
 
-    - name: Note that the admin pair already exists — nothing to do
+    - name: Note that the admin BLE account already exists — nothing to do
       tags: [account-setup]
       ansible.builtin.debug:
         msg: >-
-          {{ admin_ble_name }}/{{ admin_ssh_name }}
-          already exist — skipping the password prompts and account
-          creation (this re-run is a no-op here).
+          {{ admin_ble_name }} already exists in the admin group —
+          skipping the password prompt and account creation (this re-run is a no-op here).
       when: ble_account_check.rc == 0
 
     - name: Create the admin account pair
@@ -757,10 +755,9 @@
               - "{{ install_dir }}/setup/script/manage-users.sh"
               - add-ble-admin
               - "{{ admin_ble_name }}"
-              - "{{ admin_ssh_name }}"
             stdin: "{{ ble_pw1.user_input }}\n{{ ble_pw1.user_input }}\n"
           register: add_admin_result
-          changed_when: "'Admin accounts ready' in add_admin_result.stdout"
+          changed_when: "'Admin BLE account ready' in add_admin_result.stdout"
           # No failed_when override: the pre-check above already covers the
           # same-name idempotency case (ble_account_check.rc == 0 → block
           # skipped entirely). If we reach this task, the specific admin name
@@ -966,7 +963,7 @@
       ansible.builtin.debug:
         msg:
           - "Provisioning finished. BLE service is running and"
-          - "{{ admin_ble_name }}/{{ admin_ssh_name }} are ready."
+          - "{{ admin_ble_name }} (BLE) and {{ admin_ssh_name }} (SSH) are ready."
           - ""
           - "Before going further: confirm BLE auth and enable-bt-network"
           - "actually work from a real phone. ONLY once that's confirmed,"
