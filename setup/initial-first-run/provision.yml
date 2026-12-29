@@ -701,7 +701,7 @@
           # conditions (rc!=0 and message absent) and correctly fail the task.
           failed_when:
             - add_admin_result.rc != 0
-            - "'admin already exists' not in add_admin_result.stderr"
+            - "'already in the' not in add_admin_result.stderr"
           no_log: true
 
     # ------------------------------------------------------------------
