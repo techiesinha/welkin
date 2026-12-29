@@ -168,7 +168,7 @@
     # ------------------------------------------------------------------
     # Role groups (Rule 7) — moved here from manage-users.sh's own
     # ensure_groups() function, which used to lazily create these on
-    # every add-admin/add-viewer call. ansible.builtin.group is
+    # every add-ble-admin/add-viewer call. ansible.builtin.group is
     # already idempotent (a second run is a clean no-op, same as the
     # bash version was), so nothing about re-run safety changes —
     # this only relocates the creation to provisioning time, in the
@@ -676,7 +676,7 @@
     #
     # Assumes `{{ admin_ssh_name }}` already exists (created at
     # flash time, Rule 9) — the normal, documented flow. If it
-    # doesn't, manage-users.sh's add-admin will also try to set a
+    # doesn't, manage-users.sh's add-ble-admin will also try to set a
     # password for the new ssh account, with no further input queued
     # up for it — that second `passwd` prompt gets EOF and the task
     # fails loudly, rather than silently setting a bad password.
@@ -741,11 +741,11 @@
               session, not piped or scripted.
           no_log: true
 
-        - name: Run add-admin, feeding the confirmed password to passwd
+        - name: Run add-ble-admin, feeding the confirmed password to passwd
           ansible.builtin.command:
             argv:
               - "{{ install_dir }}/setup/script/manage-users.sh"
-              - add-admin
+              - add-ble-admin
               - "{{ admin_ble_name }}"
               - "{{ admin_ssh_name }}"
             stdin: "{{ ble_pw1.user_input }}\n{{ ble_pw1.user_input }}\n"
@@ -754,7 +754,7 @@
           # No failed_when override: the pre-check above already covers the
           # same-name idempotency case (ble_account_check.rc == 0 → block
           # skipped entirely). If we reach this task, the specific admin name
-          # is NOT yet in the admin group — any non-zero exit from add-admin
+          # is NOT yet in the admin group — any non-zero exit from add-ble-admin
           # is a real failure (another admin exists under a different name,
           # useradd failed, disk full, etc.) and must abort the playbook.
           # A previous failed_when that swallowed rc!=0 when "already in the"
