@@ -186,7 +186,11 @@ def read_gps_fix(device: Path) -> bool:
                 break
             for byte in chunk:
                 if byte == _NMEA_LINE_TERMINATOR:
-                    line = line_buf.decode(_GPS_SERIAL_ENCODING, errors="ignore").rstrip()
+                    try:
+                        line = line_buf.decode(_GPS_SERIAL_ENCODING, errors="strict").rstrip()
+                    except UnicodeDecodeError:
+                        line_buf = bytearray()
+                        continue
                     line_buf = bytearray()
                     if line.startswith(_GPGGA_SENTENCE_ID):
                         if not _nmea_checksum_valid(line):

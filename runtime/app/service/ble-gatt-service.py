@@ -992,7 +992,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
 
     _health_worker = _HealthWorker(_cfg)
     _health_worker.start()
-    _health_worker.wait_initial(timeout=float(_health_worker.REFRESH_INTERVAL_S))
+    _health_worker.wait_initial(timeout=float(_health_worker.REFRESH_INTERVAL_S) * 2)
 
     # Wire BLE disconnect handler via D-Bus PropertiesChanged signal.
     # Must happen before publish() starts the GLib main loop.
