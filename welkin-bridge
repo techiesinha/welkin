@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
+#
+# welkin-bridge — bridge management entry point.
+#
+# Usage:
+#   welkin-bridge list              List available bridges
+#   welkin-bridge status            Show active bridge and current payload
+#   welkin-bridge select <name>     Select the active bridge (requires sudo)
+#   welkin-bridge enable            Enable and start the bridge service (requires sudo)
+#   welkin-bridge disable           Stop and disable the bridge service (requires sudo)
+
+set -euo pipefail
+export LC_ALL=C.UTF-8
+
+_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+if [[ -d "/opt/welkin/bridge" ]]; then
+    _BRIDGE_BASE="/opt/welkin/bridge"
+else
+    _BRIDGE_BASE="${_SCRIPT_DIR}/bridge"
+fi
+
+_BRIDGE_CFG="${_BRIDGE_BASE}/config.json"
+_BRIDGE_RUNNER="${_BRIDGE_BASE}/run.py"
+
+case "${1:-}" in
+    list)
+        python3 - "${_BRIDGE_BASE}" "${_BRIDGE_CFG}" << 'PYEOF'
+import json, sys
+from pathlib import Path
+base     = Path(sys.argv[1])
+cfg_path = Path(sys.argv[2])
+active   = json.loads(cfg_path.read_text()).get("active_bridge", "")
+print("Available bridges:")
+found = False
+for d in sorted(d for d in base.iterdir() if d.is_dir()):
+    bcfg  = d / "config.json"
+    label = json.loads(bcfg.read_text()).get("label", "") if bcfg.exists() else ""
+    marker = "  [active]" if d.name == active else ""
+    print(f"  {d.name:<14} {label}{marker}")
+    found = True
+if not found:
+    print("  (none found)")
+PYEOF
+        ;;
+    status)
+        _active="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('active_bridge','unknown'))" "${_BRIDGE_CFG}" 2>/dev/null || echo 'unknown')"
+        echo "  Active bridge:   ${_active}"
+        python3 "${_BRIDGE_RUNNER}" --status
+        ;;
+    select)
+        [[ -z "${2:-}" ]] && echo "welkin-bridge select: bridge name required" >&2 && exit 1
+        [[ "$EUID" -ne 0 ]] && echo "welkin-bridge select: requires sudo" >&2 && exit 1
+        _sel="${2}"
+        if [[ ! -d "${_BRIDGE_BASE}/${_sel}" ]]; then
+            _avail="$(find "${_BRIDGE_BASE}" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort | tr '\n' ' ')"
+            echo "welkin-bridge select: '${_sel}' not found — available: ${_avail}" >&2
+            exit 1
+        fi
+        python3 - "${_BRIDGE_CFG}" "${_sel}" << 'PYEOF'
+import json, sys
+p, name = sys.argv[1], sys.argv[2]
+c = json.load(open(p))
+c["active_bridge"] = name
+with open(p, "w") as f:
+    json.dump(c, f, indent=4)
+    f.write("\n")
+PYEOF
+        if systemctl is-active welkin-bridge >/dev/null 2>&1; then
+            systemctl restart welkin-bridge
+        fi
+        echo "Active bridge set to '${_sel}'."
+        ;;
+    enable)
+        [[ "$EUID" -ne 0 ]] && echo "welkin-bridge enable: requires sudo" >&2 && exit 1
+        systemctl enable welkin-bridge
+        systemctl start welkin-bridge
+        echo "Bridge enabled and started."
+        ;;
+    disable)
+        [[ "$EUID" -ne 0 ]] && echo "welkin-bridge disable: requires sudo" >&2 && exit 1
+        systemctl disable --now welkin-bridge
+        echo "Bridge stopped and disabled."
+        ;;
+    "")
+        echo "Usage: welkin-bridge <command>"
+        echo ""
+        echo "  list              List available bridges"
+        echo "  status            Show active bridge and current payload"
+        echo "  select <name>     Select the active bridge (requires sudo)"
+        echo "  enable            Enable and start the bridge service (requires sudo)"
+        echo "  disable           Stop and disable the bridge service (requires sudo)"
+        exit 1
+        ;;
+    *)
+        echo "welkin-bridge: unknown command '${1}'" >&2
+        echo "Run 'welkin-bridge' for usage." >&2
+        exit 1
+        ;;
+esac

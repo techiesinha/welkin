@@ -182,17 +182,19 @@ service, enabled by default. Only one bridge can be active at a time; the defaul
 the ADS-B bridge. Disabling the bridge turns it off completely.
 
 ```bash
-sudo welkin bridge list                  # list supported decoders and show which is running
-welkin bridge status                     # show active bridge and current payload
-sudo welkin bridge select <name>         # switch active bridge (adsb, satellite, …)
-sudo welkin bridge disable               # stop and disable the bridge service
-sudo welkin bridge enable                # enable and start the bridge service
+welkin-bridge list                       # list available bridges and which is active
+welkin-bridge status                     # show active bridge and current payload
+sudo welkin-bridge select <name>         # switch active bridge (adsb, satellite, …)
+sudo welkin-bridge disable               # stop and disable the bridge service
+sudo welkin-bridge enable                # enable and start the bridge service
 welkin status                            # overall view: BLE service, bridge, decoder, payload
 ```
 
-The active bridge is set in `bridge/config.json` (`active_bridge` key). Each bridge
-lives in its own subdirectory under `bridge/` — `bridge/adsb/` for ADS-B,
-`bridge/satellite/` for a future satellite receiver, and so on.
+The active bridge is set in `bridge/config.json` (`active_bridge` key, default `adsb`).
+Each bridge lives in its own subdirectory under `bridge/` with a `label` in its own
+`config.json` — `bridge/adsb/` for ADS-B, `bridge/satellite/` for a future receiver,
+and so on. `welkin-bridge list` reads that directory structure directly as the single
+source of truth for available bridges.
 
 If no supported decoder is running, the ADS-B bridge writes `000 000` automatically —
 the `data-pull` characteristic always returns a valid payload.

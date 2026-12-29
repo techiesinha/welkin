@@ -1,3 +1,4 @@
 {
+    "label": "ADS-B decoder bridge",
     "run_interval_sec": 60
 }
