@@ -1,12 +1,12 @@
 """
 common/decoders — shared decoder detection for bridge and runtime.
 
-Single responsibility: load decoder configs for the active bridge from
-common/decoders/<active_bridge>/ and detect which decoder process is running.
+Single responsibility: load decoder configs for the active decoder type from
+common/decoders/<active_decoder_type>/ and detect which decoder process is running.
 
 Used by both bridge/ and runtime/ — neither package imports from the other.
-Active bridge selection lives in common/bridge.json so both trees share one
-source of truth.
+Active decoder type is stored in common/decoders/config.json so both trees
+share one source of truth. All decoder-related files live in this one folder.
 
 Usage:
     from common import decoders as _decoders
@@ -25,32 +25,32 @@ from common.constants import TEXT_ENCODING
 logger = logging.getLogger(__name__)
 
 _DECODERS_DIR: Final[Path] = Path(__file__).resolve().parent
-_BRIDGE_CFG:   Final[Path] = _DECODERS_DIR.parent / "bridge.json"
+_CFG:          Final[Path] = _DECODERS_DIR / "config.json"
 
 _PROC_PATH:         Final[Path] = Path("/proc")
 _PROC_COMM_MAX_LEN: Final[int]  = 15   # Linux truncates /proc/<pid>/comm at 15 chars
 
 
-def active_bridge() -> str:
-    """Return the active bridge name from common/bridge.json, or '' on error."""
+def active_decoder_type() -> str:
+    """Return the active decoder type from common/decoders/config.json, or '' on error."""
     try:
-        return json.loads(_BRIDGE_CFG.read_text(encoding=TEXT_ENCODING)).get("active_bridge", "")
+        return json.loads(_CFG.read_text(encoding=TEXT_ENCODING)).get("active_decoder_type", "")
     except Exception as exc:
-        logger.error("decoders: failed to read %s: %s", _BRIDGE_CFG, exc)
+        logger.error("decoders: failed to read %s: %s", _CFG, exc)
         return ""
 
 
-def load_configs(bridge: str | None = None) -> list[dict]:
-    """Return all decoder configs for the given bridge (default: active bridge).
+def load_configs(decoder_type: str | None = None) -> list[dict]:
+    """Return all decoder configs for the given type (default: active decoder type).
 
-    Each config dict is the parsed JSON from common/decoders/<bridge>/*.json.
-    Returns [] if no bridge is active, the directory is missing, or no configs found.
+    Each config dict is the parsed JSON from common/decoders/<decoder_type>/*.json.
+    Returns [] if no type is active, the directory is missing, or no configs found.
     """
-    if bridge is None:
-        bridge = active_bridge()
-    if not bridge:
+    if decoder_type is None:
+        decoder_type = active_decoder_type()
+    if not decoder_type:
         return []
-    decoders_dir = _DECODERS_DIR / bridge
+    decoders_dir = _DECODERS_DIR / decoder_type
     configs: list[dict] = []
     try:
         for path in sorted(decoders_dir.glob("*.json")):
@@ -67,7 +67,7 @@ def detect_running(configs: list[dict] | None = None) -> dict | None:
     """Return the config of the first running decoder, or None.
 
     Scans /proc for any process name listed in each config's 'process_names'.
-    If configs is None, loads configs for the active bridge automatically.
+    If configs is None, loads configs for the active decoder type automatically.
     """
     if configs is None:
         configs = load_configs()
