@@ -1,0 +1,32 @@
+Source: welkin
+Section: misc
+Priority: optional
+Maintainer: Abhishek Sinha <abhisheksinha.cdac@gmail.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+
+Package: welkin
+Architecture: all
+Depends: ${misc:Depends},
+ python3 (>= 3.9),
+ python3-dbus,
+ python3-gi,
+ python3-pip,
+ bluez,
+ network-manager,
+ libpam-pwquality,
+ libpam-pwhistory,
+ auditd,
+ audispd-plugins,
+ logrotate,
+ iptables,
+ netfilter-persistent,
+ iptables-persistent,
+ ansible
+Description: Welkin ADS-B station management system
+ Welkin runs on a Raspberry Pi and provides BLE-authenticated access
+ to ADS-B aircraft tracking data. Access is gated through Bluetooth
+ Low Energy; admin sessions can open a classic Bluetooth PAN connection
+ for SSH access. All network connectivity beyond Bluetooth is disabled
+ after initial provisioning.
