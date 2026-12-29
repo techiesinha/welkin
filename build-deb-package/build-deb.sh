@@ -32,8 +32,9 @@ mkdir -p "${_BUILD_DIR}/usr/bin"
 mkdir -p "${_BUILD_DIR}/opt/welkin"
 mkdir -p "${_BUILD_DIR}/lib/systemd/system"
 
-# ----- entry point -----
+# ----- entry points -----
 cp "${_REPO_ROOT}/welkin"               "${_BUILD_DIR}/usr/bin/welkin"
+cp "${_REPO_ROOT}/welkin-bridge"        "${_BUILD_DIR}/usr/bin/welkin-bridge"
 
 # ----- application trees -----
 cp -r "${_REPO_ROOT}/runtime"           "${_BUILD_DIR}/opt/welkin/runtime"
@@ -57,6 +58,7 @@ cp "${_SCRIPT_DIR}/debian/conffiles"    "${_BUILD_DIR}/DEBIAN/conffiles"
 fakeroot bash -c "
     chown -R root:root '${_BUILD_DIR}'
     chmod 755 '${_BUILD_DIR}/usr/bin/welkin'
+    chmod 755 '${_BUILD_DIR}/usr/bin/welkin-bridge'
     chmod 755 '${_BUILD_DIR}/DEBIAN/postinst'
     chmod 755 '${_BUILD_DIR}/DEBIAN/prerm'
     dpkg-deb --build '${_BUILD_DIR}' '${_OUTPUT}'

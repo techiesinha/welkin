@@ -50,7 +50,6 @@ else
     _BRIDGE_BASE="${_SCRIPT_DIR}/bridge"
 fi
 _BRIDGE_CFG="${_BRIDGE_BASE}/config.json"
-_BRIDGE_SCRIPT="${_BRIDGE_BASE}/run.py"
 
 _RUNTIME_CFG="/opt/welkin/runtime/config.json"
 if [[ ! -f "${_RUNTIME_CFG}" ]]; then
@@ -80,12 +79,8 @@ _usage() {
     echo "  reset-password <account>        Reset an account password"
     echo "  set-ssh-admin  <account>        Update SSH AllowUsers to this account"
     echo ""
-    echo "Bridge:"
-    echo "  bridge list                     List supported decoders and running status"
-    echo "  bridge status                   Show active bridge and current payload"
-    echo "  bridge select  <name>           Select the active bridge (requires sudo)"
-    echo "  bridge enable                   Enable and start the bridge service (requires sudo)"
-    echo "  bridge disable                  Stop and disable the bridge service (requires sudo)"
+    echo "Bridge (see also: welkin-bridge):"
+    echo "  logs bridge                     Follow the bridge service journal"
     echo ""
     echo "Logs (follow mode — Ctrl-C to exit):"
     echo "  logs                            Security log (auth, role decisions, PAN events)"
@@ -107,65 +102,6 @@ case "${1:-}" in
         ;;
     add-viewer|add-admin|remove|disable|enable|reset-password)
         exec "${_MANAGE_USERS}" "$@"
-        ;;
-    bridge)
-        case "${2:-}" in
-            list)
-                exec python3 "${_BRIDGE_SCRIPT}" --list
-                ;;
-            status)
-                _active="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('active_bridge','unknown'))" "${_BRIDGE_CFG}" 2>/dev/null || echo 'unknown')"
-                echo "  Active bridge:   ${_active}"
-                exec python3 "${_BRIDGE_SCRIPT}" --status
-                ;;
-            select)
-                [[ -z "${3:-}" ]] && echo "welkin bridge select: bridge name required" >&2 && exit 1
-                [[ "$EUID" -ne 0 ]] && echo "welkin bridge select: requires sudo" >&2 && exit 1
-                _sel="${3}"
-                if [[ ! -d "${_BRIDGE_BASE}/${_sel}" ]]; then
-                    _avail="$(find "${_BRIDGE_BASE}" -mindepth 1 -maxdepth 1 -type d -exec basename {} \; 2>/dev/null | sort | tr '\n' ' ')"
-                    echo "welkin bridge select: '${_sel}' not found — available: ${_avail}" >&2
-                    exit 1
-                fi
-                python3 -c "
-import json, sys
-p, name = sys.argv[1], sys.argv[2]
-c = json.load(open(p))
-c['active_bridge'] = name
-with open(p, 'w') as f:
-    json.dump(c, f, indent=4)
-    f.write('\n')
-" "${_BRIDGE_CFG}" "${_sel}"
-                if systemctl is-active welkin-bridge >/dev/null 2>&1; then
-                    systemctl restart welkin-bridge
-                fi
-                echo "Active bridge set to '${_sel}'."
-                ;;
-            enable)
-                [[ "$EUID" -ne 0 ]] && echo "welkin bridge enable: requires sudo" >&2 && exit 1
-                systemctl enable welkin-bridge
-                systemctl start welkin-bridge
-                echo "Bridge enabled and started."
-                ;;
-            disable)
-                [[ "$EUID" -ne 0 ]] && echo "welkin bridge disable: requires sudo" >&2 && exit 1
-                systemctl disable --now welkin-bridge
-                echo "Bridge stopped and disabled."
-                ;;
-            "")
-                echo "welkin bridge: missing subcommand" >&2
-                echo "  welkin bridge list              List supported decoders" >&2
-                echo "  welkin bridge status            Show active bridge and current payload" >&2
-                echo "  welkin bridge select <name>     Select the active bridge (requires sudo)" >&2
-                echo "  welkin bridge enable            Enable and start the bridge (requires sudo)" >&2
-                echo "  welkin bridge disable           Stop and disable the bridge (requires sudo)" >&2
-                exit 1
-                ;;
-            *)
-                echo "welkin bridge: unknown subcommand '${2}'" >&2
-                exit 1
-                ;;
-        esac
         ;;
     logs)
         case "${2:-}" in
@@ -196,7 +132,7 @@ with open(p, 'w') as f:
         echo "  BLE service:  ${_ble}"
         echo "  Bridge:       ${_bridge} (${_active})"
         echo ""
-        python3 "${_BRIDGE_SCRIPT}" --status
+        python3 "${_BRIDGE_BASE}/run.py" --status
         ;;
     set-ssh-admin)
         [[ -z "${2:-}" ]] && echo "welkin set-ssh-admin: account name required" >&2 && exit 1
