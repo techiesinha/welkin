@@ -2,7 +2,7 @@
 """
 run.py — bridge launcher for Welkin.
 
-Reads bridge/config.json to find the active bridge, then exec()s into
+Reads common/decoders/config.json for active_decoder_type, then exec()s into
 that bridge's bridge.py, forwarding all arguments unchanged.
 Called by welkin-bridge.service and by the welkin CLI.
 """
