@@ -1,10 +1,10 @@
 [Unit]
-Description=Welkin ADS-B decoder bridge
+Description=Welkin bridge service
 After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/python3 /opt/welkin/bridge/adsb/app/bridge.py
+ExecStart=/usr/bin/python3 /opt/welkin/bridge/run.py
 Restart=on-failure
 RestartSec=10
 User=welkin-bridge

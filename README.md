@@ -176,24 +176,25 @@ sudo welkin set-ssh-admin <new-ssh-account>
 
 ## Bridge
 
-The bridge reads stats from a supported ADS-B decoder every 60 seconds and writes
-the aircraft count and max range into the `data-pull` characteristic. It runs as a
-background service, enabled by default, and automatically detects which decoder is
-running — no configuration needed.
+The bridge reads stats from a data source and writes the aircraft count and max
+range into the `data-pull` characteristic every 60 seconds. It runs as a background
+service, enabled by default. Only one bridge can be active at a time; the default is
+the ADS-B bridge. Disabling the bridge turns it off completely.
 
 ```bash
-sudo welkin bridge list      # list supported decoders and show which is running
-welkin bridge status         # show active decoder and current payload
-sudo welkin bridge disable   # stop the default bridge (to use a custom one)
-sudo welkin bridge enable    # re-enable the default bridge
-welkin status                # overall view: BLE service, bridge, decoder, payload
+sudo welkin bridge list                  # list supported decoders and show which is running
+welkin bridge status                     # show active bridge and current payload
+sudo welkin bridge select <name>         # switch active bridge (adsb, satellite, …)
+sudo welkin bridge disable               # stop and disable the bridge service
+sudo welkin bridge enable                # enable and start the bridge service
+welkin status                            # overall view: BLE service, bridge, decoder, payload
 ```
 
-To use a custom bridge: disable the default bridge, then run any process that
-overwrites `/opt/welkin/data/status` with exactly 7 ASCII bytes in the format
-`NNN NNN` (aircraft count, space, max range in km, both zero-padded to 3 digits).
+The active bridge is set in `bridge/config.json` (`active_bridge` key). Each bridge
+lives in its own subdirectory under `bridge/` — `bridge/adsb/` for ADS-B,
+`bridge/satellite/` for a future satellite receiver, and so on.
 
-If no supported decoder is running, the bridge writes `000 000` automatically —
+If no supported decoder is running, the ADS-B bridge writes `000 000` automatically —
 the `data-pull` characteristic always returns a valid payload.
 
 ---
