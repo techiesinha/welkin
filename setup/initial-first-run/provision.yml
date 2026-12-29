@@ -114,13 +114,11 @@
         purge: true
 
     - name: Install Python packages not available as apt packages
-      # Inline list — setup/ and runtime/ are isolated trees with no cross-references
-      # between them (Rule 1). If a version here ever changes, also update
-      # runtime/requirements.txt (the two files must stay in sync manually).
+      # runtime/requirements.txt is the single source of truth for Python deps.
+      # setup/ reads it here but owns nothing about its content — adding,
+      # removing, or pinning a version is a runtime concern done in that file.
       ansible.builtin.pip:
-        name:
-          - bluezero~=0.9.0
-          - python-pam~=2.0.0
+        requirements: "{{ repo_setup_dir }}/../runtime/requirements.txt"
         executable: pip3
         break_system_packages: true
 
