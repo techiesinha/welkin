@@ -26,14 +26,14 @@ import time
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# Paths — derived from this file's location (/opt/welkin/bridge/adsb/app/bridge.py)
+# Paths — derived from this file's location (/opt/welkin/bridge/adsb/bridge.py)
 # ---------------------------------------------------------------------------
-_ADSB_DIR     = Path(__file__).resolve().parent.parent   # /opt/welkin/bridge/adsb
+_ADSB_DIR     = Path(__file__).resolve().parent          # /opt/welkin/bridge/adsb
 _BRIDGE_DIR   = _ADSB_DIR.parent                         # /opt/welkin/bridge
 _WELKIN_DIR   = _BRIDGE_DIR.parent                       # /opt/welkin
 _COMMON_CFG   = _WELKIN_DIR / "common" / "config.json"
 _BRIDGE_CFG   = _ADSB_DIR / "config.json"
-_DECODERS_DIR = _ADSB_DIR / "decoders"
+_DECODERS_DIR = _ADSB_DIR / "decoder-configs"
 
 sys.path.insert(0, str(_WELKIN_DIR))
 from common.constants import (  # noqa: E402
