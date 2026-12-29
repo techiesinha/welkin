@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -e
+
+case "$1" in
+    remove|purge)
+        systemctl stop welkin-ble 2>/dev/null || true
+        systemctl disable welkin-ble 2>/dev/null || true
+        systemctl daemon-reload || true
+        ;;
+esac

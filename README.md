@@ -158,7 +158,8 @@ without changing any other part of the system.
 - **nRF Connect for Mobile** (iOS or Android) installed on your phone, to
   verify BLE access before cutting the network. Any GATT browser works;
   nRF Connect is the reference tool used here.
-- This repo cloned to your laptop.
+- The Welkin package: download `welkin_1.0.0_all.deb` from
+  [GitHub Releases](https://github.com/techiesinha/welkin/releases).
 
 ---
 
@@ -219,33 +220,25 @@ ssh <username>@<hostname>.local
 
 ---
 
-### Step 3 — get the repo onto the device
+### Step 3 — install Welkin
 
-From your laptop, copy the repo to the Pi:
-
-```bash
-scp -r welkin <username>@<hostname>.local:~/
-```
-
-This creates `~/welkin/` on the Pi. Alternatively, clone it directly on the Pi
-after SSH-ing in:
+Copy the downloaded package to the Pi and install it:
 
 ```bash
-git clone https://github.com/techiesinha/welkin.git
+scp welkin_1.0.0_all.deb <username>@<hostname>.local:~/
+ssh <username>@<hostname>.local
+sudo apt install ./welkin_1.0.0_all.deb
 ```
 
-Then change into the repo directory:
-
-```bash
-cd ~/welkin
-```
+`apt install` resolves and installs any missing dependencies automatically.
+Once it completes, the `welkin` command is available system-wide.
 
 ---
 
 ### Step 4 — run setup
 
 ```bash
-sudo exe/welkin setup
+sudo welkin setup
 ```
 
 The script prompts for two account names and then runs everything. Here is the
@@ -328,71 +321,6 @@ While `setup.sh` is waiting at the "Have you confirmed BLE access" prompt:
 
 Once you have confirmed the write succeeds, go back to the SSH session and
 type `yes` at the waiting prompt.
-
----
-
-### Alternative: Pi Imager first-run (automated Phase 1 on first boot)
-
-This path runs `firstrun.sh` unattended before you SSH in. It is optional and
-more involved than the standard path above.
-
-**Requirements:**
-- The full repo (at minimum `setup/initial-first-run/`) must be present on
-  the SD card's root filesystem before first boot. Pi Imager embeds only the
-  first-run script itself — it does not include the rest of the repo. Without
-  `provision.yml` on the device, `firstrun.sh` fails immediately.
-- You need to write both partitions: the boot partition (`bootfs`, FAT32,
-  readable on any OS) for the script, and the root filesystem (`rootfs`, ext4)
-  for the repo. The root filesystem is ext4 and not natively readable on
-  Windows. On macOS, tools such as `ext4fuse` are required.
-
-**Steps (Linux or macOS):**
-
-1. Write the SD card with Raspberry Pi Imager using OS Customisation (hostname,
-   username, SSH, WiFi) as described in Step 1 above. Do not eject the card yet.
-
-2. Mount the root filesystem partition (`rootfs`). On Linux it may appear
-   automatically; on macOS use `ext4fuse` or similar. Copy the repo into the
-   home directory you configured in Imager:
-
-   ```bash
-   sudo cp -r welkin /media/<user>/rootfs/home/<username>/
-   ```
-
-3. Insert welkin's `firstrun.sh` into the Imager-generated boot script.
-   **Do not simply append** — Imager's script ends with `exit 0`, so anything
-   appended after it never runs. Instead, remove that final `exit` line, insert
-   welkin's content, then put the `exit 0` back at the end:
-
-   ```bash
-   BOOTFS=/media/<user>/bootfs   # on macOS: /Volumes/bootfs
-
-   # Strip the trailing exit line, append welkin's script, re-add exit.
-   grep -v '^exit' "$BOOTFS/firstrun.sh" > /tmp/firstrun-combined.sh
-   cat welkin/setup/initial-first-run/firstrun.sh >> /tmp/firstrun-combined.sh
-   echo 'exit 0' >> /tmp/firstrun-combined.sh
-   cp /tmp/firstrun-combined.sh "$BOOTFS/firstrun.sh"
-   ```
-
-   Verify the result looks correct before continuing:
-   ```bash
-   tail -30 "$BOOTFS/firstrun.sh"
-   ```
-
-4. Unmount both partitions safely, then insert the card and boot the Pi.
-   `firstrun.sh` will run on first boot — packages, PAM, firewall, and the
-   BLE service are all configured before you log in.
-
-5. SSH in once the device is reachable (allow 5–10 minutes for first boot with
-   package installation). Run `setup.sh` for the interactive tail:
-
-   ```bash
-   ssh <username>@<hostname>.local
-   cd ~/welkin
-   sudo exe/welkin setup
-   ```
-
-   It will prompt for account names and skip Phase 1 (already done).
 
 ---
 

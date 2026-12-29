@@ -1,0 +1,13 @@
+Package: welkin
+Version: 1.0.0
+Architecture: all
+Maintainer: Abhishek Sinha <abhisheksinha.cdac@gmail.com>
+Section: net
+Priority: optional
+Depends: python3
+Description: Welkin — BLE-gated secure access layer for headless Raspberry Pi
+ Welkin cuts WiFi and Ethernet permanently at provisioning time and replaces
+ them with a BLE-gated authentication layer. Classic Bluetooth PAN and SSH
+ are only reachable after a successful BLE authentication on the device.
+ .
+ After installation run: sudo welkin setup
