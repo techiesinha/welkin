@@ -216,6 +216,22 @@
         group: root
         mode: "0755"
 
+    # Pre-create the status file so any bridge process can overwrite it without
+    # needing directory write access (0755 root:root above allows only root to
+    # create new files in the directory). Mode 0666 lets any user write to this
+    # specific pre-created file. Content is the fallback sentinel so the runtime
+    # gets XXXXXXX cleanly before any bridge has run, rather than a missing-file
+    # error. force: false means a re-run never overwrites live data written by a
+    # bridge — idempotent, only creates if absent.
+    - name: Pre-create status file with fallback sentinel
+      ansible.builtin.copy:
+        dest: "{{ install_dir }}/data/status"
+        content: "XXXXXXX"
+        owner: root
+        group: root
+        mode: "0666"
+        force: false
+
     # Create runtime/ explicitly before run_dir so Ansible does not fall through
     # to makedirs() defaults (0755 root:root) for the intermediate directory.
     # Without this, ansible.builtin.file on run_dir creates the intermediate
