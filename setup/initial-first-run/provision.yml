@@ -694,14 +694,15 @@
             stdin: "{{ ble_pw1.user_input }}\n{{ ble_pw1.user_input }}\n"
           register: add_admin_result
           changed_when: "'Admin accounts ready' in add_admin_result.stdout"
-          # Ansible failed_when list uses AND — the task fails only when ALL
-          # conditions are true simultaneously. Here: fail only when rc!=0 AND
-          # the error is not the known idempotency message. Any other non-zero
-          # exit (disk full, useradd failure, etc.) will also trigger both
-          # conditions (rc!=0 and message absent) and correctly fail the task.
-          failed_when:
-            - add_admin_result.rc != 0
-            - "'already in the' not in add_admin_result.stderr"
+          # No failed_when override: the pre-check above already covers the
+          # same-name idempotency case (ble_account_check.rc == 0 → block
+          # skipped entirely). If we reach this task, the specific admin name
+          # is NOT yet in the admin group — any non-zero exit from add-admin
+          # is a real failure (another admin exists under a different name,
+          # useradd failed, disk full, etc.) and must abort the playbook.
+          # A previous failed_when that swallowed rc!=0 when "already in the"
+          # appeared in stderr masked exactly this case: a wrong admin name
+          # with an existing admin would appear to succeed while doing nothing.
           no_log: true
 
     # ------------------------------------------------------------------
