@@ -41,7 +41,7 @@ from common.constants import (  # noqa: E402
     STATUS_LENGTH,
     TEXT_ENCODING,
 )
-from common import decoders as _decoders  # noqa: E402
+from common.decoders import detector as _detector  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -201,14 +201,14 @@ def _cmd_list(decoders: list[dict]) -> None:
     print("Supported decoders:")
     for d in decoders:
         processes = ", ".join(d.get("process_names", []))
-        running   = "RUNNING" if _decoders.detect_running([d]) is not None else "not running"
+        running   = "RUNNING" if _detector.detect_running([d]) is not None else "not running"
         print(f"  {d.get('name', '<unnamed>'):<20} processes: {processes:<30} [{running}]")
     if not decoders:
         print("  (none — check common/decoders/adsb/)")
 
 
 def _cmd_status(decoders: list[dict], status_file: Path) -> None:
-    decoder = _decoders.detect_running(decoders)
+    decoder = _detector.detect_running(decoders)
     print(f"  Active decoder:  {decoder.get('name', '<unnamed>') if decoder else 'none detected'}")
     if decoder:
         aircraft_path = decoder.get("aircraft_field", [])
@@ -240,7 +240,7 @@ def _cmd_status(decoders: list[dict], status_file: Path) -> None:
 
 def main() -> None:
     if "--list" in sys.argv:
-        _cmd_list(_decoders.load_configs())
+        _cmd_list(_detector.load_configs())
         return
 
     if "--status" in sys.argv:
@@ -248,12 +248,12 @@ def main() -> None:
         if _CFG_KEY_STATUS_FILE not in common:
             logger.error("common/config.json is missing required key '%s'", _CFG_KEY_STATUS_FILE)
             sys.exit(1)
-        _cmd_status(_decoders.load_configs(), Path(common[_CFG_KEY_STATUS_FILE]))
+        _cmd_status(_detector.load_configs(), Path(common[_CFG_KEY_STATUS_FILE]))
         return
 
     common   = _load_json(_COMMON_CFG, "common/config.json")
     bridge   = _load_json(_BRIDGE_CFG, "bridge/adsb/config.json")
-    decoders = _decoders.load_configs()
+    decoders = _detector.load_configs()
 
     if _CFG_KEY_STATUS_FILE not in common:
         logger.error("common/config.json is missing required key '%s'", _CFG_KEY_STATUS_FILE)
@@ -272,7 +272,7 @@ def main() -> None:
     )
 
     while True:
-        decoder = _decoders.detect_running(decoders)
+        decoder = _detector.detect_running(decoders)
         if decoder is None:
             logger.debug("No supported decoder running — writing fallback")
             _write_fallback(status_file)

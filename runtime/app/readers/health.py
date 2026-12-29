@@ -15,7 +15,7 @@ from pathlib import Path
 from app import constants
 from app.readers.config import Config
 from app.os import sensors
-from common import decoders as _decoders
+from common.decoders import detector as _detector
 
 logger = logging.getLogger(__name__)
 
@@ -64,7 +64,7 @@ def _check_radio(usb_id: str) -> constants.RadioCode:
 
 
 def _check_software(max_age: int) -> constants.SoftwareCode:
-    active = _decoders.detect_running()
+    active = _detector.detect_running()
     if active is None:
         return constants.SOFTWARE_DOWN
     # detect_running() confirmed the process is alive; now check stats file freshness.
