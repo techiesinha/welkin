@@ -254,7 +254,7 @@ ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
 # AA:BB:CC:DD:EE:FF format; used by bt_pan.py and ble-gatt-service.py.
 # ---------------------------------------------------------------------------
 
-MAC_RE: Final = re.compile(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$')
+MAC_RE: Final = re.compile(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z')
 
 
 # ---------------------------------------------------------------------------
