@@ -304,7 +304,7 @@ cmd_disable() {
     current_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
     if [[ "${current_hash:0:1}" == "!" ]]; then
         echo "Account '$account' is already disabled — no change made."
-        exit 0
+        return 0
     fi
     usermod -L -- "$account"
     log_action INFO "disable: locked $account"
