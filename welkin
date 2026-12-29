@@ -49,7 +49,7 @@ if [[ -d "/opt/welkin/bridge" ]]; then
 else
     _BRIDGE_BASE="${_SCRIPT_DIR}/bridge"
 fi
-_BRIDGE_SCRIPT="${_BRIDGE_BASE}/active/app/bridge.py"
+_BRIDGE_SCRIPT="${_BRIDGE_BASE}/adsb/app/bridge.py"
 
 _RUNTIME_CFG="/opt/welkin/runtime/config.json"
 if [[ ! -f "${_RUNTIME_CFG}" ]]; then
