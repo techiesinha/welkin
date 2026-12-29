@@ -215,47 +215,29 @@ truth for available bridges. If the bridge is not running, the payload bytes sho
 
 ## data-pull status string
 
-Every read returns exactly 20 bytes of UTF-8 text. nRF Connect displays them as a string — no decoding tool needed.
+Every read returns 20 bytes. Examples:
 
 ```
-Pos:  1  2  3  4  5  6  7  8  9 10 11 12 13 14 15 16 17 18 19 20
-      !  R  S  G     F     N     1  4  h     1  4  2     2  8  7
+ RSG F N 14h 142 287   all good
+!rsg 1 C 03s 000 000   radio down, software down, no GPS, battery critical, CPU critical
 ```
 
-| Byte(s) | Field | Values | Meaning |
-|---|---|---|---|
-| 1 | Alert | `!` or ` ` (space) | `!` = at least one fault present — read the rest to find which. Space = all ok. |
-| 2 | Radio | `R` / `r` | `R` = SDR USB device detected. `r` = SDR missing or not recognised. |
-| 3 | Software | `S` / `s` | `S` = ADS-B decoder process running and its stats file is fresh. `s` = decoder crashed or stalled. |
-| 4 | GPS | `G` / `g` | `G` = GPS fix acquired. `g` = no fix (just started, obstructed sky, or module fault). |
-| 5 | — | ` ` | Fixed space separator. |
-| 6 | Battery | `0`–`9`, `F`, `?` | Charge level in 10 % steps: `1` = 10–19 %, `9` = 90–99 %, `F` = 100 % full, `?` = sensor not available. |
-| 7 | — | ` ` | Fixed space separator. |
-| 8 | CPU temp | `L` / `N` / `H` / `C` | `L` = below 0 °C (cold risk). `N` = 0–74 °C normal. `H` = 75–79 °C high. `C` = 80 °C+ critical / throttling. |
-| 9 | — | ` ` | Fixed space separator. |
-| 10–12 | Uptime | 3-char field | How long the Pi has been running. Format: number + unit. Units: `s` seconds, `m` minutes, `h` hours, `d` days, `W` weeks, `M` months, `Y` years. Example: `14h` = 14 hours, `03s` = just booted. Resets on every power cycle. |
-| 13 | — | ` ` | Fixed space separator. |
-| 14–16 | Bridge field 1 | 3-digit number | Written by the bridge every 60 s. For the ADS-B bridge: aircraft count (zero-padded). `142` = 142 aircraft tracked. `000` = no decoder data yet. |
-| 17 | — | ` ` | Fixed space separator. |
-| 18–20 | Bridge field 2 | 3-digit number | Written by the bridge every 60 s. For the ADS-B bridge: max detection range in **km** (zero-padded). `287` = 287 km. `000` = no decoder data yet. |
+A `!` in the first position means a fault. Read `RSG` to find which peripheral: uppercase = ok, lowercase = fault.
 
-Bytes 1–13 are live health — polled fresh on every read. Bytes 14–20 are the bridge snapshot, updated every 60 seconds; they are **not** a live feed.
+| Group | What it shows |
+|---|---|
+| `RSG` | Radio / Software / GPS |
+| Battery | `0`–`9` (% decile), `F` full, `?` no sensor |
+| CPU temp | `L` below 0°C / `N` 0–74°C normal / `H` 75–79°C high / `C` ≥80°C critical |
+| Uptime | 3 chars: `36h`, `04d`, `02W`, etc. |
+| Last 7 bytes | Bridge payload — format depends on the active bridge (see below) |
 
-**Alert byte (pos 1)** fires on: `r` (radio down), `s` (software down), `g` (no GPS fix), battery `0` or `1` (critical), CPU `H` or `C` (overheating).
+**ADS-B bridge payload** (`NNN NNN`): two numbers, refreshed every 60 seconds (not a live feed).
+- Left `NNN` — aircraft count, zero-padded to 3 digits. `142` = 142 aircraft tracked.
+- Right `NNN` — max detection range in **km**, zero-padded to 3 digits. `287` = 287 km.
+- `000 000` — no ADS-B decoder running, or no data yet.
 
-**Uptime units:**
-
-| Unit | Range | Switches to next at |
-|---|---|---|
-| `s` | 00s–59s | 60 s |
-| `m` | 01m–59m | 1 hr |
-| `h` | 01h–23h | 1 day |
-| `d` | 01d–06d | 7 days |
-| `W` | 01W–04W | 30 days |
-| `M` | 01M–12M | 365 days |
-| `Y` | 01Y–99Y | pins at 99Y |
-
-**ADS-B bridge fields (bytes 14–20):** the time window for aircraft count and range (e.g. past hour vs. running total) is set by `aircraft_field` and `distance_field` in `bridge/adsb/decoder-configs/*.json`. The shipped configs use `last1h`, so by default both numbers reflect the **past 60 minutes**. `000 000` means the ADS-B decoder is not running or has not produced data since the last reboot.
+The time window these numbers cover (e.g. past hour, running total) depends on which stats fields the active decoder config reads — set by `aircraft_field` and `distance_field` in `bridge/adsb/decoder-configs/*.json`. The shipped configs use `last1h`, so by default both numbers reflect the past 60 minutes.
 
 ---
 
