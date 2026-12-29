@@ -25,7 +25,7 @@ Nothing reaches SSH without first authenticating over BLE.
 
 Welkin has no knowledge of the application hardware running alongside it. It checks peripheral health for the status packet but does not control or configure any of it.
 
-The 20-byte `data-pull` characteristic is a health snapshot only. Full data access happens over SSH once BT PAN is up. nRF Connect is the reference BLE client — no custom app.
+The 20-byte `data-pull` characteristic is a health snapshot only. Full data access happens over SSH once BT PAN is up. nRF Connect is the reference BLE client. No custom app.
 
 ---
 
@@ -41,31 +41,29 @@ A headless field device has no business exposing a persistent network stack. The
 
 - Raspberry Pi 3, 4, 5, or Zero 2 W (any model with onboard Bluetooth)
 - Micro-SD card (8 GB or larger) and a card reader
-- **Raspberry Pi Imager** — from `raspberrypi.com/software`
-- **nRF Connect** (iOS or Android) — to verify BLE before cutting the network
-- The Welkin package — download the latest `welkin_<version>_all.deb` from
-  [GitHub Releases](https://github.com/techiesinha/welkin/releases)
+- **Raspberry Pi Imager** from `raspberrypi.com/software`
+- **nRF Connect** (iOS or Android) to verify BLE before cutting the network
+- The Welkin `.deb` from [GitHub Releases](https://github.com/techiesinha/welkin/releases)
 
 ---
 
-### Step 1 — flash the SD card
+### Step 1: Flash the SD card
 
 Open Raspberry Pi Imager:
 
-1. **Choose Device** → select your Pi model
-2. **Choose OS** → Raspberry Pi OS (other) → **Raspberry Pi OS Lite (64-bit)**
-3. **Choose Storage** → select your SD card (this erases it)
-4. Click **Next** → **Edit Settings**:
-   - **Hostname** — e.g. `welkin`
-   - **Username / Password** — set these now. Write them down. This account becomes
-     the SSH admin.
-   - **Wireless LAN** — your WiFi credentials (temporary; disabled when setup finishes)
-   - **Services** tab → enable SSH, password authentication
+1. **Choose Device**: select your Pi model
+2. **Choose OS**: Raspberry Pi OS (other) > **Raspberry Pi OS Lite (64-bit)**
+3. **Choose Storage**: select your SD card (this erases it)
+4. Click **Next** > **Edit Settings**:
+   - **Hostname**: e.g. `welkin`
+   - **Username / Password**: set these now. Write them down. This becomes the SSH admin account.
+   - **Wireless LAN**: your WiFi credentials (temporary; disabled when setup finishes)
+   - **Services** tab: enable SSH, password authentication
 5. Save, confirm, write, and verify. Insert the SD card and power on the Pi.
 
 ---
 
-### Step 2 — SSH in
+### Step 2: SSH in
 
 After boot (allow 1–2 minutes):
 
@@ -74,15 +72,28 @@ ssh <username>@<hostname>.local
 # or: ssh <username>@<device-ip>
 ```
 
+The Pi has WiFi at this point. That stays up until `welkin setup` finishes in Step 4.
+
 ---
 
-### Step 3 — install Welkin
+### Step 3: Install Welkin
 
-From your laptop, copy the package to the Pi and install it:
+Download the package directly on the Pi:
+
+```bash
+wget https://github.com/techiesinha/welkin/releases/download/v<version>/welkin_<version>_all.deb
+sudo apt install ./welkin_<version>_all.deb
+```
+
+Or, if you prefer to download to a laptop first, copy it over from a second terminal:
 
 ```bash
 scp welkin_<version>_all.deb <username>@<hostname>.local:~/
-ssh <username>@<hostname>.local
+```
+
+Then back in the Pi SSH session:
+
+```bash
 sudo apt install ./welkin_<version>_all.deb
 ```
 
@@ -90,7 +101,7 @@ sudo apt install ./welkin_<version>_all.deb
 
 ---
 
-### Step 4 — run setup
+### Step 4: Run setup
 
 ```bash
 sudo welkin setup
@@ -98,10 +109,10 @@ sudo welkin setup
 
 The script prompts for:
 
-1. **BLE account name** — a new nologin account used only for BLE authentication
+1. **BLE account name**: a new nologin account used only for BLE authentication
    (e.g. `bleadmin`). Names must start with a lowercase letter, use only `a-z`,
    `0-9`, `_`, `-`, and be at most 32 characters.
-2. **SSH account name** — the username you created in Imager (this account already
+2. **SSH account name**: the username you created in Imager (this account already
    exists; setup reuses it rather than creating a new one).
 
 It then installs packages, configures the system, and prompts you to type and
@@ -117,11 +128,11 @@ disabled and the provisioning scripts are removed from the device.**
 
 While `welkin setup` is waiting at the verification prompt:
 
-1. Open **nRF Connect** → Scanner tab → start scanning → look for **WELKIN_XXXXX**
+1. Open **nRF Connect** > Scanner tab > start scanning > look for **WELKIN_XXXXX**
 2. Tap **Connect**
-3. Expand the custom GATT service → find the **`auth`** characteristic (the one
-   with a Write flag — do not use the `enable-bt-network` characteristic)
-4. Tap the write (upload arrow) icon → set the value type to **UTF-8** →
+3. Expand the custom GATT service > find the **`auth`** characteristic (Write flag;
+   do not use the `enable-bt-network` characteristic)
+4. Tap the write (upload arrow) icon > set the value type to **UTF-8** >
    enter `<ble-account>:<password>` (the account name and password you just set)
 5. Send the write. If authentication succeeds, it completes without error.
 
@@ -138,15 +149,15 @@ dtoverlay=disable-wifi
 ```
 
 This prevents the WiFi chipset from initialising at firmware level and survives
-NM reinstalls. Revert by mounting the SD card on another machine and removing
-the line.
+NetworkManager reinstalls. Revert by mounting the SD card on another machine and
+removing the line.
 
 ---
 
 ### Recovery
 
 There is no software recovery path after the network cutover. To restore ordinary
-networking, mount the SD card on a laptop, restore NM state under
+networking, mount the SD card on a laptop, restore NetworkManager state under
 `/var/lib/NetworkManager/` (and remove `dtoverlay=disable-wifi` from
 `/boot/firmware/config.txt` if added), or re-flash the SD card entirely.
 
@@ -199,7 +210,7 @@ truth for available bridges. If the bridge is not running, the payload bytes sho
 ## data-pull packet format
 
 Every read of the `data-pull` characteristic returns exactly 20 bytes of ASCII text.
-All byte positions are fixed — no framing, no length prefix.
+All byte positions are fixed; no framing, no length prefix.
 
 ```
 Byte:  1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16  17  18  19  20
@@ -217,12 +228,12 @@ Byte:  1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16  17  18  19
 | 7 | — | space |
 | 8 | CPU temp | `L` below 0°C / `N` normal / `H` elevated / `C` throttling |
 | 9 | — | space |
-| 10–12 | Uptime | 3 chars — e.g. `36h`, `04d`, `02W` |
+| 10–12 | Uptime | 3 chars, e.g. `36h`, `04d`, `02W` |
 | 13 | — | space |
 | 14–20 | Bridge payload | 7 bytes written by the active bridge |
 
-Bytes 1–13 are owned by Welkin. Bytes 14–20 are written by the bridge service and
-read blindly by the runtime — Welkin has no knowledge of their content.
+Bytes 1–13 are owned by Welkin. Bytes 14–20 are written by the bridge service;
+Welkin reads them blindly with no knowledge of their content.
 
 The alert byte (byte 1) is `!` if any of bytes 2–4 are lowercase, battery is `0` or
 `1`, or CPU is `H` or `C`. Read bytes 2–4 to identify which peripheral has faulted.
@@ -236,14 +247,14 @@ Uptime resets to `00s` on each reboot. Units switch automatically:
 
 1. Phone writes `username:password` to the BLE auth characteristic. PAM
    authenticates; role (admin or viewer) is read from Linux group membership.
-2. Admin only: a second BLE write triggers classic Bluetooth PAN — pairs the phone,
+2. Admin only: a second BLE write triggers classic Bluetooth PAN, pairs the phone,
    opens an SSH firewall rule on the BT interface, and stops the BLE service.
 3. SSH is reachable over Bluetooth PAN. BLE and classic BT are mutually exclusive
-   on the combo chip — the BLE service stops while classic BT is active.
-4. Session ends on `logout` (PAM fires teardown) or BT link drop for any reason —
+   on the combo chip; the BLE service stops while classic BT is active.
+4. Session ends on `logout` (PAM fires teardown) or BT link drop for any reason:
    phone out of range, BT off, battery dead. NetworkManager dispatcher fires within
-   ~1 second. Both paths go through the same teardown: disconnect BT, forget
-   pairing, remove SSH firewall rule, restart BLE.
+   ~1 second. Both paths run the same teardown: disconnect BT, forget pairing,
+   remove SSH firewall rule, restart BLE.
 
 ---
 
@@ -274,7 +285,7 @@ SSH is restricted to the admin SSH account only (`AllowUsers` in `sshd_config`).
 
 - No credential logic lives in application code. PAM authenticates; Linux groups
   determine roles.
-- Admin and viewer cannot be authenticated simultaneously — enforced at the auth
+- Admin and viewer cannot be authenticated simultaneously; enforced at the auth
   gate, not by policy.
 - Repeated failed BLE auth attempts are rate-limited at the application layer
   (minimum interval between attempts, plus a per-address failure cap) before
@@ -285,4 +296,4 @@ SSH is restricted to the admin SSH account only (`AllowUsers` in `sshd_config`).
   or zero-length payload visible to the runtime.
 - No process runs continuously unless something is actively using it. The BLE
   service stops while classic BT is active and restarts when it tears down.
-- Every irreversible step requires explicit confirmation — nothing destructive runs unattended.
+- Every irreversible step requires explicit confirmation. Nothing destructive runs unattended.
