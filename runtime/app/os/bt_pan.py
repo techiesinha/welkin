@@ -45,6 +45,7 @@ from common.locale.locale_en import (                       # noqa: E402
 )
 from app.os.pan_commands import (                           # noqa: E402
     cmd_up, cmd_down, cmd_logout, _die, logger,
+    LOCK_ACQUIRE_TIMEOUT_S,
 )
 
 # ---- operation lock ----
@@ -52,9 +53,8 @@ from app.os.pan_commands import (                           # noqa: E402
 # Serialises concurrent callers (BLE disconnect path, NM dispatcher, PAM
 # session-teardown) so they never race on the state file or iptables rules.
 _LOCK_FILENAME = "bt_pan.lock"
-# How long to poll for the lock before giving up. Normal bt_pan.py operations
-# (up/down/logout) each take at most ~90s. 2× that is a reasonable upper bound.
-_LOCK_ACQUIRE_TIMEOUT_S  = 180
+# How long to poll for the lock before giving up — imported from pan_commands so
+# callers that set outer subprocess timeouts use the same value.
 _LOCK_POLL_INTERVAL_S    = 0.1   # seconds between flock(LOCK_NB) retry attempts
 
 
@@ -104,7 +104,7 @@ def main() -> None:
     lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR)
     # Poll for the lock rather than blocking indefinitely: a previous process that
     # died while holding it (e.g. SIGKILL) would never release without LOCK_NB polling.
-    _lock_deadline = time.monotonic() + _LOCK_ACQUIRE_TIMEOUT_S
+    _lock_deadline = time.monotonic() + LOCK_ACQUIRE_TIMEOUT_S
     while True:
         try:
             fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -115,7 +115,7 @@ def main() -> None:
                 raise
             if time.monotonic() >= _lock_deadline:
                 os.close(lock_fd)
-                _die(f"cannot acquire operation lock within {_LOCK_ACQUIRE_TIMEOUT_S}s — a previous bt_pan.py call may be stuck")
+                _die(f"cannot acquire operation lock within {LOCK_ACQUIRE_TIMEOUT_S}s — a previous bt_pan.py call may be stuck")
             time.sleep(_LOCK_POLL_INTERVAL_S)
 
     if cmd == BT_PAN_CMD_UP:

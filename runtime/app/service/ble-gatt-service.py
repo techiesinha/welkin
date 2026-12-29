@@ -55,7 +55,7 @@ from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, check_role_groups_exist  # noqa: E402
 from app.constants import GROUP_ADMIN  # noqa: E402  (also in constants; import directly — not via auth)
-from app.os.pan_commands import REJECT_PAIRINGS_MAX_ROGUE  # noqa: E402
+from app.os.pan_commands import REJECT_PAIRINGS_MAX_ROGUE, LOCK_ACQUIRE_TIMEOUT_S  # noqa: E402
 
 # --version must be handled before config loads — config.json may be absent
 # on a fresh system and --version should always work.
@@ -135,6 +135,7 @@ _SUBPROCESS_BT_UP_TIMEOUT = (
     _cfg.bt_cmd_timeout * (_BT_UP_CMD_SLOTS + _BT_DOWN_CMD_SLOTS) + _BT_UP_MARGIN
 )
 _SUBPROCESS_BT_DOWN_TIMEOUT = (
+    LOCK_ACQUIRE_TIMEOUT_S +
     _cfg.bt_cmd_timeout * _BT_DOWN_CMD_SLOTS +
     _cfg.nmcli_down_timeout * _BT_DOWN_NMCLI_SLOTS +
     _BT_DOWN_MARGIN
