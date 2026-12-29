@@ -26,13 +26,14 @@ import time
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
-# Paths — derived from this file's location (/opt/welkin/bridge/app/bridge.py)
+# Paths — derived from this file's location (/opt/welkin/bridge/adsb/app/bridge.py)
 # ---------------------------------------------------------------------------
-_BRIDGE_DIR   = Path(__file__).resolve().parent.parent   # /opt/welkin/bridge
+_ADSB_DIR     = Path(__file__).resolve().parent.parent   # /opt/welkin/bridge/adsb
+_BRIDGE_DIR   = _ADSB_DIR.parent                         # /opt/welkin/bridge
 _WELKIN_DIR   = _BRIDGE_DIR.parent                       # /opt/welkin
 _COMMON_CFG   = _WELKIN_DIR / "common" / "config.json"
-_BRIDGE_CFG   = _BRIDGE_DIR / "config.json"
-_DECODERS_DIR = _BRIDGE_DIR / "decoders"
+_BRIDGE_CFG   = _ADSB_DIR / "config.json"
+_DECODERS_DIR = _ADSB_DIR / "decoders"
 
 sys.path.insert(0, str(_WELKIN_DIR))
 from common.constants import (  # noqa: E402
@@ -241,7 +242,7 @@ def _cmd_list(decoders: list[dict]) -> None:
         running   = "RUNNING" if _is_running(d.get("process_names", [])) else "not running"
         print(f"  {d.get('name', '<unnamed>'):<20} processes: {processes:<30} [{running}]")
     if not decoders:
-        print("  (none — check /opt/welkin/bridge/decoders/)")
+        print(f"  (none — check {_DECODERS_DIR}/)")
 
 
 def _cmd_status(decoders: list[dict], status_file: Path) -> None:

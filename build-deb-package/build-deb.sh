@@ -42,7 +42,7 @@ cp -r "${_REPO_ROOT}/common"            "${_BUILD_DIR}/opt/welkin/common"
 cp -r "${_REPO_ROOT}/bridge"            "${_BUILD_DIR}/opt/welkin/bridge"
 
 # ----- bridge systemd service -----
-cp "${_REPO_ROOT}/bridge/service/welkin-bridge.service" \
+cp "${_REPO_ROOT}/bridge/adsb/service/welkin-bridge.service" \
    "${_BUILD_DIR}/lib/systemd/system/welkin-bridge.service"
 
 # ----- DEBIAN control files -----
