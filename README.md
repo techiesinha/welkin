@@ -171,13 +171,29 @@ networking, mount the SD card on a laptop, restore NetworkManager state under
 
 ## Managing accounts
 
+### Account model
+
+Welkin has two roles: **admin** and **viewer**.
+
+**Admin** requires two separate Linux accounts:
+- A **BLE account** (`<ble>`) — used only for BLE authentication. No shell, no sudo. You choose the name (e.g. `bleadmin`).
+- An **SSH account** (`<ssh>`) — the account you created in Raspberry Pi Imager when flashing the SD card (e.g. `pi` or `abhishek`). This already exists; `add-ble-admin` reuses it. Has a shell and sudo.
+
+The two accounts are independent credentials — the BLE account authenticates you over Bluetooth, the SSH account is what you log into over SSH once BT PAN is up. A compromised BLE password never grants SSH access, and vice versa.
+
+**Viewer** requires one account — BLE auth only, no SSH counterpart.
+
+There is exactly one admin. Admin accounts cannot be removed or disabled — use `reset-password` to change credentials.
+
+### Commands
+
 ```bash
-sudo welkin add-viewer <account>           # BLE auth only, no SSH
-sudo welkin add-ble-admin  <ble> <ssh>     # new BLE auth account + existing SSH account
-sudo welkin remove     <account>           # permanent removal
-sudo welkin disable    <account>           # temporary lock
+sudo welkin add-ble-admin <ble> <ssh>      # e.g: sudo welkin add-ble-admin bleadmin abhishek
+sudo welkin add-viewer <account>           # e.g: sudo welkin add-viewer alice
+sudo welkin remove     <account>           # permanent removal (viewers only)
+sudo welkin disable    <account>           # temporary lock (viewers only)
 sudo welkin enable     <account>           # unlock
-sudo welkin reset-password <account>       # reset password
+sudo welkin reset-password <account>       # reset password (any account)
 ```
 
 Account names: lowercase letters, digits, `_` or `-`, start with a letter, max 32 chars.
