@@ -200,14 +200,18 @@ cmd_add_admin() {
             echo "manage-users: rolling back — removing $ssh_acct" >&2
             # -rf: force-remove and delete the home directory, which was created
             # by useradd --create-home for the SSH account.
-            userdel -rf -- "$ssh_acct" 2>/dev/null || true
+            if ! userdel -rf -- "$ssh_acct" 2>/dev/null; then
+                echo "manage-users: WARNING: rollback failed — '$ssh_acct' may still exist. Remove it manually before retrying: welkin remove $ssh_acct" >&2
+            fi
         fi
         if [[ "${_ble_acct_created:-0}" -eq 1 ]]; then
             echo "manage-users: rolling back — removing $ble_acct" >&2
             # -f only (no -r): the BLE account was created with --no-create-home,
             # so there is no home directory to remove; -r would error on a
             # non-existent directory and could leave the account in place.
-            userdel -f -- "$ble_acct" 2>/dev/null || true
+            if ! userdel -f -- "$ble_acct" 2>/dev/null; then
+                echo "manage-users: WARNING: rollback failed — '$ble_acct' may still be in the '$GROUP_ADMIN' group. Remove it manually before retrying: welkin remove $ble_acct" >&2
+            fi
         fi
     ' INT TERM EXIT
 
