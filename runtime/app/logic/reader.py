@@ -15,7 +15,7 @@ Packet layout (all positions fixed, 1-indexed):
   5       space
   6       battery     '0'-'9'   / 'F' full / '?' unknown
   7       space
-  8       cpu         'L' low   / 'N' normal / 'H' heating / 'C' critical
+  8       cpu         'L' low   / 'N' normal / 'H' high / 'C' critical
   9       space
   10-12   uptime      e.g. '36h' (always 3 chars) — Welkin reads /proc/uptime
   13      space
