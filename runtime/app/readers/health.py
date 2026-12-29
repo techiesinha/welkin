@@ -15,6 +15,7 @@ from pathlib import Path
 from app import constants
 from app.readers.config import Config
 from app.os import sensors
+from common import decoders as _decoders
 
 logger = logging.getLogger(__name__)
 
@@ -62,20 +63,25 @@ def _check_radio(usb_id: str) -> constants.RadioCode:
     return constants.RADIO_UP if sensors.usb_device_present(usb_id) else constants.RADIO_DOWN
 
 
-def _check_software(process: str, status_file: Path, max_age: int) -> constants.SoftwareCode:
-    # process_running() reads /proc — no clock dependency. Primary liveness check.
-    process_ok = sensors.process_running(process)
-    if not process_ok:
+def _check_software(max_age: int) -> constants.SoftwareCode:
+    active = _decoders.detect_running()
+    if active is None:
         return constants.SOFTWARE_DOWN
-    age = sensors.file_age_seconds(status_file)
+    # detect_running() confirmed the process is alive; now check stats file freshness.
+    stats_file_str = active.get("stats_file", "")
+    if not stats_file_str:
+        logger.warning("_check_software: active decoder '%s' has no stats_file configured", active.get("name", "?"))
+        return constants.SOFTWARE_DOWN
+    stats_file = Path(stats_file_str)
+    age = sensors.file_age_seconds(stats_file)
     if age is None:
         # Clock is behind the file's mtime — genuinely indeterminate (Rule 15).
         # A running process continues writing stats.json; treat as UP rather than
         # incorrectly flagging a healthy decoder whose file mtime is in the future.
         logger.warning(
-            "_check_software: process '%s' running but stats file mtime is in the future "
+            "_check_software: decoder '%s' running but stats file mtime is in the future "
             "(clock may be behind per Rule 15) — reporting UP",
-            process,
+            active.get("name", "?"),
         )
         return constants.SOFTWARE_UP
     if age >= max_age:
@@ -84,8 +90,8 @@ def _check_software(process: str, status_file: Path, max_age: int) -> constants.
         # indeterminate case. A finite age >= max_age means a hung decoder.
         age_display = "unreadable" if age == sensors.FILE_AGE_UNREADABLE else f"{int(age)}s"
         logger.warning(
-            "_check_software: process '%s' running but stats file is %s (max %ds) — reporting DOWN",
-            process, age_display, max_age,
+            "_check_software: decoder '%s' running but stats file is %s (max %ds) — reporting DOWN",
+            active.get("name", "?"), age_display, max_age,
         )
         return constants.SOFTWARE_DOWN
     return constants.SOFTWARE_UP
@@ -145,7 +151,7 @@ def _compute_alert(
 
 def snapshot(cfg: Config) -> HealthSnapshot:
     radio    = _check_radio(cfg.sdr_usb_id)
-    software = _check_software(cfg.decoder_process, cfg.decoder_status_file, cfg.decoder_status_max_age)
+    software = _check_software(cfg.decoder_status_max_age)
     gps      = _check_gps(cfg.gps_device)
     battery  = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
     cpu      = _read_cpu_temp()

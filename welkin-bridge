@@ -21,12 +21,18 @@ else
     _BRIDGE_BASE="${_SCRIPT_DIR}/bridge"
 fi
 
-_BRIDGE_CFG="${_BRIDGE_BASE}/config.json"
+if [[ -d "/opt/welkin/common" ]]; then
+    _COMMON_BASE="/opt/welkin/common"
+else
+    _COMMON_BASE="${_SCRIPT_DIR}/common"
+fi
+
+_COMMON_BRIDGE_CFG="${_COMMON_BASE}/bridge.json"
 _BRIDGE_RUNNER="${_BRIDGE_BASE}/run.py"
 
 case "${1:-}" in
     list)
-        python3 - "${_BRIDGE_BASE}" "${_BRIDGE_CFG}" << 'PYEOF'
+        python3 - "${_BRIDGE_BASE}" "${_COMMON_BRIDGE_CFG}" << 'PYEOF'
 import json, sys
 from pathlib import Path
 base     = Path(sys.argv[1])
@@ -49,7 +55,7 @@ if not found:
 PYEOF
         ;;
     status)
-        _active="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('active_bridge','unknown'))" "${_BRIDGE_CFG}" 2>/dev/null || echo 'unknown')"
+        _active="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('active_bridge','unknown'))" "${_COMMON_BRIDGE_CFG}" 2>/dev/null || echo 'unknown')"
         echo "  Active bridge:   ${_active}"
         python3 "${_BRIDGE_RUNNER}" --status
         ;;
@@ -86,7 +92,7 @@ PYEOF
             )"; \
             echo "welkin-bridge select: '${_sel}' not found — available: ${_avail}" >&2; exit 1; \
         }
-        python3 - "${_BRIDGE_CFG}" "${_sel}" << 'PYEOF'
+        python3 - "${_COMMON_BRIDGE_CFG}" "${_sel}" << 'PYEOF'
 import json, sys
 p, name = sys.argv[1], sys.argv[2]
 c = json.load(open(p))

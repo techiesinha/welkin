@@ -26,8 +26,6 @@ class Config(NamedTuple):
     app_name:               str
     ble_service:            str
     sdr_usb_id:             str
-    decoder_process:        str
-    decoder_status_file:    Path
     decoder_status_max_age: int
     gps_device:             Path
     status_file:            Path  # from common/config.json
@@ -49,7 +47,6 @@ class Config(NamedTuple):
     log_timestamp_fmt:      str
 
 
-_PROC_COMM_MAX_LEN = 15  # Linux truncates /proc/<pid>/comm at 15 characters
 _USB_ID_RE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')  # VID:PID — 4 hex digits each
 
 
@@ -66,18 +63,6 @@ def _require_usb_id(data: dict, key: str) -> str:
     if not _USB_ID_RE.match(val):
         print(
             f"config.json: '{key}' must be in VID:PID format (4 hex digits each, e.g. 0bda:2838), got '{val}'",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    return val
-
-
-def _require_process_name(data: dict, key: str) -> str:
-    val = _require_str(data, key)
-    if len(val) > _PROC_COMM_MAX_LEN:
-        print(
-            f"config.json: '{key}' is {len(val)} chars but Linux truncates /proc/<pid>/comm "
-            f"at {_PROC_COMM_MAX_LEN} — process detection will never match; shorten the name",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -187,8 +172,6 @@ def load() -> Config:
         app_name                = _require_str(common, "app_name"),
         ble_service             = _require_str(data, "ble_service"),
         sdr_usb_id              = _require_usb_id(data, "sdr_usb_id"),
-        decoder_process         = _require_process_name(data, "decoder_process"),
-        decoder_status_file     = _require_abspath(data, "decoder_status_file"),
         decoder_status_max_age  = _require_positive_int(data, "decoder_status_max_age"),
         gps_device              = _require_abspath(data, "gps_device"),
         status_file             = _require_abspath(common, "status_file"),

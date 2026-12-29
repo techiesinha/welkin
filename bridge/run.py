@@ -12,7 +12,8 @@ import sys
 from pathlib import Path
 
 _BRIDGE_DIR = Path(__file__).resolve().parent
-_CFG        = _BRIDGE_DIR / "config.json"
+_WELKIN_DIR = _BRIDGE_DIR.parent
+_CFG        = _WELKIN_DIR / "common" / "bridge.json"
 
 try:
     active = json.loads(_CFG.read_text())["active_bridge"]
