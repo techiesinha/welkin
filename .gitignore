@@ -10,6 +10,10 @@ __pycache__/
 *.pyc
 *.pyo
 
+# Test and simulation harnesses — dev-only, not part of the deployable product.
+test_*.py
+sim_*.py
+
 # Anything that could carry a real secret must never be committed, even by
 # accident (e.g. a password jotted into a stray file during manual testing).
 *password*
