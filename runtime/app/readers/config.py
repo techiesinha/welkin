@@ -101,6 +101,7 @@ def _require_positive_int(data: dict, key: str) -> int:
 
 _PORT_MIN = 1
 _PORT_MAX = 65535
+_CIDR_MIN_PREFIX = 8  # prefix shorter than /8 would claim a default route on the PAN interface
 
 
 def _require_port(data: dict, key: str) -> int:
@@ -152,7 +153,6 @@ def _require_cidr(data: dict, key: str) -> str:
             file=sys.stderr,
         )
         sys.exit(1)
-    _CIDR_MIN_PREFIX = 8
     if iface.network.prefixlen < _CIDR_MIN_PREFIX:
         print(
             f"config.json: '{key}' prefix /{iface.network.prefixlen} is too broad for a PAN assignment"
