@@ -173,7 +173,7 @@ networking, mount the SD card on a laptop, restore NetworkManager state under
 
 ```bash
 sudo welkin add-viewer <account>           # BLE auth only, no SSH
-sudo welkin add-admin  <ble> <ssh>         # BLE + SSH admin pair
+sudo welkin add-ble-admin  <ble> <ssh>     # BLE + SSH admin pair
 sudo welkin remove     <account>           # permanent removal
 sudo welkin disable    <account>           # temporary lock
 sudo welkin enable     <account>           # unlock

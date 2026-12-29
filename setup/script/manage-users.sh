@@ -18,7 +18,7 @@
 #     ble-gatt-service.py reads this after a successful PAM auth.
 #
 # Usage:
-#   manage-users.sh add-admin     <ble-account> <ssh-account>
+#   manage-users.sh add-ble-admin     <ble-account> <ssh-account>
 #   manage-users.sh add-viewer    <account>
 #   manage-users.sh remove        <account>
 #   manage-users.sh disable       <account>
@@ -167,7 +167,7 @@ try_remove_one() {
     return 1
 }
 
-cmd_add_admin() {
+cmd_add_ble_admin() {
     local ble_acct="$1" ssh_acct="$2"
     require_groups
     validate_account "$ble_acct"
@@ -178,13 +178,13 @@ cmd_add_admin() {
     fi
 
     if admin_exists; then
-        log_action ERROR "add-admin: rejected — admin group already has a member (ble=$ble_acct ssh=$ssh_acct)"
-        die "at least one account is already in the '$GROUP_ADMIN' group — run 'remove' on the existing admin accounts first (note: group may hold a partial pair if a previous add-admin was interrupted)"
+        log_action ERROR "add-ble-admin: rejected — admin group already has a member (ble=$ble_acct ssh=$ssh_acct)"
+        die "at least one account is already in the '$GROUP_ADMIN' group — run 'remove' on the existing admin accounts first (note: group may hold a partial pair if a previous add-ble-admin was interrupted)"
     fi
 
     # BLE auth account: nologin, no sudo, in admin group.
     if account_exists "$ble_acct"; then
-        log_action ERROR "add-admin: rejected — $ble_acct already exists"
+        log_action ERROR "add-ble-admin: rejected — $ble_acct already exists"
         die "$ble_acct already exists"
     fi
     useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_ADMIN" -- "$ble_acct"
@@ -204,9 +204,9 @@ cmd_add_admin() {
             # by useradd --create-home for the SSH account.
             if ! userdel -rf -- "$ssh_acct" 2>/dev/null; then
                 echo "manage-users: WARNING: rollback failed — '$ssh_acct' may still exist. Remove it manually before retrying: welkin remove $ssh_acct" >&2
-                log_action ERROR "add-admin: rollback failed — $ssh_acct may still exist; remove manually"
+                log_action ERROR "add-ble-admin: rollback failed — $ssh_acct may still exist; remove manually"
             else
-                log_action WARN "add-admin: interrupted — rolled back $ssh_acct"
+                log_action WARN "add-ble-admin: interrupted — rolled back $ssh_acct"
             fi
         fi
         if [[ "${_ble_acct_created:-0}" -eq 1 ]]; then
@@ -216,15 +216,15 @@ cmd_add_admin() {
             # non-existent directory and could leave the account in place.
             if ! userdel -f -- "$ble_acct" 2>/dev/null; then
                 echo "manage-users: WARNING: rollback failed — '$ble_acct' may still be in the '$GROUP_ADMIN' group. Remove it manually before retrying: welkin remove $ble_acct" >&2
-                log_action ERROR "add-admin: rollback failed — $ble_acct still in $GROUP_ADMIN group; remove manually before retrying"
+                log_action ERROR "add-ble-admin: rollback failed — $ble_acct still in $GROUP_ADMIN group; remove manually before retrying"
             else
-                log_action WARN "add-admin: interrupted — rolled back $ble_acct"
+                log_action WARN "add-ble-admin: interrupted — rolled back $ble_acct"
             fi
         fi
     ' INT TERM EXIT
 
     set_password_interactive "$ble_acct"
-    log_action INFO "add-admin: created $ble_acct (ble auth, group $GROUP_ADMIN)"
+    log_action INFO "add-ble-admin: created $ble_acct (ble auth, group $GROUP_ADMIN)"
 
     # SSH account: real shell, sudo.
     if account_exists "$ssh_acct"; then
@@ -233,11 +233,11 @@ cmd_add_admin() {
         # requirement — and add it if missing.
         # _ssh_acct_created stays 0: this account existed before us, do not delete on rollback.
         if id -nG -- "$ssh_acct" | tr ' ' '\n' | grep -qx sudo; then
-            log_action INFO "add-admin: $ssh_acct already existed (sudo already set) — reused"
+            log_action INFO "add-ble-admin: $ssh_acct already existed (sudo already set) — reused"
             echo "Reused existing $ssh_acct (sudo already set)."
         else
             usermod -aG sudo -- "$ssh_acct"
-            log_action INFO "add-admin: $ssh_acct already existed — added to sudo"
+            log_action INFO "add-ble-admin: $ssh_acct already existed — added to sudo"
             echo "Reused existing $ssh_acct (added to sudo)."
         fi
         _ble_acct_created=0  # Both accounts committed — stop all rollback
@@ -247,7 +247,7 @@ cmd_add_admin() {
         set_password_interactive "$ssh_acct"
         _ssh_acct_created=0   # SSH account fully created — stop rolling it back on interrupt
         _ble_acct_created=0   # Both accounts committed — stop all rollback
-        log_action INFO "add-admin: created $ssh_acct (ssh, group sudo)"
+        log_action INFO "add-ble-admin: created $ssh_acct (ssh, group sudo)"
     fi
 
     trap - INT TERM EXIT
@@ -359,7 +359,7 @@ cmd_reset_password() {
 }
 
 case "${1:-}" in
-    add-admin)      [[ $# -eq 3 ]] || die "usage: add-admin <ble-account> <ssh-account>"; cmd_add_admin "$2" "$3" ;;
+    add-ble-admin)      [[ $# -eq 3 ]] || die "usage: add-ble-admin <ble-account> <ssh-account>"; cmd_add_ble_admin "$2" "$3" ;;
     add-viewer)     [[ $# -eq 2 ]] || die "usage: add-viewer <account>"; cmd_add_viewer "$2" ;;
     remove)         [[ $# -eq 2 ]] || die "usage: remove <account>"; cmd_remove "$2" ;;
     disable)        [[ $# -eq 2 ]] || die "usage: disable <account>"; cmd_disable "$2" ;;
@@ -367,7 +367,7 @@ case "${1:-}" in
     reset-password) [[ $# -eq 2 ]] || die "usage: reset-password <account>"; cmd_reset_password "$2" ;;
     *)
         echo "Usage: $0 <command> [args]" >&2
-        echo "  Commands: add-admin <ble-account> <ssh-account>" >&2
+        echo "  Commands: add-ble-admin <ble-account> <ssh-account>" >&2
         echo "            add-viewer <account>" >&2
         echo "            remove <account>" >&2
         echo "            disable <account>" >&2
