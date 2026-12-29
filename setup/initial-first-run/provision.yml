@@ -209,6 +209,7 @@
         - "{{ install_dir }}/setup"
         - "{{ install_dir }}/setup/script"
         - "{{ install_dir }}/setup/initial-first-run"
+        - "{{ install_dir }}/setup/upgrade"
 
     - name: Ensure the data directory exists
       ansible.builtin.file:
@@ -300,6 +301,15 @@
         owner: root
         group: root
         mode: "0644"
+
+    - name: Deploy upgrade scripts
+      ansible.builtin.copy:
+        src: "{{ repo_setup_dir }}/upgrade/"
+        dest: "{{ install_dir }}/setup/upgrade/"
+        owner: root
+        group: root
+        mode: "0755"
+        directory_mode: "0755"
 
     - name: Deploy runtime application
       ansible.builtin.copy:
