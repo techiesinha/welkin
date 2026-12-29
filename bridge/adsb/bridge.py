@@ -28,12 +28,11 @@ from pathlib import Path
 # ---------------------------------------------------------------------------
 # Paths — derived from this file's location (/opt/welkin/bridge/adsb/bridge.py)
 # ---------------------------------------------------------------------------
-_ADSB_DIR     = Path(__file__).resolve().parent          # /opt/welkin/bridge/adsb
-_BRIDGE_DIR   = _ADSB_DIR.parent                         # /opt/welkin/bridge
-_WELKIN_DIR   = _BRIDGE_DIR.parent                       # /opt/welkin
-_COMMON_CFG   = _WELKIN_DIR / "common" / "config.json"
-_BRIDGE_CFG   = _ADSB_DIR / "config.json"
-_DECODERS_DIR = _ADSB_DIR / "decoder-configs"
+_ADSB_DIR   = Path(__file__).resolve().parent          # /opt/welkin/bridge/adsb
+_BRIDGE_DIR = _ADSB_DIR.parent                         # /opt/welkin/bridge
+_WELKIN_DIR = _BRIDGE_DIR.parent                       # /opt/welkin
+_COMMON_CFG = _WELKIN_DIR / "common" / "config.json"
+_BRIDGE_CFG = _ADSB_DIR / "config.json"
 
 sys.path.insert(0, str(_WELKIN_DIR))
 from common.constants import (  # noqa: E402
@@ -42,6 +41,7 @@ from common.constants import (  # noqa: E402
     STATUS_LENGTH,
     TEXT_ENCODING,
 )
+from common import decoders as _decoders  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -86,44 +86,6 @@ def _load_json(path: Path, label: str) -> dict:
     except json.JSONDecodeError as exc:
         logger.error("%s is not valid JSON: %s", label, exc)
         sys.exit(1)
-
-
-def _load_decoders() -> list[dict]:
-    decoders = []
-    for path in sorted(_DECODERS_DIR.glob("*.json")):
-        try:
-            d = json.loads(path.read_text(encoding=TEXT_ENCODING))
-            decoders.append(d)
-        except Exception as exc:
-            logger.warning("Failed to load decoder definition %s: %s", path.name, exc)
-    return decoders
-
-
-# ---------------------------------------------------------------------------
-# Decoder detection
-# ---------------------------------------------------------------------------
-
-def _is_running(process_names: list[str]) -> bool:
-    try:
-        for pid_dir in Path("/proc").iterdir():
-            if not pid_dir.name.isdigit():
-                continue
-            comm = pid_dir / "comm"
-            try:
-                if comm.read_text(encoding=TEXT_ENCODING).strip() in process_names:
-                    return True
-            except (PermissionError, FileNotFoundError, UnicodeDecodeError):
-                continue
-    except OSError as exc:
-        logger.warning("_is_running: failed to scan /proc: %s", exc)
-    return False
-
-
-def _detect_decoder(decoders: list[dict]) -> dict | None:
-    for decoder in decoders:
-        if _is_running(decoder.get("process_names", [])):
-            return decoder
-    return None
 
 
 # ---------------------------------------------------------------------------
@@ -239,14 +201,14 @@ def _cmd_list(decoders: list[dict]) -> None:
     print("Supported decoders:")
     for d in decoders:
         processes = ", ".join(d.get("process_names", []))
-        running   = "RUNNING" if _is_running(d.get("process_names", [])) else "not running"
+        running   = "RUNNING" if _decoders.detect_running([d]) is not None else "not running"
         print(f"  {d.get('name', '<unnamed>'):<20} processes: {processes:<30} [{running}]")
     if not decoders:
-        print(f"  (none — check {_DECODERS_DIR}/)")
+        print("  (none — check common/decoders/adsb/)")
 
 
 def _cmd_status(decoders: list[dict], status_file: Path) -> None:
-    decoder = _detect_decoder(decoders)
+    decoder = _decoders.detect_running(decoders)
     print(f"  Active decoder:  {decoder.get('name', '<unnamed>') if decoder else 'none detected'}")
     if decoder:
         aircraft_path = decoder.get("aircraft_field", [])
@@ -278,7 +240,7 @@ def _cmd_status(decoders: list[dict], status_file: Path) -> None:
 
 def main() -> None:
     if "--list" in sys.argv:
-        _cmd_list(_load_decoders())
+        _cmd_list(_decoders.load_configs())
         return
 
     if "--status" in sys.argv:
@@ -286,12 +248,12 @@ def main() -> None:
         if _CFG_KEY_STATUS_FILE not in common:
             logger.error("common/config.json is missing required key '%s'", _CFG_KEY_STATUS_FILE)
             sys.exit(1)
-        _cmd_status(_load_decoders(), Path(common[_CFG_KEY_STATUS_FILE]))
+        _cmd_status(_decoders.load_configs(), Path(common[_CFG_KEY_STATUS_FILE]))
         return
 
     common   = _load_json(_COMMON_CFG, "common/config.json")
     bridge   = _load_json(_BRIDGE_CFG, "bridge/adsb/config.json")
-    decoders = _load_decoders()
+    decoders = _decoders.load_configs()
 
     if _CFG_KEY_STATUS_FILE not in common:
         logger.error("common/config.json is missing required key '%s'", _CFG_KEY_STATUS_FILE)
@@ -310,7 +272,7 @@ def main() -> None:
     )
 
     while True:
-        decoder = _detect_decoder(decoders)
+        decoder = _decoders.detect_running(decoders)
         if decoder is None:
             logger.debug("No supported decoder running — writing fallback")
             _write_fallback(status_file)

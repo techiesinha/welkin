@@ -49,7 +49,13 @@ if [[ -d "/opt/welkin/bridge" ]]; then
 else
     _BRIDGE_BASE="${_SCRIPT_DIR}/bridge"
 fi
-_BRIDGE_CFG="${_BRIDGE_BASE}/config.json"
+
+if [[ -d "/opt/welkin/common" ]]; then
+    _COMMON_BASE="/opt/welkin/common"
+else
+    _COMMON_BASE="${_SCRIPT_DIR}/common"
+fi
+_COMMON_BRIDGE_CFG="${_COMMON_BASE}/bridge.json"
 
 _RUNTIME_CFG="/opt/welkin/runtime/config.json"
 if [[ ! -f "${_RUNTIME_CFG}" ]]; then
@@ -128,7 +134,7 @@ case "${1:-}" in
         echo ""
         _ble="$(systemctl is-active welkin-ble 2>/dev/null || echo 'unknown')"
         _bridge="$(systemctl is-active welkin-bridge 2>/dev/null || echo 'unknown')"
-        _active="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('active_bridge','unknown'))" "${_BRIDGE_CFG}" 2>/dev/null || echo 'unknown')"
+        _active="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('active_bridge','unknown'))" "${_COMMON_BRIDGE_CFG}" 2>/dev/null || echo 'unknown')"
         echo "  BLE service:  ${_ble}"
         echo "  Bridge:       ${_bridge} (${_active})"
         echo ""
