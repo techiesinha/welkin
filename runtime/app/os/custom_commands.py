@@ -402,17 +402,21 @@ def cmd_up(cfg: Config, addr: str) -> None:
         # before the state file is committed.
         # Decouple stop from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
         # UNVERIFIED: cgroup isolation behavior must be tested on the real Pi.
-        _ble_stopped = True
         try:
             result = run(["systemd-run", "--no-block", "--quiet", "--collect",
                           _SYSTEMCTL, "stop", cfg.ble_service],
                          stdout=DEVNULL, stderr=DEVNULL, timeout=_SYSTEMD_RUN_TIMEOUT)
+            _ble_stopped = True
             if result.returncode != 0:
                 logger.error(
                     "up: systemd-run stop %s returned exit %d", cfg.ble_service, result.returncode,
                 )
         except TimeoutExpired:
+            _ble_stopped = True  # stop was dispatched; flag cleanup path to restart
             logger.error("up: systemd-run stop %s timed out — BLE service may still be running", cfg.ble_service)
+        except OSError:
+            logger.error("up: could not launch systemd-run to stop %s — BLE service still running", cfg.ble_service)
+            # _ble_stopped stays False — do not attempt spurious restart in cleanup
 
         _write_state_atomically(sf,
             f"{_KEY_ADDR}{_STATE_KV_SEP}{addr}\n"
