@@ -219,7 +219,7 @@ truth for available bridges. If the bridge is not running, the payload bytes sho
 Every read returns 20 bytes. Examples:
 
 ```
- RSG F N 36h 142 287   all good
+ RSG F N 14h 142 287   all good
 !rsg 1 C 03s 000 000   radio down, software down, no GPS, battery critical, CPU critical
 ```
 
