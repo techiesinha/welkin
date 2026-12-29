@@ -13,10 +13,10 @@ from pathlib import Path
 
 _BRIDGE_DIR = Path(__file__).resolve().parent
 _WELKIN_DIR = _BRIDGE_DIR.parent
-_CFG        = _WELKIN_DIR / "common" / "bridge.json"
+_CFG        = _WELKIN_DIR / "common" / "decoders" / "config.json"
 
 try:
-    active = json.loads(_CFG.read_text())["active_bridge"]
+    active = json.loads(_CFG.read_text())["active_decoder_type"]
 except Exception as exc:
     sys.exit(f"welkin-bridge: cannot read active bridge from {_CFG}: {exc}")
 
