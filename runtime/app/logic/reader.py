@@ -23,7 +23,9 @@ Packet layout (all positions fixed, 1-indexed):
   17      space
   18-20   range km    3 digits from STATUS_FILE
 
-Welkin owns bytes 1-13. STATUS_FILE owns bytes 14-20 (7 bytes: '142 287').
+Welkin owns bytes 1-13. STATUS_FILE owns bytes 14-20 (7 bytes, e.g. '142 287').
+If STATUS_FILE is missing or malformed, bytes 14-20 show 'XXXXXXX' — a clear
+sentinel meaning no writer has run yet, distinct from valid data that is zero.
 """
 
 from __future__ import annotations
