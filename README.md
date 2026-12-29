@@ -475,6 +475,10 @@ reach SSH at all.
   never folded into an unattended script.
 - No credential logic lives in application code. PAM handles
   authentication; Linux groups handle roles.
+- Repeated failed BLE auth attempts are rate-limited at the application
+  layer before they reach PAM, and PAM's own lockout policy is a second,
+  independent backstop. An attacker within BLE range cannot lock out the
+  admin account by simply sending wrong passwords.
 - All configurable values are named constants in `config.yml`. No
   magic numbers in scripts.
 - Logging uses explicit UTF-8 with a fixed locale (`C.UTF-8`) regardless

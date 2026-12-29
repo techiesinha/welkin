@@ -317,9 +317,9 @@
         group: root
         mode: "0644"
         content: |
-          auth        required      pam_faillock.so preauth silent deny={{ faillock_deny }} unlock_time={{ faillock_unlock_time }}
+          auth        required      pam_faillock.so preauth silent deny={{ faillock_deny }} fail_interval={{ faillock_fail_interval }} unlock_time={{ faillock_unlock_time }}
           auth        [success=1 default=ignore]  pam_unix.so
-          auth        [default=die] pam_faillock.so authfail deny={{ faillock_deny }} unlock_time={{ faillock_unlock_time }}
+          auth        [default=die] pam_faillock.so authfail deny={{ faillock_deny }} fail_interval={{ faillock_fail_interval }} unlock_time={{ faillock_unlock_time }}
           auth        sufficient    pam_faillock.so authsucc
           auth        required      pam_deny.so
           account     required      pam_faillock.so
