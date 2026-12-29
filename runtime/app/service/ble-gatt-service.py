@@ -547,7 +547,11 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         sessions.revoke_role(device_addr)
         return False
 
-    _auth_rate_limit.record_success(device_addr)
+    # PAM passed — do NOT clear the rate-limit state yet. record_success() is
+    # called only after the entire auth chain commits (role resolved, no
+    # cross-role conflict). Calling it here would let any caller who knows the
+    # correct password but is denied by a later check (no role group, conflicting
+    # session) reset their failure counter for free on every attempt.
 
     role = get_role(username)
     if role is None:
@@ -571,7 +575,10 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         )
         return False
 
-    # role and username are now committed atomically by acquire_role()
+    # role and username are now committed atomically by acquire_role().
+    # Clear the per-address failure count only here — the full auth chain
+    # succeeded, so there is no longer a failure history to enforce.
+    _auth_rate_limit.record_success(device_addr)
     _security_logger.info("auth OK: user='%s' role=%s device=%s", username, role, device_addr)
     return True
 
