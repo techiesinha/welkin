@@ -1,0 +1,105 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump'
+        required: true
+        type: choice
+        options:
+          - patch      # 1.0.0 → 1.0.1
+          - minor      # 1.0.0 → 1.1.0
+          - major      # 1.0.0 → 2.0.0
+          - none       # release current version as-is (first release)
+      notes:
+        description: 'Release notes'
+        required: true
+        type: string
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute new version
+        id: ver
+        run: |
+          CURRENT=$(python3 -c "import json; print(json.load(open('common/config.json'))['app_version'])")
+          if [ "${{ inputs.bump }}" = "none" ]; then
+            NEW="$CURRENT"
+          else
+            IFS='.' read -r MAJ MIN PAT <<< "$CURRENT"
+            case "${{ inputs.bump }}" in
+              major) MAJ=$((MAJ+1)); MIN=0; PAT=0 ;;
+              minor) MIN=$((MIN+1)); PAT=0 ;;
+              patch) PAT=$((PAT+1)) ;;
+            esac
+            NEW="$MAJ.$MIN.$PAT"
+          fi
+          echo "new=$NEW" >> $GITHUB_OUTPUT
+          echo "Version: $NEW"
+
+      - name: Bump version in common/config.json
+        if: inputs.bump != 'none'
+        run: |
+          python3 -c "
+          import json
+          p = 'common/config.json'
+          c = json.load(open(p))
+          c['app_version'] = '${{ steps.ver.outputs.new }}'
+          open(p, 'w').write(json.dumps(c, indent=4) + '\n')
+          "
+
+      - name: Prepend debian/changelog entry
+        if: inputs.bump != 'none'
+        run: |
+          python3 << 'EOF'
+          import datetime
+          version = "${{ steps.ver.outputs.new }}"
+          msg     = "${{ inputs.notes }}"
+          date    = datetime.datetime.now(datetime.timezone.utc).strftime("%a, %d %b %Y %H:%M:%S +0000")
+          entry   = f"welkin ({version}) stable; urgency=low\n\n  * {msg}\n\n -- Abhishek Sinha <sinha@live.in>  {date}\n"
+          with open("debian/changelog") as f:
+              existing = f.read()
+          with open("debian/changelog", "w") as f:
+              f.write(entry + "\n" + existing)
+          EOF
+
+      - name: Commit and tag
+        if: inputs.bump != 'none'
+        run: |
+          git config user.name "Abhishek Sinha"
+          git config user.email "sinha@live.in"
+          git add common/config.json debian/changelog
+          git commit -m "Release v${{ steps.ver.outputs.new }}"
+          git tag v${{ steps.ver.outputs.new }}
+          git push
+          git push --tags
+
+      - name: Tag only (no-bump path)
+        if: inputs.bump == 'none'
+        run: |
+          git config user.name "Abhishek Sinha"
+          git config user.email "sinha@live.in"
+          git tag v${{ steps.ver.outputs.new }} || true
+          git push origin v${{ steps.ver.outputs.new }} || true
+
+      - name: Build .deb
+        run: |
+          sudo apt-get install -y --no-install-recommends debhelper
+          chmod +x debian/rules debian/postinst
+          dpkg-buildpackage -us -uc -b
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.new }}
+          name: Welkin v${{ steps.ver.outputs.new }}
+          body: ${{ inputs.notes }}
+          files: ../welkin_${{ steps.ver.outputs.new }}_all.deb
+          make_latest: true
