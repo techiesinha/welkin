@@ -13,6 +13,13 @@ case "$1" in
         # 0775: root and welkin-bridge can write; others can read (aircraft count
         # and range are not sensitive). The runtime service (welkin-blesvc) reads
         # the status file, which is world-readable at 0644.
+        # Create the active-bridge symlink if it does not already exist.
+        # Default bridge is ADS-B. Only one bridge may be active at a time;
+        # disabling the bridge service turns it off completely.
+        if [[ ! -e /opt/welkin/bridge/active ]]; then
+            ln -s /opt/welkin/bridge/adsb /opt/welkin/bridge/active
+        fi
+
         mkdir -p /opt/welkin/data
         chown root:welkin-bridge /opt/welkin/data
         chmod 0775 /opt/welkin/data
