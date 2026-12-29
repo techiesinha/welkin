@@ -25,13 +25,13 @@ Nothing reaches SSH without first authenticating over BLE.
 
 Welkin has no knowledge of the application hardware running alongside it. It checks peripheral health for the status packet but does not control or configure any of it.
 
-The 20-byte `data-pull` characteristic is a health snapshot only. Full data access happens over SSH once BT PAN is up. No custom mobile app is required or will ever be built — nRF Connect is the reference BLE client.
+The 20-byte `data-pull` characteristic is a health snapshot only. Full data access happens over SSH once BT PAN is up. nRF Connect is the reference BLE client — no custom app.
 
 ---
 
 ## Why
 
-A headless field device has no business exposing a persistent network stack. Every design choice targets a small, well-defined attack surface and nothing else. The battery constraint makes this practical too: WiFi draws 150–300 mA continuously; BLE draws 5–10 mA at idle, with the radio fully off between sessions.
+A headless field device has no business exposing a persistent network stack. The attack surface is narrow by design. WiFi draws 150–300 mA continuously; BLE draws 5–10 mA at idle, with the radio fully off between sessions.
 
 ---
 
@@ -178,7 +178,6 @@ sudo welkin set-ssh-admin <new-ssh-account>
 The bridge reads stats from an external data source and writes a 7-byte payload into
 the last bytes of the `data-pull` characteristic every 60 seconds. It runs as a
 background service, enabled by default. Only one bridge can be active at a time.
-Disabling the bridge turns it off completely.
 
 ```bash
 welkin-bridge list                       # list available bridges and which is active
@@ -286,5 +285,4 @@ SSH is restricted to the admin SSH account only (`AllowUsers` in `sshd_config`).
   or zero-length payload visible to the runtime.
 - No process runs continuously unless something is actively using it. The BLE
   service stops while classic BT is active and restarts when it tears down.
-- Every irreversible step is a deliberate, confirmed manual action — never folded
-  into an unattended script.
+- Every irreversible step requires explicit confirmation — nothing destructive runs unattended.

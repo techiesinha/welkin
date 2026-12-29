@@ -19,8 +19,21 @@ try:
 except Exception as exc:
     sys.exit(f"welkin-bridge: cannot read active bridge from {_CFG}: {exc}")
 
-script = _BRIDGE_DIR / active / "bridge.py"
-if not script.exists():
-    sys.exit(f"welkin-bridge: active bridge '{active}' not found ({script})")
+script = None
+for _d in _BRIDGE_DIR.iterdir():
+    if not _d.is_dir():
+        continue
+    _bcfg = _d / "config.json"
+    if not _bcfg.exists():
+        continue
+    try:
+        if json.loads(_bcfg.read_text()).get("name") == active:
+            script = _d / "bridge.py"
+            break
+    except Exception:
+        continue
+
+if script is None or not script.exists():
+    sys.exit(f"welkin-bridge: active bridge '{active}' not found in {_BRIDGE_DIR}")
 
 os.execv(sys.executable, [sys.executable, str(script)] + sys.argv[1:])
