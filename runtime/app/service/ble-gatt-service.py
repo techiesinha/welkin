@@ -143,6 +143,12 @@ _BT_UP_STATUS_NOT_AUTHENTICATED = "not_authenticated"
 _BT_UP_STATUS_NOT_ADMIN         = "not_admin"
 _BT_UP_STATUS_ALREADY_UP        = "already_up"
 
+# Per-address auth rate-limiting — DoS mitigation against repeated failed
+# auth attempts that would accumulate pam_faillock failures and lock out admin_ble.
+_AUTH_FAIL_BLOCK_THRESHOLD  = 3     # PAM failures within window before PAM is bypassed for that address
+_AUTH_FAIL_WINDOW_S: float  = 60.0  # seconds over which _AUTH_FAIL_BLOCK_THRESHOLD is measured
+_AUTH_FAIL_MIN_INTERVAL_S: float = 3.0  # minimum seconds between consecutive PAM calls from one address
+
 # Full path to sudo — the same pattern as _SYSTEMCTL in custom_commands.py.
 _SUDO = "/usr/bin/sudo"
 
@@ -362,6 +368,73 @@ class SessionStore:
 sessions = SessionStore()
 
 
+@dataclass
+class _AddrFailState:
+    count:        int   = 0
+    window_start: float = 0.0  # time.monotonic() when the current failure window began
+    last_fail:    float = 0.0  # time.monotonic() of the most recent PAM failure
+
+
+class _AuthRateLimit:
+    """Per-BLE-address rate limiter protecting pam_faillock from wireless DoS.
+
+    Two non-sleeping layers (no GLib event loop blocking):
+
+    1. Minimum interval — at most one PAM call per _AUTH_FAIL_MIN_INTERVAL_S
+       seconds per address.  Rapid-fire retries are rejected immediately without
+       touching pam_faillock's counter.
+
+    2. Count cap — after _AUTH_FAIL_BLOCK_THRESHOLD PAM failures within
+       _AUTH_FAIL_WINDOW_S seconds, all further PAM calls from that address are
+       bypassed until the window expires.  pam_faillock never sees more than
+       _AUTH_FAIL_BLOCK_THRESHOLD failures from a single address per window.
+
+    State is intentionally not cleared on BLE disconnect: a reconnecting attacker
+    reusing the same MAC is still subject to the same window.  A legitimate admin
+    who hits the cap waits at most _AUTH_FAIL_WINDOW_S seconds for the window to
+    expire; pam_faillock's own fail_interval (30 s, set in provision.yml) will
+    also have aged out those failures by then, so no double-penalty applies.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._state: dict[str, _AddrFailState] = {}
+
+    def check_and_allow(self, address: str) -> bool:
+        """Return True if a PAM auth attempt from this address should proceed."""
+        now = time.monotonic()
+        with self._lock:
+            st = self._state.get(address)
+            if st is None:
+                return True
+            # Layer 1: minimum interval between attempts
+            if now - st.last_fail < _AUTH_FAIL_MIN_INTERVAL_S:
+                return False
+            # Layer 2: count cap within window
+            if now - st.window_start >= _AUTH_FAIL_WINDOW_S:
+                return True  # window expired; record_failure will start a fresh one
+            return st.count < _AUTH_FAIL_BLOCK_THRESHOLD
+
+    def record_failure(self, address: str) -> None:
+        """Record a PAM failure for this address. Call after PAM returns failure."""
+        now = time.monotonic()
+        with self._lock:
+            st = self._state.get(address)
+            if st is None or now - st.window_start >= _AUTH_FAIL_WINDOW_S:
+                self._state[address] = _AddrFailState(count=1, window_start=now, last_fail=now)
+            else:
+                st.count    += 1
+                st.last_fail = now
+
+    def record_success(self, address: str) -> None:
+        """Clear rate-limit state on successful PAM authentication."""
+        with self._lock:
+            self._state.pop(address, None)
+
+
+_auth_rate_limit = _AuthRateLimit()
+
+
 class _HealthWorker(threading.Thread):
     """Background thread that keeps a fresh health packet ready for BLE reads.
 
@@ -454,12 +527,27 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         _security_logger.warning("auth write from %s: malformed payload (expected username:password)", device_addr)
         return False
 
+    # Rate-limit check: block this address if it is retrying too quickly or has
+    # already accumulated _AUTH_FAIL_BLOCK_THRESHOLD PAM failures this window.
+    # This guard runs before PAM so that blocked attempts never reach pam_faillock's
+    # failure counter — preventing an attacker from accumulating enough failures
+    # to trigger account lockout without actually knowing the password.
+    if not _auth_rate_limit.check_and_allow(device_addr):
+        _security_logger.warning(
+            "auth rate-limited: device=%s user='%s' — too many failures or retrying too fast",
+            device_addr, username,
+        )
+        return False
+
     if not authenticate(username, password, BLE_SERVICE):
         _security_logger.warning("auth FAILED for user='%s' device=%s", username, device_addr)
+        _auth_rate_limit.record_failure(device_addr)
         # Only revoke role/username — do NOT clear bt_network_up. A failed re-auth
         # on an already-up connection must still trigger teardown on disconnect.
         sessions.revoke_role(device_addr)
         return False
+
+    _auth_rate_limit.record_success(device_addr)
 
     role = get_role(username)
     if role is None:

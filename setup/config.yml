@@ -63,7 +63,17 @@ ble_service_stop_overhead_sec: 15
 
 # ----- PAM lockout policy (pam_faillock) -----
 faillock_deny: 5
-faillock_unlock_time: 900         # seconds (15 min)
+# fail_interval: window in which faillock_deny failures trigger a lockout.
+# Kept in sync with _AUTH_FAIL_WINDOW_S / _AUTH_FAIL_MIN_INTERVAL_S in
+# ble-gatt-service.py — the application-layer rate limiter caps each address
+# at _AUTH_FAIL_BLOCK_THRESHOLD (3) PAM failures per 60 s, so an attacker
+# needs MAC rotation to reach this threshold. The short fail_interval (30 s)
+# means pam_faillock's own counter resets quickly between rotation attempts.
+faillock_fail_interval: 30        # seconds
+# unlock_time reduced from 900 s: even if lockout is triggered, it clears in
+# 30 s. Combined with the app-layer rate limiter, sustained lockout requires
+# active, continuous MAC rotation by an attacker within physical BLE range.
+faillock_unlock_time: 30          # seconds
 
 # ----- password quality (pam_pwquality) -----
 pwquality_minlen: 10
