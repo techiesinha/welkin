@@ -65,7 +65,7 @@ if [[ -z "$BLE_ACCOUNT" ]]; then
     read -r -p "Create admin BLE auth account name (used to authenticate over Bluetooth; a-z/0-9/_/-, starts with a letter, max 32 chars): " BLE_ACCOUNT
 fi
 if [[ -z "$SSH_ACCOUNT" ]]; then
-    read -r -p "Admin SSH account name (existing account from Raspberry Pi Imager; same naming rules): " SSH_ACCOUNT
+    read -r -p "Admin SSH account name (existing account from Raspberry Pi Imager; used to restrict SSH access to this account only): " SSH_ACCOUNT
 fi
 if [[ -z "$BLE_ACCOUNT" || -z "$SSH_ACCOUNT" ]]; then
     echo "setup.sh: both a BLE auth account name and an SSH account name are required" >&2
