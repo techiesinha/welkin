@@ -62,7 +62,7 @@ fi
 BLE_ACCOUNT="${1:-}"
 SSH_ACCOUNT="${2:-}"
 if [[ -z "$BLE_ACCOUNT" ]]; then
-    read -r -p "Admin BLE auth account name: " BLE_ACCOUNT
+    read -r -p "Create admin BLE auth account name: " BLE_ACCOUNT
 fi
 if [[ -z "$SSH_ACCOUNT" ]]; then
     read -r -p "Admin SSH account name: " SSH_ACCOUNT
