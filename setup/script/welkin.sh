@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
+#
+# welkin — BLE service management command.
+# Installed to /usr/local/bin/welkin by provision.yml.
+#
+# Usage:
+#   welkin start|stop|restart   — control the BLE service, then print state
+#   welkin status               — print current state
+#   welkin logs                 — follow the live service log (Ctrl-C to exit)
+
+set -euo pipefail
+export LC_ALL=C.UTF-8
+
+_UNIT="welkin-ble"
+_STATUS_LINES=20
+
+_print_state() {
+    systemctl status "$_UNIT" --no-pager -l | head -"$_STATUS_LINES" || true
+}
+
+case "${1:-}" in
+    start|stop|restart)
+        sudo systemctl "$1" "$_UNIT"
+        _print_state
+        ;;
+    status)
+        _print_state
+        ;;
+    logs)
+        journalctl -u "$_UNIT" -f
+        ;;
+    *)
+        echo "usage: welkin {start|stop|restart|status|logs}" >&2
+        exit 1
+        ;;
+esac
