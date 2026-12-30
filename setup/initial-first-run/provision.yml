@@ -80,6 +80,18 @@
 
   tasks:
     # ------------------------------------------------------------------
+    # Hostname resolution — sudo warns "unable to resolve host <name>"
+    # when the hostname set in /etc/hostname has no entry in /etc/hosts.
+    # Pi Imager writes /etc/hostname but not the matching hosts entry.
+    # ------------------------------------------------------------------
+    - name: Ensure hostname resolves locally
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '^127\.0\.1\.1\s'
+        line: "127.0.1.1 {{ ansible_hostname }}"
+        state: present
+
+    # ------------------------------------------------------------------
     # Standard packages (Rule 4: standard tools first, always)
     # ------------------------------------------------------------------
     - name: Update apt cache
