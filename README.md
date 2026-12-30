@@ -56,6 +56,8 @@ A headless field device has no business exposing a persistent network stack. The
 
 ### Step 1: Flash the SD card
 
+> Official guide: [Raspberry Pi Getting Started](https://www.raspberrypi.com/documentation/computers/getting-started.html#imager-install)
+
 Open Raspberry Pi Imager (v2.x has a sidebar with separate sections):
 
 1. **Choose Device**: select your Pi model
@@ -64,7 +66,7 @@ Open Raspberry Pi Imager (v2.x has a sidebar with separate sections):
 4. Click **Next** > then work through the Customisation sections in the sidebar:
    - **Hostname**: e.g. `welkin`. Write this down — you need it to SSH in.
    - **User**: set a username and password. Write both down. This becomes the SSH admin account.
-   - **Wi-Fi**: enter the SSID and password of the WiFi network you want the Pi to join after boot. The Pi 3B+ has a 2.4 GHz radio only — if your router has separate 2.4 GHz and 5 GHz SSIDs, enter the 2.4 GHz one. If both bands share the same SSID, the Pi will connect automatically on 2.4 GHz. The password field may show "Saved (hidden)" — do not leave it on a saved value you cannot verify. Type the password explicitly so you know it is correct. If either field is wrong the Pi will not appear on the network and you will need to re-flash to fix it.
+   - **Wi-Fi**: enter the SSID and password of the WiFi network you want the Pi to join after boot. Some Pi models do not support 5 GHz — check your model's specs and use the 2.4 GHz SSID if in doubt. The password field may show "Saved (hidden)" — do not leave it on a saved value you cannot verify. Type the password explicitly so you know it is correct. If either field is wrong the Pi will not appear on the network and you will need to re-flash to fix it.
    - **Remote access**: enable SSH, password authentication
 5. Save, confirm, write, and verify. Insert the SD card and power on the Pi.
 
