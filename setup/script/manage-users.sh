@@ -49,9 +49,10 @@ GROUP_ADMIN="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['
 GROUP_VIEWER="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_viewer'])" "${_COMMON_CONFIG}")" \
     || { echo "manage-users: failed to read group_viewer from ${_COMMON_CONFIG}" >&2; exit 1; }
 
-# IMPORTANT: NAME_RE is duplicated verbatim in setup/initial-first-run/setup.sh
-# as _ACCOUNT_RE. Both must be updated together if the naming rules change.
-NAME_RE='^[a-z][a-z0-9_-]{0,6}$'
+# IMPORTANT: NAME_MAX_LEN / NAME_RE are duplicated in setup/initial-first-run/setup.sh
+# as _ACCOUNT_MAX_LEN / _ACCOUNT_RE. Both must be updated together if the naming rules change.
+NAME_MAX_LEN=7
+NAME_RE="^[a-z][a-z0-9_-]{0,$(( NAME_MAX_LEN - 1 ))}$"
 LOG_FILE="/var/log/welkin/setup-audit.log"
 
 # Read log_timestamp_fmt from common/config.json — the single source for all log
@@ -82,11 +83,10 @@ validate_account() {
     if [[ -z "$account" ]]; then
         die "account name cannot be empty"
     fi
-    # Full account name up to Linux's 32-char limit.
     # Variable unquoted on the right side of =~ deliberately: quoting
     # it makes bash treat it as a literal string, not a regex.
     if [[ ! "$account" =~ $NAME_RE ]]; then
-        die "invalid account name '$account' — a-z/0-9/_/- only, starts with a letter, max 32 chars"
+        die "invalid account name '$account' — a-z/0-9/_/- only, starts with a letter, max ${NAME_MAX_LEN} chars"
     fi
 }
 
