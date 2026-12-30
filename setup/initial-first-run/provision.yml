@@ -203,6 +203,11 @@
         - "{{ group_admin }}"
         - "{{ group_viewer }}"
 
+    - name: Ensure the bridge service group exists
+      ansible.builtin.group:
+        name: welkin-bridge
+        state: present
+
     # ------------------------------------------------------------------
     # Deploy our own custom scripts (Rule 1/13) — already written and
     # tested; this just places them at their canonical runtime path.
