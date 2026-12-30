@@ -64,7 +64,7 @@ Open Raspberry Pi Imager:
 4. Click **Next** > **Edit Settings**:
    - **Hostname**: e.g. `welkin`
    - **Username / Password**: set these now. Write them down. This becomes the SSH admin account.
-   - **Wireless LAN**: your WiFi credentials (temporary; disabled when setup finishes)
+   - **Wireless LAN**: your WiFi credentials (temporary; disabled when setup finishes). Double-check the SSID and password before writing — a typo here means the Pi will not appear on the network and you will need to re-flash to correct it.
    - **Services** tab: enable SSH, password authentication
 5. Save, confirm, write, and verify. Insert the SD card and power on the Pi.
 
@@ -77,6 +77,8 @@ Open Raspberry Pi Imager:
 - **Hostname**: the hostname you set (e.g. `welkin`) — connect as `welkin.local`
 
 The Pi connects to WiFi automatically on first boot using the SSID and password you entered in Imager's "Edit Settings" screen (Step 1). Make sure your laptop is on the same WiFi network.
+
+> **Pi not appearing on the network?** The most likely cause is a typo in the WiFi credentials. Re-flash the SD card in Imager with the correct SSID and password — it takes 2–3 minutes and nothing is lost at this stage.
 
 **SSH from** any terminal on your laptop:
 - **Windows**: open PowerShell or Command Prompt (OpenSSH is built into Windows 10/11)
