@@ -74,7 +74,10 @@ faillock_fail_interval: 30        # seconds
 faillock_unlock_time: 30          # seconds
 
 # ----- password quality (pam_pwquality) -----
-pwquality_minlen: 10
+# min 8 + max 12 fits within the 20-byte ATT Write Request alongside a 7-char
+# BLE account name and colon separator (7 + 1 + 12 = 20 bytes exactly).
+pwquality_minlen: 8
+pwquality_maxlen: 12
 pwquality_retry: 3                # max passwd retries before rejecting
 pwquality_dcredit: -1             # require at least 1 digit  (-N = minimum N)
 pwquality_ocredit: -1             # require at least 1 special character
