@@ -62,7 +62,7 @@ fi
 BLE_ACCOUNT="${1:-}"
 SSH_ACCOUNT="${2:-}"
 if [[ -z "$BLE_ACCOUNT" ]]; then
-    read -r -p "Admin BLE account name (a-z/0-9/_/-, starts with a letter, max 32 chars): " BLE_ACCOUNT
+    read -r -p "Create admin BLE account name (a-z/0-9/_/-, starts with a letter, max 32 chars): " BLE_ACCOUNT
 fi
 if [[ -z "$SSH_ACCOUNT" ]]; then
     # Auto-detect from $SUDO_USER — set by sudo to whoever invoked it; always correct.
