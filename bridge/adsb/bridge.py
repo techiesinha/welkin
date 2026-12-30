@@ -280,7 +280,7 @@ def main() -> None:
             aircraft, range_km = _read_stats(decoder)
             _write_status(status_file, aircraft, range_km)
             logger.debug(
-                "Wrote %03d %03d (decoder: %s)", aircraft, range_km, decoder["name"],
+                "Wrote %03d %03d (decoder: %s)", aircraft, range_km, decoder.get("name", "<unnamed>"),
             )
         time.sleep(interval_sec)
 
