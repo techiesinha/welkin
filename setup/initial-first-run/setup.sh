@@ -129,11 +129,19 @@ fi
 
 echo
 echo "=== Verify BLE, then cut the network ==="
-echo "Before going further: take out your phone, pair/connect over"
-echo "Bluetooth, and confirm BLE access actually works end to end."
-echo "Do NOT continue until you've verified this — once the ordinary"
-echo "network is disabled next, undoing it needs physical access to"
-echo "this device (monitor+keyboard, or re-flashing the SD card)."
+echo "Do NOT continue until BLE is verified — once the ordinary network"
+echo "is disabled next, undoing it requires physical access to this device."
+echo
+echo "Steps:"
+echo "  1. Install 'nRF Connect' (Nordic Semiconductor) on your phone"
+echo "  2. Open it -> Scanner tab -> Scan"
+echo "  3. Find the device named WELKIN_XXXXX in the list"
+echo "  4. Tap it -> Connect"
+echo "  5. Open the Unknown Service -> tap the data characteristic -> tap Read (down arrow)"
+echo "  6. You should see a 20-character string e.g. '!RSg F N 03s 000 000'"
+echo
+echo "If WELKIN_XXXXX does not appear: run 'systemctl status welkin-ble' in another"
+echo "terminal to check the BLE service."
 echo
 read -r -p "Have you confirmed BLE access works from your phone? Type 'yes' to continue: " confirm
 if [[ "$confirm" != "yes" ]]; then
