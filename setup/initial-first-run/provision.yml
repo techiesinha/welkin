@@ -279,6 +279,22 @@
         group: "{{ ble_service_user }}"
         mode: "0770"
 
+    # Pre-create log files owned by the service user. bt_pan.py runs as
+    # root via sudo and would create them root-owned on first write,
+    # blocking ble-gatt-service.py (runs as welkin-blesvc) from writing.
+    # force: false means a re-run never truncates existing log data.
+    - name: Pre-create runtime log files with correct ownership
+      ansible.builtin.copy:
+        dest: "{{ item }}"
+        content: ""
+        owner: "{{ ble_service_user }}"
+        group: "{{ ble_service_user }}"
+        mode: "0640"
+        force: false
+      loop:
+        - "{{ security_log }}"
+        - "{{ crash_log }}"
+
     # Lock file and PAN session state live here. Created here because
     # /opt/welkin/runtime/ has mode 0750 (group r-x) — the service user
     # can traverse it but not create subdirectories inside it.
