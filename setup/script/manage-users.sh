@@ -51,7 +51,7 @@ GROUP_VIEWER="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[
 
 # IMPORTANT: NAME_RE is duplicated verbatim in setup/initial-first-run/setup.sh
 # as _ACCOUNT_RE. Both must be updated together if the naming rules change.
-NAME_RE='^[a-z][a-z0-9_-]{0,31}$'
+NAME_RE='^[a-z][a-z0-9_-]{0,6}$'
 LOG_FILE="/var/log/welkin/setup-audit.log"
 
 # Read log_timestamp_fmt from common/config.json — the single source for all log
