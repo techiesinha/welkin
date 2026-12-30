@@ -54,6 +54,15 @@ if [[ -f "$FIRSTRUN_DONE_FLAG" ]]; then
     exit 0
 fi
 
+# Ensure hostname resolves locally so sudo doesn't warn "unable to resolve host".
+# Pi Imager writes /etc/hostname but not the matching /etc/hosts entry.
+# The playbook also does this (idempotent lineinfile), but sudo runs before
+# that task — adding it here silences the warning on every subsequent sudo call.
+_HOSTNAME="$(hostname)"
+if ! grep -qE "^127\.0\.1\.1\s+${_HOSTNAME}$" /etc/hosts 2>/dev/null; then
+    echo "127.0.1.1 ${_HOSTNAME}" >> /etc/hosts
+fi
+
 echo "=== Welkin first-run: installing Ansible ==="
 # Recover from any previous failed apt/dpkg run before attempting new installs.
 # dpkg --configure -a finishes configuring packages unpacked but not yet configured.
