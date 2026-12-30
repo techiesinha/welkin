@@ -36,7 +36,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from gi.repository import GLib  # noqa: E402  — available via python3-gi (installed by playbook)
 
 # Allow `from app.*` and `from common.*` imports when invoked by systemd,
 # where runtime/ and /opt/welkin/ may not be in sys.path.
@@ -168,14 +167,6 @@ _AUTH_FAIL_BLOCK_THRESHOLD  = 3     # PAM failures within window before PAM is b
 _AUTH_FAIL_WINDOW_S: float  = 60.0  # seconds over which _AUTH_FAIL_BLOCK_THRESHOLD is measured
 _AUTH_FAIL_MIN_INTERVAL_S: float = 3.0  # minimum seconds between consecutive PAM calls from one address
 
-# Write buffering for the auth characteristic.
-# BLE clients at the default 20-byte ATT MTU split longer credentials into
-# multiple consecutive ATT Write Requests. We accumulate chunks per device
-# and trigger auth after a short quiet period.
-_AUTH_WRITE_DEBOUNCE_MS = 1500  # ms to wait after last chunk before attempting auth
-_AUTH_WRITE_MAX_BYTES   = 256   # discard buffer if it grows beyond this (safety cap)
-_auth_write_buffers: dict[str, bytearray] = {}  # device_addr → accumulated bytes
-_auth_write_timers:  dict[str, int]       = {}  # device_addr → GLib timer source ID
 
 # Full path to sudo — the same pattern as _SYSTEMCTL in pan_commands.py.
 _SUDO = "/usr/bin/sudo"
@@ -739,12 +730,6 @@ def handle_disconnect(device_addr: str) -> None:
         # OSError (e.g. PermissionError from a sudoers misconfiguration). Without the
         # finally, a leaked slot would permanently reduce MAX_BLE_CONNECTIONS capacity.
         sessions.clear(device_addr)
-        # Discard any pending write buffer and timer — the client disconnected before
-        # the debounce fired, so the incomplete credential is no longer meaningful.
-        _auth_write_buffers.pop(device_addr, None)
-        old_timer = _auth_write_timers.pop(device_addr, None)
-        if old_timer is not None:
-            GLib.source_remove(old_timer)
 
 
 # --------------------------------------------------------------------
@@ -844,33 +829,11 @@ def _gatt_auth_write(value: list, options: dict) -> None:
             "auth write: unidentifiable device (raw=%s) — ignoring", options.get("device", "")
         )
         return
-
-    # Accumulate chunk into the per-device buffer.
-    buf = _auth_write_buffers.setdefault(device_addr, bytearray())
-    buf.extend(bytes(value))
-    if len(buf) > _AUTH_WRITE_MAX_BYTES:
-        _auth_write_buffers.pop(device_addr, None)
-        _security_logger.warning("auth write: oversized payload from device=%s — discarded", device_addr)
-        return
-
-    # Cancel any pending debounce timer and start a fresh one.
-    old_timer = _auth_write_timers.pop(device_addr, None)
-    if old_timer is not None:
-        GLib.source_remove(old_timer)
-    _auth_write_timers[device_addr] = GLib.timeout_add(
-        _AUTH_WRITE_DEBOUNCE_MS, _do_buffered_auth_write, device_addr
-    )
-
-
-def _do_buffered_auth_write(device_addr: str) -> bool:
-    """GLib timer callback: fires after write chunks stop arriving. Attempts auth with accumulated buffer."""
-    _auth_write_timers.pop(device_addr, None)
-    raw_value = bytes(_auth_write_buffers.pop(device_addr, bytearray()))
     try:
-        success = handle_auth_write(device_addr, raw_value)
+        success = handle_auth_write(device_addr, bytes(value))
     except Exception:
         logger.error("auth write callback raised for device=%s", device_addr, exc_info=True)
-        return False  # don't repeat
+        return
 
     # On success, immediately push the current status packet as a notification so
     # the client sees data without needing a separate read (requires the client to
@@ -893,7 +856,6 @@ def _do_buffered_auth_write(device_addr: str) -> bool:
                 "auto-push after auth failed for device=%s — client can still read manually",
                 device_addr, exc_info=True,
             )
-    return False  # don't repeat the GLib timer
 
 
 def _gatt_auth_read(options: dict) -> list:
