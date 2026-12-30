@@ -539,6 +539,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
     try:
         text = raw_value.decode(TEXT_ENCODING)
         username, sep, password = text.partition(":")
+        password = password.rstrip("\r\n")
     except UnicodeDecodeError:
         _security_logger.warning("auth write from %s: payload not valid UTF-8", device_addr)
         return False
