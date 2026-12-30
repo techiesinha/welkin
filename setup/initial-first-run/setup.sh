@@ -59,13 +59,14 @@ if [[ "$EUID" -ne 0 ]]; then
     exit 1
 fi
 
-_ACCOUNT_MAX_LEN=7
-_ACCOUNT_RE="^[a-z][a-z0-9_-]{0,$(( _ACCOUNT_MAX_LEN - 1 ))}$"
+_BLE_ACCOUNT_MAX_LEN=7
+_BLE_ACCOUNT_RE="^[a-z][a-z0-9_-]{0,$(( _BLE_ACCOUNT_MAX_LEN - 1 ))}$"
+_SSH_ACCOUNT_RE='^[a-z][a-z0-9_-]{0,31}$'
 
 BLE_ACCOUNT="${1:-}"
 SSH_ACCOUNT="${2:-}"
 if [[ -z "$BLE_ACCOUNT" ]]; then
-    read -r -p "Create admin BLE account name (a-z/0-9/_/-, starts with a letter, max ${_ACCOUNT_MAX_LEN} chars): " BLE_ACCOUNT
+    read -r -p "Create admin BLE account name (a-z/0-9/_/-, starts with a letter, max ${_BLE_ACCOUNT_MAX_LEN} chars): " BLE_ACCOUNT
 fi
 if [[ -z "$SSH_ACCOUNT" ]]; then
     # Auto-detect from $SUDO_USER — set by sudo to whoever invoked it; always correct.
@@ -86,14 +87,14 @@ fi
 # Validate format before passing to ansible. Without this, a name containing
 # a space would write 'AllowUsers word1 word2' into sshd_config — two wrong
 # AllowUsers entries — and lock the real admin out of SSH entirely.
-# IMPORTANT: _ACCOUNT_RE / _ACCOUNT_MAX_LEN are duplicated in setup/script/manage-users.sh
-# as NAME_RE / NAME_MAX_LEN. Both must be updated together if the naming rules change.
-if [[ ! "$BLE_ACCOUNT" =~ $_ACCOUNT_RE ]]; then
-    echo "setup.sh: invalid BLE account name '$BLE_ACCOUNT' — must start with a lowercase letter, a-z/0-9/_/- only, max ${_ACCOUNT_MAX_LEN} chars" >&2
+# IMPORTANT: _BLE_ACCOUNT_RE / _BLE_ACCOUNT_MAX_LEN are duplicated in setup/script/manage-users.sh
+# as NAME_RE / NAME_MAX_LEN. Both must be updated together if the BLE naming rules change.
+if [[ ! "$BLE_ACCOUNT" =~ $_BLE_ACCOUNT_RE ]]; then
+    echo "setup.sh: invalid BLE account name '$BLE_ACCOUNT' — must start with a lowercase letter, a-z/0-9/_/- only, max ${_BLE_ACCOUNT_MAX_LEN} chars" >&2
     exit 1
 fi
-if [[ ! "$SSH_ACCOUNT" =~ $_ACCOUNT_RE ]]; then
-    echo "setup.sh: invalid SSH account name '$SSH_ACCOUNT' — must start with a lowercase letter, a-z/0-9/_/- only, max ${_ACCOUNT_MAX_LEN} chars" >&2
+if [[ ! "$SSH_ACCOUNT" =~ $_SSH_ACCOUNT_RE ]]; then
+    echo "setup.sh: invalid SSH account name '$SSH_ACCOUNT' — must start with a lowercase letter, a-z/0-9/_/- only, max 32 chars" >&2
     exit 1
 fi
 
