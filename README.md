@@ -56,16 +56,16 @@ A headless field device has no business exposing a persistent network stack. The
 
 ### Step 1: Flash the SD card
 
-Open Raspberry Pi Imager:
+Open Raspberry Pi Imager (v2.x has a sidebar with separate sections):
 
 1. **Choose Device**: select your Pi model
 2. **Choose OS**: Raspberry Pi OS (other) > **Raspberry Pi OS Lite (64-bit)**
 3. **Choose Storage**: select your SD card (this erases it)
-4. Click **Next** > **Edit Settings**:
-   - **Hostname**: e.g. `welkin`
-   - **Username / Password**: set these now. Write them down. This becomes the SSH admin account.
-   - **Wireless LAN**: the WiFi network you want the Pi to join after boot (your home or lab network). Enter the SSID and password carefully — if either is wrong the Pi will not connect and you will need to re-flash to fix it.
-   - **Services** tab: enable SSH, password authentication
+4. Click **Next** > then work through the Customisation sections in the sidebar:
+   - **Hostname**: e.g. `welkin`. Write this down — you need it to SSH in.
+   - **User**: set a username and password. Write both down. This becomes the SSH admin account.
+   - **Wi-Fi**: enter the SSID and password of the WiFi network you want the Pi to join after boot. The password field may show "Saved (hidden)" — do not leave it on a saved value you cannot verify. Type the password explicitly so you know it is correct. If either field is wrong the Pi will not appear on the network and you will need to re-flash to fix it.
+   - **Remote access**: enable SSH, password authentication
 5. Save, confirm, write, and verify. Insert the SD card and power on the Pi.
 
 ---
