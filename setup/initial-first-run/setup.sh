@@ -10,14 +10,14 @@
 # Usage (as root, over your temporary/Imager-provisioned network):
 #   sudo ./setup/initial-first-run/setup.sh
 #
-# The script prompts for both account names interactively. You can also
-# pass them on the command line if you prefer:
+# The script prompts for the BLE account name interactively. The SSH account
+# is auto-detected from $SUDO_USER (the account that invoked sudo). You can
+# also pass both on the command line if you prefer:
 #   sudo ./setup/initial-first-run/setup.sh <ble-account> <ssh-account>
 #
 # <ble-account>: new BLE-only auth account created here (nologin shell, admin group).
-# <ssh-account>: pre-existing SSH account from the device imaging tool (real shell,
-#   sudo) — used to configure AllowUsers in sshd_config. NOT created by this script.
-# Account names are yours to choose.
+# <ssh-account>: auto-detected from $SUDO_USER; can be overridden via command-line arg.
+#   Pre-existing SSH account from the device imaging tool — NOT created by this script.
 #
 # Two-phase design:
 #
