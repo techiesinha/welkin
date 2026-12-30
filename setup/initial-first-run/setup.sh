@@ -109,12 +109,23 @@ fi
 # Phase 2 — account creation, BLE verification, network cutover.
 echo
 echo "=== Phase 2: account setup ==="
-echo "You will be asked to type and confirm a password for ${BLE_ACCOUNT}."
 echo
 ansible-playbook -i localhost, -c local "$SCRIPT_DIR/provision.yml" \
     --tags account-setup \
     -e "admin_ble_name=${BLE_ACCOUNT}" \
     -e "admin_ssh_name=${SSH_ACCOUNT}"
+
+# Account creation runs here, not inside Ansible — passwd on Debian reads
+# from /dev/tty and needs a real terminal, which setup.sh has but Ansible's
+# command module does not provide.
+_GROUP_ADMIN="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_admin'])" "${_COMMON_CFG}")"
+if id -nG "$BLE_ACCOUNT" 2>/dev/null | tr ' ' '\n' | grep -qx "$_GROUP_ADMIN"; then
+    echo "BLE admin account ${BLE_ACCOUNT} already exists — skipping."
+else
+    echo "Creating BLE admin account ${BLE_ACCOUNT}."
+    echo "You will be asked to type and confirm a password."
+    "$SCRIPT_DIR/../script/manage-users.sh" add-ble-admin "${BLE_ACCOUNT}"
+fi
 
 echo
 echo "=== Verify BLE, then cut the network ==="
