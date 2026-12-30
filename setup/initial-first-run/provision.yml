@@ -672,94 +672,11 @@
         enabled: true
         state: started
 
-    # ------------------------------------------------------------------
-    # Create the admin account pair (Rule 7) — automated as part of
-    # this one run, not a separate command the operator has to
-    # remember (and might skip). It still requires the operator to
-    # genuinely type and confirm the password themselves — nothing
-    # here generates, guesses, or hands one over on its own.
-    #
-    # TECHNICAL NOTE, verified empirically — not just reasoned about —
-    # before writing this, including against a genuine controlling
-    # terminal (a real pty, correctly made the foreground terminal of
-    # its own session — merely redirecting a task's stdin to a pty
-    # fd, without that, still reads as non-interactive):
-    #   - Ansible's `command`/`shell` modules do NOT connect a task to
-    #     the real terminal's stdin — confirmed by testing a `read`
-    #     inside a shell task, which hit EOF immediately even when
-    #     input was piped directly into `ansible-playbook` itself.
-    #   - `pause`, run at a genuine controlling-terminal pty, DOES
-    #     wait for and correctly capture live keystrokes (confirmed:
-    #     typed text arrived in `result.user_input` exactly as sent,
-    #     both with `echo: true` and `echo: false`) — this is
-    #     Ansible's dedicated human-in-the-loop module, and the
-    #     normal case here (an operator running this directly over
-    #     their own SSH session) gives it exactly that. When stdin
-    #     isn't a real terminal, `pause` skips waiting instead of
-    #     hanging (confirmed) — the `assert` task below exists
-    #     specifically to catch that case loudly, rather than
-    #     silently handing `passwd` an empty password (confirmed: a
-    #     deliberately mismatched pair failed the assert and the
-    #     account was never created).
-    #   - The captured value, fed into `manage-users.sh`'s own
-    #     `passwd` prompt via the `command` module's `stdin`
-    #     parameter, does genuinely set that password — confirmed by
-    #     authenticating against the resulting account with real PAM
-    #     afterward, using exactly the value "typed" at the pty.
-    # `no_log: true` on every task below keeps the plaintext password
-    # out of Ansible's own verbose/debug output — it only ever exists
-    # in memory, for the few seconds between being typed and being
-    # handed to `passwd`.
-    #
-    # `{{ admin_ssh_name }}` must already exist (created at flash time,
-    # Rule 9). manage-users.sh add-ble-admin no longer touches it —
-    # admin_ssh_name is used only for AllowUsers and sudoers below.
-    #
-    # Idempotency note (found by deliberately re-running this
-    # playbook a second time with the SAME admin name, to check what
-    # an accidental re-run does): without the pre-check below, this
-    # block used to prompt the operator for a password every time,
-    # then discard it and hard-fail the whole play, because
-    # manage-users.sh's own error for "this exact admin already
-    # exists" ("already exists") didn't match the substring this
-    # task's failed_when checked for. The pre-check task below makes a same-name re-run a
-    # clean, silent no-op instead: no wasted password prompt, no
-    # failure, and the rest of the playbook (package/PAM/sshd/auditd
-    # config) still re-applies normally either way.
-    # ------------------------------------------------------------------
-    - name: Check whether the BLE auth account exists and is in the admin group
-      tags: [account-setup]
-      ansible.builtin.shell:
-        cmd: "id -nG {{ admin_ble_name }} | tr ' ' '\\n' | grep -qx '{{ group_admin }}'"
-      register: ble_account_check
-      changed_when: false
-      failed_when: false
-
-    - name: Note that the admin BLE account already exists — nothing to do
-      tags: [account-setup]
-      ansible.builtin.debug:
-        msg: >-
-          {{ admin_ble_name }} already exists in the admin group —
-          skipping the password prompt and account creation (this re-run is a no-op here).
-      when: ble_account_check.rc == 0
-
-    - name: Create the admin account pair
-      tags: [account-setup]
-      when: ble_account_check.rc != 0
-      block:
-        # passwd on Debian reads from /dev/tty, not stdin — the operator
-        # must type the password directly at the terminal. manage-users.sh
-        # hands off to passwd interactively; Ansible's local connection
-        # keeps /dev/tty as the controlling terminal so passwd prompts
-        # appear normally in the operator's SSH session.
-        - name: Run add-ble-admin (passwd will prompt interactively for the password)
-          ansible.builtin.command:
-            argv:
-              - "{{ install_dir }}/setup/script/manage-users.sh"
-              - add-ble-admin
-              - "{{ admin_ble_name }}"
-          register: add_admin_result
-          changed_when: "'Admin BLE account ready' in add_admin_result.stdout"
+    # Account creation (add-ble-admin) is NOT done here.
+    # passwd on Debian reads from /dev/tty — Ansible's command module
+    # runs subprocesses without a tty, so passwd gets EOF and aborts.
+    # setup.sh calls manage-users.sh add-ble-admin directly after this
+    # playbook finishes, where the operator's SSH terminal is available.
 
     # ------------------------------------------------------------------
     # BLE GATT service (Rule 13) — runs as a systemd service
