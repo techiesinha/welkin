@@ -123,9 +123,9 @@ if [[ "$confirm" != "yes" ]]; then
     exit 0
 fi
 
-"$SCRIPT_DIR/disable-wifi-ethernet.sh"
-
 touch /opt/welkin/.setup-done
+
+"$SCRIPT_DIR/disable-wifi-ethernet.sh"
 
 echo
 echo "=== Done ==="
