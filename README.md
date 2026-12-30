@@ -73,7 +73,7 @@ Open Raspberry Pi Imager:
 ### Step 2: SSH in
 
 **Username and hostname** come from what you typed in Imager's "Edit Settings" screen:
-- **Username**: the username you set (e.g. `abhishek`)
+- **Username**: the username you set (e.g. `pi`)
 - **Hostname**: the hostname you set (e.g. `welkin`) — connect as `welkin.local`
 
 **SSH from** any terminal on the same WiFi network as the Pi:
