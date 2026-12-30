@@ -76,7 +76,9 @@ Open Raspberry Pi Imager:
 - **Username**: the username you set (e.g. `pi`)
 - **Hostname**: the hostname you set (e.g. `welkin`) — connect as `welkin.local`
 
-**SSH from** any terminal on the same WiFi network as the Pi:
+The Pi connects to WiFi automatically on first boot using the SSID and password you entered in Imager's "Edit Settings" screen (Step 1). Make sure your laptop is on the same WiFi network.
+
+**SSH from** any terminal on your laptop:
 - **Windows**: open PowerShell or Command Prompt (OpenSSH is built into Windows 10/11)
 - **Mac / Linux**: open Terminal
 
