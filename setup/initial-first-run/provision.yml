@@ -338,6 +338,15 @@
         mode: "0640"
         directory_mode: "0750"
 
+    - name: Deploy common module
+      ansible.builtin.copy:
+        src: "{{ repo_setup_dir }}/../common/"
+        dest: "{{ install_dir }}/common/"
+        owner: root
+        group: "{{ ble_service_user }}"
+        mode: "0640"
+        directory_mode: "0750"
+
     # session-teardown.sh is called directly by PAM as root (pam_exec.so without
     # seteuid) and must be executable. All other runtime files are data/modules
     # that Python reads — they need no execute bit.
