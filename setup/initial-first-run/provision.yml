@@ -3,12 +3,12 @@
 #
 # Welkin provisioning playbook.
 #
-# Run ONCE, by hand, over the temporary network (Rule 9) — ordinary
+# Run ONCE, by hand, over the temporary network (Rule 9) - ordinary
 # WiFi/Ethernet, still active at this point because nothing has
 # disabled it yet. You SSH into the account you created with the
 # device imaging tool.
 #
-# Normal entry point: setup/initial-first-run/setup.sh — a single wrapper that
+# Normal entry point: setup/initial-first-run/setup.sh - a single wrapper that
 # installs Ansible if it's missing, runs this playbook, then walks
 # you through the BLE-confirmation and network-disable steps that
 # follow it. Run this file directly only if you want to run just the
@@ -20,30 +20,30 @@
 #       -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>
 #
 # admin_ble_name: new BLE-only auth account to create (nologin shell, admin group).
-# admin_ssh_name: pre-existing SSH account from Imager — used only for AllowUsers in
+# admin_ssh_name: pre-existing SSH account from Imager - used only for AllowUsers in
 #   sshd_config and sudoers; not created or modified by manage-users.sh add-ble-admin.
 #
 # This playbook only ever orchestrates standard tools and our own
-# already-written, already-tested scripts (Rule 2/4) — it contains no
+# already-written, already-tested scripts (Rule 2/4) - it contains no
 # authentication logic, no credential handling, and generates no
 # secrets of its own. It DOES create the BLE auth account as part of
-# this same run (not a separate command to remember) — you'll be
+# this same run (not a separate command to remember) - you'll be
 # prompted, mid-playbook, to type and confirm its password. This only works
 # when ansible-playbook itself is run at a real interactive terminal
-# (an operator's live SSH session — the normal case); see the
+# (an operator's live SSH session - the normal case); see the
 # "Create the admin account pair" task below for the mechanics and
 # why that distinction matters.
 #
 # What this playbook deliberately does NOT do: disable the ordinary
 # network. That is a separate, manual step you run yourself
 # afterward (see setup/initial-first-run/disable-wifi-ethernet.sh) once
-# you've confirmed BLE access actually works — not as the last task
+# you've confirmed BLE access actually works - not as the last task
 # here, because a task that cuts the very network carrying this SSH
 # session out from under itself is exactly the kind of "finish the
 # job, then find out it half-finished" failure mode this project
 # tries to avoid elsewhere (Rule 9's sequencing note explains why the
-# ORDER here — create the BLE auth account before anything about the network
-# changes — is what avoids the bootstrap deadlock; it says nothing
+# ORDER here - create the BLE auth account before anything about the network
+# changes - is what avoids the bootstrap deadlock; it says nothing
 # about the disable step needing to be automatic, and folding it into
 # this same run trades a already-tested, resumable playbook for one
 # failure mode (a lost SSH session mid-task) that is hard to recover
@@ -57,7 +57,7 @@
     - ../../common/config.json
     - ../config.yml
   vars:
-    # Computed from the playbook path — cannot live in config.yml.
+    # Computed from the playbook path - cannot live in config.yml.
     repo_setup_dir: "{{ playbook_dir }}/.."
 
   pre_tasks:
@@ -80,7 +80,7 @@
 
   tasks:
     # ------------------------------------------------------------------
-    # Hostname resolution — sudo warns "unable to resolve host <name>"
+    # Hostname resolution - sudo warns "unable to resolve host <name>"
     # when the hostname set in /etc/hostname has no entry in /etc/hosts.
     # Pi Imager writes /etc/hostname but not the matching hosts entry.
     # ------------------------------------------------------------------
@@ -119,7 +119,7 @@
     # avahi-daemon advertises the device's hostname and services via
     # mDNS on every active network interface.
     # It is reconnaissance surface: on any briefly-active network it
-    # announces the device's presence. Removed entirely — nothing here
+    # announces the device's presence. Removed entirely - nothing here
     # depends on mDNS discovery.
     # AutoEnable=true tells bluetoothd to power on the adapter automatically
     # on every boot, clearing any rfkill soft-block. Without this the adapter
@@ -139,7 +139,7 @@
 
     - name: Install Python packages not available as apt packages
       # runtime/requirements.txt is the single source of truth for Python deps.
-      # setup/ reads it here but owns nothing about its content — adding,
+      # setup/ reads it here but owns nothing about its content - adding,
       # removing, or pinning a version is a runtime concern done in that file.
       ansible.builtin.pip:
         requirements: "{{ repo_setup_dir }}/../runtime/requirements.txt"
@@ -147,13 +147,13 @@
         break_system_packages: true
 
     # ------------------------------------------------------------------
-    # The BLE GATT service's own unprivileged identity (Rule 7/13 —
+    # The BLE GATT service's own unprivileged identity (Rule 7/13 -
     # least privilege). Found by auditing this playbook: the systemd
     # unit below used to have no `User=` at all, which means the
-    # whole GATT service — all of bluezero/D-Bus/PAM/Python, not just
-    # the one command that genuinely needs root — ran AS ROOT. That
-    # contradicted the design intent — the GATT service is a
-    # "sudoers-restricted helper" for a service that itself is NOT root —
+    # whole GATT service - all of bluezero/D-Bus/PAM/Python, not just
+    # the one command that genuinely needs root - ran AS ROOT. That
+    # contradicted the design intent - the GATT service is a
+    # "sudoers-restricted helper" for a service that itself is NOT root -
     # and no sudoers rule granting
     # that narrow access existed either, so even the intended model
     # couldn't have worked as written. Fixed by creating this account,
@@ -163,15 +163,15 @@
     # UNVERIFIED IN THIS SANDBOX, flag for real-hardware testing: PAM
     # authenticating a DIFFERENT account's password as a non-root
     # process normally works via unix_chkpwd (a standard, setgid-
-    # shadow helper binary — this is how `su`, `sudo`, and screen
+    # shadow helper binary - this is how `su`, `sudo`, and screen
     # lockers have safely done this for decades on any normal Linux
     # system). Tested that exact path here and it failed even for
     # root, with strace showing unix_chkpwd's own setgid bit silently
-    # not taking effect — this sandbox's container runtime evidently
+    # not taking effect - this sandbox's container runtime evidently
     # strips setuid/setgid privilege transitions entirely (a known
     # hardening behavior of some container sandboxes), which has
     # nothing to do with the target OS. Credible on real hardware,
-    # but explicitly NOT proven here — verify `ble_service_user`
+    # but explicitly NOT proven here - verify `ble_service_user`
     # can still authenticate other accounts via the `welkin-ble` PAM
     # service once this runs on real hardware, before relying on it.
     - name: Create the BLE GATT service's own unprivileged account
@@ -182,18 +182,18 @@
         shell: /usr/sbin/nologin
         # bluetooth group membership: the standard way BlueZ's D-Bus
         # policy grants non-root access to manage adapters/GATT
-        # applications on Debian-derived systems — also unverified
+        # applications on Debian-derived systems - also unverified
         # here for the same no-real-BlueZ-daemon reason already
         # flagged throughout this file's GATT-wiring section.
         groups: bluetooth
         append: true
 
     # ------------------------------------------------------------------
-    # Role groups (Rule 7) — moved here from manage-users.sh's own
+    # Role groups (Rule 7) - moved here from manage-users.sh's own
     # ensure_groups() function, which used to lazily create these on
     # every add-ble-admin/add-viewer call. ansible.builtin.group is
     # already idempotent (a second run is a clean no-op, same as the
-    # bash version was), so nothing about re-run safety changes —
+    # bash version was), so nothing about re-run safety changes -
     # this only relocates the creation to provisioning time, in the
     # same declarative style as welkin-blesvc above, and removes that
     # bit of custom logic from the script entirely.
@@ -203,7 +203,7 @@
     # no longer works standalone on a bare system that hasn't been
     # through this playbook. If that ever happens anyway, useradd's
     # own native error is clear and fails safe (verified): "useradd:
-    # group 'admin' does not exist", exit 6 — not a silent wrong
+    # group 'admin' does not exist", exit 6 - not a silent wrong
     # group assignment.
     - name: Ensure the admin and viewer role groups exist
       ansible.builtin.group:
@@ -219,10 +219,10 @@
         state: present
 
     # ------------------------------------------------------------------
-    # Deploy our own custom scripts (Rule 1/13) — already written and
+    # Deploy our own custom scripts (Rule 1/13) - already written and
     # tested; this just places them at their canonical runtime path.
     # Owned by root, readable/executable (not writable) by the service
-    # account above — it can run these scripts but not modify them,
+    # account above - it can run these scripts but not modify them,
     # even if the service process itself were ever compromised.
     # ------------------------------------------------------------------
     - name: Ensure install directories exist
@@ -253,7 +253,7 @@
     # specific pre-created file. Content is the fallback sentinel so the runtime
     # gets XXXXXXX cleanly before any bridge has run, rather than a missing-file
     # error. force: false means a re-run never overwrites live data written by a
-    # bridge — idempotent, only creates if absent.
+    # bridge - idempotent, only creates if absent.
     - name: Pre-create status file with fallback sentinel
       ansible.builtin.copy:
         dest: "{{ install_dir }}/data/status"
@@ -277,7 +277,7 @@
 
     # Both runtime apps (ble-gatt-service, bt_pan) and setup scripts
     # write to /var/log/welkin/. Created here because /var/log/ is
-    # root-owned (755) — only root can create entries inside it, so the
+    # root-owned (755) - only root can create entries inside it, so the
     # runtime service cannot bootstrap this directory itself.
     # Mode 0770 (group=ble_service_user) lets the service write its own
     # logs and lets root-run scripts (bt_pan.py, manage-users.sh) write too.
@@ -306,7 +306,7 @@
         - "{{ crash_log }}"
 
     # Lock file and PAN session state live here. Created here because
-    # /opt/welkin/runtime/ has mode 0750 (group r-x) — the service user
+    # /opt/welkin/runtime/ has mode 0750 (group r-x) - the service user
     # can traverse it but not create subdirectories inside it.
     - name: Ensure runtime run directory exists
       ansible.builtin.file:
@@ -375,7 +375,7 @@
 
     # session-teardown.sh is called directly by PAM as root (pam_exec.so without
     # seteuid) and must be executable. All other runtime files are data/modules
-    # that Python reads — they need no execute bit.
+    # that Python reads - they need no execute bit.
     - name: Make session-teardown.sh executable by root
       ansible.builtin.file:
         path: "{{ install_dir }}/runtime/app/security/session-teardown.sh"
@@ -383,7 +383,7 @@
         group: root
         mode: "0750"
 
-    # bt_pan.py is invoked via sudo using its shebang — the kernel requires at
+    # bt_pan.py is invoked via sudo using its shebang - the kernel requires at
     # least one execute bit to honour the shebang line. Without it, sudo returns
     # ENOEXEC and every enable-bt-network and logout call fails.
     - name: Make bt_pan.py executable by root
@@ -394,7 +394,7 @@
         mode: "0750"
 
     # ------------------------------------------------------------------
-    # Password policy (Rule 12) — standard PAM modules, no custom code
+    # Password policy (Rule 12) - standard PAM modules, no custom code
     # ------------------------------------------------------------------
     - name: Configure pam_pwquality (password complexity)
       ansible.builtin.lineinfile:
@@ -426,7 +426,7 @@
         state: present
 
     # ------------------------------------------------------------------
-    # Dedicated BLE PAM service with pam_faillock (Rule 12) — the exact
+    # Dedicated BLE PAM service with pam_faillock (Rule 12) - the exact
     # stanza verified against real PAM/real accounts during development
     # (the first hand-written attempt had a jump-count bug that failed
     # even correct passwords; this is the corrected, tested version).
@@ -489,7 +489,7 @@
       notify: reload sshd
 
     # Tear down the classic-BT session on logout. pam_exec.so fires
-    # session-teardown.sh when PAM closes the SSH session — whether the
+    # session-teardown.sh when PAM closes the SSH session - whether the
     # user typed 'logout' or the connection dropped. Runs as root
     # (sshd's parent process, which calls pam_close_session, is root).
     # The NM dispatcher remains as a fallback for the cases PAM can't
@@ -514,10 +514,10 @@
       notify: reload systemd
 
     # Mask (not just disable) getty so it cannot be started even manually.
-    # Closes physical console access — keyboard+monitor and GPIO serial UART.
+    # Closes physical console access - keyboard+monitor and GPIO serial UART.
     # DESIGN CONFLICT: the project design spec describes "logging in via a
     # monitor/keyboard plugged directly into the Pi" as a lockout recovery
-    # path. Masking getty eliminates that path — recovery therefore requires
+    # path. Masking getty eliminates that path - recovery therefore requires
     # pulling the SD card and editing /etc/shadow on another machine.
     - name: Mask TTY and serial console logins
       ansible.builtin.systemd:
@@ -536,17 +536,17 @@
     # running is an accidental safety net worth keeping on this hardware.
 
     # ------------------------------------------------------------------
-    # Firewall baseline (Rule 8 — hard stop): default-deny ALL inbound
+    # Firewall baseline (Rule 8 - hard stop): default-deny ALL inbound
     # traffic. The only inbound paths explicitly opened are:
     #   - Loopback: all traffic (local inter-process communication)
     #   - Established/related: return traffic for outbound connections
-    #     (apt downloads, NTP, DNS — anything the device initiates outward)
+    #     (apt downloads, NTP, DNS - anything the device initiates outward)
     #   - DHCP client (UDP 68): DHCP offer/ack from the phone's hotspot
     #     when the BT PAN comes up. conntrack cannot track DHCP because
-    #     it uses broadcast addresses — explicit rule required.
+    #     it uses broadcast addresses - explicit rule required.
     #   - SSH on the BT PAN interface: added dynamically by
     #     bt_pan.py's "up" path (iptables -I INPUT 1) and
-    #     removed by "down" — only open for the exact authenticated
+    #     removed by "down" - only open for the exact authenticated
     #     session's interface, never permanently.
     # FORWARD is also DROP: the device is a network client, not a router.
     - name: Allow all loopback traffic
@@ -589,7 +589,7 @@
       notify: persist iptables
 
     # ------------------------------------------------------------------
-    # MOTD banner (Rule 8) — plain text, no logic
+    # MOTD banner (Rule 8) - plain text, no logic
     # ------------------------------------------------------------------
     - name: Write /etc/motd banner
       ansible.builtin.copy:
@@ -598,13 +598,13 @@
         group: root
         mode: "0644"
         content: |
-          {{ app_name }} — reminder: this SSH session has no internet access
+          {{ app_name }} - reminder: this SSH session has no internet access
           unless Bluetooth tethering is also enabled on your phone.
           It tears down when this SSH session ends or the Bluetooth
-          link drops — not on a timer.
+          link drops - not on a timer.
 
     # ------------------------------------------------------------------
-    # Logging and audit (Rule 14) — standard subsystems only
+    # Logging and audit (Rule 14) - standard subsystems only
     # ------------------------------------------------------------------
     - name: Make journald storage persistent
       ansible.builtin.lineinfile:
@@ -620,25 +620,25 @@
         line: "SystemMaxUse={{ journald_max_use }}"
       notify: restart journald
 
-    # logs/*.log (manage-users.sh, bt_pan.py — Rule 14)
+    # logs/*.log (manage-users.sh, bt_pan.py - Rule 14)
     # had no rotation at all until now: an oversight found while auditing
     # for native-config replacements. journald_max_use above bounds
     # journald's own disk use, but these are separate flat files it
     # doesn't touch.
     #
     # Standard rename+recreate rotation: both scripts that write here
-    # open their log file, append one line, and close — no process
+    # open their log file, append one line, and close - no process
     # holds a file descriptor open between invocations, so there is no
     # risk of writing into an invisible renamed file.
     #
     # UNVERIFIED IN THIS SANDBOX: logrotate isn't installable here (no
     # package available), so this config's syntax hasn't been checked
-    # with a real `logrotate -d` dry run — only written carefully
+    # with a real `logrotate -d` dry run - only written carefully
     # against logrotate(8)'s documented format. Verify with
     # `logrotate -d /etc/logrotate.d/{{ app_name | lower }}` on real hardware before
     # trusting it unattended.
     # ble-gatt-service.py holds its log files open for the lifetime of
-    # the systemd service — copytruncate is required so logrotate
+    # the systemd service - copytruncate is required so logrotate
     # copies the file before truncating in place, rather than renaming
     # it out from under the running process (which would cause the
     # service to keep writing into the now-invisible renamed copy).
@@ -700,19 +700,19 @@
         state: started
 
     # Account creation (add-ble-admin) is NOT done here.
-    # passwd on Debian reads from /dev/tty — Ansible's command module
+    # passwd on Debian reads from /dev/tty - Ansible's command module
     # runs subprocesses without a tty, so passwd gets EOF and aborts.
     # setup.sh calls manage-users.sh add-ble-admin directly after this
     # playbook finishes, where the operator's SSH terminal is available.
 
     # ------------------------------------------------------------------
-    # BLE GATT service (Rule 13) — runs as a systemd service
+    # BLE GATT service (Rule 13) - runs as a systemd service
     # ------------------------------------------------------------------
 
     # The sudoers rule bt_pan.py's own docstring has always claimed
     # exists ("a narrowly-scoped sudoers rule restricting the BLE
-    # service account to exactly this script — that restriction is
-    # configured in the Ansible playbook, not here") — found,
+    # service account to exactly this script - that restriction is
+    # configured in the Ansible playbook, not here") - found,
     # auditing this file, that it never actually did.
     # NOPASSWD is required: this runs unattended from a systemd
     # service with no terminal to type a password into.
@@ -726,7 +726,7 @@
         mode: "0440"
         validate: "visudo -cf %s"
         content: |
-          # Managed by setup/initial-first-run/provision.yml — do not edit by hand.
+          # Managed by setup/initial-first-run/provision.yml - do not edit by hand.
           # Rule 7/13: the BLE GATT service runs as an unprivileged
           # account and may escalate to root for exactly this one
           # script with these subcommands only, and nothing else.
@@ -758,13 +758,13 @@
           StartLimitBurst=5
           # Recovery if StartLimitBurst is exhausted (5 crashes in 120s):
           # systemd stops restarting and the unit enters 'failed' state.
-          # BLE is dead, ordinary network is gone — the only recovery is a
+          # BLE is dead, ordinary network is gone - the only recovery is a
           # physical power-cycle, which resets the start-limit counter.
           # Operator can also run: systemctl reset-failed welkin-ble && systemctl start welkin-ble
           # over serial console if one is available (normal console is masked by this playbook).
 
           # Sandbox: limit blast radius if ble-gatt-service.py is ever exploited.
-          # NoNewPrivileges intentionally omitted — the service calls sudo, which
+          # NoNewPrivileges intentionally omitted - the service calls sudo, which
           # is a setuid binary; NoNewPrivileges would silently prevent it from
           # gaining root, breaking the bt_pan.py call entirely.
           PrivateTmp=true
@@ -776,7 +776,7 @@
           ProtectControlGroups=true
           # AF_UNIX: required for PAM/sudo socket communication.
           # AF_BLUETOOTH: required for BlueZ GATT D-Bus and BLE operations.
-          # AF_NETLINK: required for iptables — it communicates with the kernel's
+          # AF_NETLINK: required for iptables - it communicates with the kernel's
           # netfilter subsystem via AF_NETLINK sockets. Without this, iptables
           # returns EPERM (seccomp restriction is inherited through sudo exec),
           # the SSH firewall rule is never opened, and SSH over BT PAN is blocked.
@@ -805,7 +805,7 @@
     # deployment (sudo creates them lazily on first use), causing the service to
     # fail to start on first boot. Permissions match sudo's own expectations:
     # 0711 for /run/sudo (world-execute needed for SUID transitions), 0700 for /run/sudo/ts.
-    # The parent /run/sudo must be an explicit task — ansible.builtin.file creates
+    # The parent /run/sudo must be an explicit task - ansible.builtin.file creates
     # intermediate directories with the umask default (0755) rather than the specified mode.
     - name: Pre-create /run/sudo with correct mode
       ansible.builtin.file:
@@ -830,7 +830,7 @@
         group: root
         mode: "0644"
         content: |
-          # Managed by setup/initial-first-run/provision.yml — do not edit by hand.
+          # Managed by setup/initial-first-run/provision.yml - do not edit by hand.
           # Creates /run/faillock and /run/sudo/ts on every boot so they exist for
           # the ble-gatt-service.py systemd sandbox (ProtectSystem=strict ReadWritePaths).
           d /run/faillock 0755 root root -
@@ -854,7 +854,7 @@
 
     # ------------------------------------------------------------------
     # Fast reaction to classic BT dropping (Rule 8).
-    # Answers "did the connection go away for ANY reason" — deliberate
+    # Answers "did the connection go away for ANY reason" - deliberate
     # logout, phone out of range, BT turned off, battery died.
     # NetworkManager fires dispatcher scripts the instant a connection
     # goes down, reacting in roughly a second.
@@ -872,7 +872,7 @@
         mode: "0755"
         content: |
           #!/usr/bin/env bash
-          # Managed by setup/initial-first-run/provision.yml — do not edit by hand.
+          # Managed by setup/initial-first-run/provision.yml - do not edit by hand.
           set -euo pipefail
           export LC_ALL=C.UTF-8
 
@@ -881,12 +881,12 @@
           action="${2:-}"
           [[ "$action" == "down" ]] || exit 0
 
-          # Nothing of ours tracked as active — either this isn't our
+          # Nothing of ours tracked as active - either this isn't our
           # connection or it was already cleaned up.
           [[ -f "$STATE_FILE" ]] || exit 0
 
           # conn is read only to compare with CONNECTION_ID (the NM env
-          # var for which connection just changed) — to ignore unrelated
+          # var for which connection just changed) - to ignore unrelated
           # connections going down. The address lookup is left to teardown.
           conn="$(awk -F'=' '$1=="conn"{print substr($0,length("conn")+2)}' "$STATE_FILE")"
           [[ -n "$conn" && "$conn" == "${CONNECTION_ID:-}" ]] || exit 0
@@ -896,13 +896,13 @@
           # Must stay in sync with _SUBPROCESS_BT_DOWN_TIMEOUT in ble-gatt-service.py.
           _BT_LOGOUT_TIMEOUT={{ bt_logout_timeout }}
 
-          logger -t "welkin-pan-hook" -p user.info "PAN '$conn' went down — running bt_pan.py logout"
+          logger -t "welkin-pan-hook" -p user.info "PAN '$conn' went down - running bt_pan.py logout"
           timeout "$_BT_LOGOUT_TIMEOUT" /usr/bin/python3 "{{ install_dir }}/runtime/app/os/bt_pan.py" logout \
               >/dev/null 2>&1 \
               || logger -t "welkin-pan-hook" -p user.warning "bt_pan.py logout failed or timed out"
 
   post_tasks:
-    - name: Provisioning complete — one manual step remains
+    - name: Provisioning complete - one manual step remains
       tags: [account-setup]
       ansible.builtin.debug:
         msg:
@@ -912,12 +912,12 @@
           - "Before going further: confirm BLE auth and enable-bt-network"
           - "actually work from a real phone. ONLY once that's confirmed,"
           - "run setup/initial-first-run/disable-wifi-ethernet.sh by hand to"
-          - "permanently disable the ordinary network — deliberately not"
+          - "permanently disable the ordinary network - deliberately not"
           - "automated here, since it cuts the very network carrying this"
           - "session, and reversing it needs physical access to the device."
           - ""
           - "(If you ran this playbook via setup/initial-first-run/setup.sh, it already"
-          - "asks you about this next — just answer its prompt.)"
+          - "asks you about this next - just answer its prompt.)"
 
   handlers:
     - name: reload sshd
