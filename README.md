@@ -72,12 +72,22 @@ Open Raspberry Pi Imager:
 
 ### Step 2: SSH in
 
+**Username and hostname** come from what you typed in Imager's "Edit Settings" screen:
+- **Username**: the username you set (e.g. `abhishek`)
+- **Hostname**: the hostname you set (e.g. `welkin`) — connect as `welkin.local`
+
+**SSH from** any terminal on the same WiFi network as the Pi:
+- **Windows**: open PowerShell or Command Prompt (OpenSSH is built into Windows 10/11)
+- **Mac / Linux**: open Terminal
+
 After boot (allow 1–2 minutes):
 
 ```bash
 ssh <username>@<hostname>.local
 # or: ssh <username>@<device-ip>
 ```
+
+If `<hostname>.local` does not resolve, find the Pi's IP address in your router's admin page (look for a connected device matching the hostname), then use that IP instead.
 
 The Pi has WiFi at this point. That stays up until `welkin setup` finishes in Step 4.
 
