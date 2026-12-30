@@ -1024,7 +1024,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     _ble_peripheral.add_characteristic(
         srv_id=_BLE_SVC_ID, chr_id=_CHR_AUTH_ID, uuid=AUTH_CHAR.uuid,
         value=[], notifying=False,
-        flags=["encrypt-authenticated-write", "encrypt-authenticated-read"],
+        flags=["encrypt-write", "encrypt-read"],
         write_callback=_gatt_auth_write,
         read_callback=_gatt_auth_read,
     )
@@ -1039,7 +1039,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     _ble_peripheral.add_characteristic(
         srv_id=_BLE_SVC_ID, chr_id=_CHR_DATA_PULL_ID, uuid=DATA_PULL_CHAR.uuid,
         value=[], notifying=False,
-        flags=["encrypt-authenticated-read", "notify"],
+        flags=["encrypt-read", "notify"],
         read_callback=_gatt_data_pull_read,
     )
     _ble_peripheral.add_descriptor(
@@ -1053,7 +1053,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     _ble_peripheral.add_characteristic(
         srv_id=_BLE_SVC_ID, chr_id=_CHR_BT_NET_ID, uuid=BT_NETWORK_CHAR.uuid,
         value=[], notifying=False,
-        flags=["encrypt-authenticated-write"],
+        flags=["encrypt-write"],
         write_callback=_gatt_enable_bt_network_write,
     )
     _ble_peripheral.add_descriptor(
