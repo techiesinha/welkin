@@ -65,7 +65,16 @@ if [[ -z "$BLE_ACCOUNT" ]]; then
     read -r -p "Create admin BLE auth account name (used to authenticate over Bluetooth; a-z/0-9/_/-, starts with a letter, max 32 chars): " BLE_ACCOUNT
 fi
 if [[ -z "$SSH_ACCOUNT" ]]; then
-    read -r -p "Admin SSH account name (existing account from Raspberry Pi Imager; used to restrict SSH access to this account only): " SSH_ACCOUNT
+    # Auto-detect from $SUDO_USER — the account that invoked sudo is the SSH admin.
+    # Allow override via command-line arg or manual entry if auto-detect is wrong.
+    _detected_ssh="${SUDO_USER:-}"
+    if [[ -n "$_detected_ssh" ]]; then
+        echo "Detected SSH admin account: ${_detected_ssh}"
+        read -r -p "Press Enter to confirm or type a different name: " _override
+        SSH_ACCOUNT="${_override:-$_detected_ssh}"
+    else
+        read -r -p "Admin SSH account name (existing account from Raspberry Pi Imager; used to restrict SSH access to this account only): " SSH_ACCOUNT
+    fi
 fi
 if [[ -z "$BLE_ACCOUNT" || -z "$SSH_ACCOUNT" ]]; then
     echo "setup.sh: both a BLE auth account name and an SSH account name are required" >&2
