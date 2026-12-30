@@ -134,10 +134,10 @@ sudo welkin setup
 The script prompts for:
 
 1. **BLE account name**: a new nologin account used only for BLE authentication
-   (e.g. `bleadmin`). Names must start with a lowercase letter, use only `a-z`,
+   (e.g. `admin_ble`). Names must start with a lowercase letter, use only `a-z`,
    `0-9`, `_`, `-`, and be at most 32 characters.
-2. **SSH account name**: the username you created in Imager (this account already
-   exists and is not modified — the name is used only to configure SSH access).
+
+The SSH account is auto-detected from the account you used to run `sudo` — no prompt needed.
 
 It then installs packages, configures the system, and prompts you to type and
 confirm a password for the BLE account. After that it pauses for BLE verification.
