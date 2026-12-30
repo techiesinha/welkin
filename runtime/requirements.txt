@@ -20,3 +20,6 @@ bluezero~=0.9.0
 # PAM authentication. API used: pam.pam().authenticate(user, pw, service=...).
 # This interface has been stable across 2.x; still bounded to block 3.0+.
 python-pam~=2.0.0
+
+# python-pam 2.x depends on six but pip does not always pull it automatically.
+six~=1.16
