@@ -836,6 +836,14 @@
           d /run/sudo    0711 root root -
           d /run/sudo/ts 0700 root root -
 
+    - name: Install welkin management command
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../script/welkin.sh"
+        dest: /usr/local/bin/welkin
+        owner: root
+        group: root
+        mode: "0755"
+
     - name: Enable and start {{ app_name | lower }}-ble service
       ansible.builtin.systemd:
         name: "{{ app_name | lower }}-ble"
