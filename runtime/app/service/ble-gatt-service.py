@@ -50,7 +50,7 @@ from app.constants import (                                   # noqa: E402
     USER_DESC_UUID, PACKET_ERROR, PACKET_LENGTH,
     BT_PAN_CMD_UP, BT_PAN_CMD_LOGOUT,
 )
-from common.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL  # noqa: E402
+from common.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL, AUTH_HINT  # noqa: E402
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, check_role_groups_exist  # noqa: E402
@@ -108,6 +108,11 @@ if _AUTH_READ_MAX_LEN > PACKET_LENGTH:
     raise ValueError(
         f"AUTH_OK_ADMIN response can be {_AUTH_READ_MAX_LEN} bytes but PACKET_LENGTH is {PACKET_LENGTH} — "
         "shorten AUTH_OK_ADMIN in locale_en.py"
+    )
+if len(AUTH_HINT.encode(TEXT_ENCODING)) > PACKET_LENGTH:
+    raise ValueError(
+        f"AUTH_HINT is {len(AUTH_HINT.encode(TEXT_ENCODING))} bytes but PACKET_LENGTH is {PACKET_LENGTH} — "
+        "shorten AUTH_HINT in locale_en.py"
     )
 
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
@@ -864,8 +869,7 @@ def _gatt_auth_read(options: dict) -> list:
         return list(AUTH_FAIL.encode(TEXT_ENCODING))
     role_info = sessions.get_role_info(device_addr)
     if role_info is None:
-        _security_logger.warning("auth read: device=%s not authenticated — returning FAIL", device_addr)
-        return list(AUTH_FAIL.encode(TEXT_ENCODING))
+        return list(AUTH_HINT.encode(TEXT_ENCODING))
     role, _ = role_info
     if role == GROUP_ADMIN:
         ip = str(ipaddress.IPv4Interface(_cfg.pan_static_ip).ip)
