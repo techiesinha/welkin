@@ -537,6 +537,7 @@ def handle_auth_write(device_addr: str, raw_value: bytes) -> bool:
         return False
 
     try:
+        logger.debug("auth write raw bytes: %s", raw_value.hex())
         text = raw_value.decode(TEXT_ENCODING)
         username, sep, password = text.partition(":")
         password = password.rstrip("\r\n")
