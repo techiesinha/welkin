@@ -172,7 +172,7 @@ _AUTH_FAIL_MIN_INTERVAL_S: float = 3.0  # minimum seconds between consecutive PA
 # BLE clients at the default 20-byte ATT MTU split longer credentials into
 # multiple consecutive ATT Write Requests. We accumulate chunks per device
 # and trigger auth after a short quiet period.
-_AUTH_WRITE_DEBOUNCE_MS = 150   # ms to wait after last chunk before attempting auth
+_AUTH_WRITE_DEBOUNCE_MS = 1500  # ms to wait after last chunk before attempting auth
 _AUTH_WRITE_MAX_BYTES   = 256   # discard buffer if it grows beyond this (safety cap)
 _auth_write_buffers: dict[str, bytearray] = {}  # device_addr → accumulated bytes
 _auth_write_timers:  dict[str, int]       = {}  # device_addr → GLib timer source ID
