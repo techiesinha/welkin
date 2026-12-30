@@ -747,52 +747,19 @@
       tags: [account-setup]
       when: ble_account_check.rc != 0
       block:
-        - name: Prompt for the BLE auth account's password
-          ansible.builtin.pause:
-            prompt: "New password for {{ admin_ble_name }} (input hidden)"
-            echo: false
-          register: ble_pw1
-          no_log: true
-
-        - name: Confirm the BLE auth account's password
-          ansible.builtin.pause:
-            prompt: "Retype password for {{ admin_ble_name }} to confirm"
-            echo: false
-          register: ble_pw2
-          no_log: true
-
-        - name: Verify the two entries are non-empty and match
-          ansible.builtin.assert:
-            that:
-              - ble_pw1.user_input | length > 0
-              - ble_pw1.user_input == ble_pw2.user_input
-            fail_msg: >-
-              Passwords were empty or didn't match. Empty usually
-              means ansible-playbook wasn't run at a real interactive
-              terminal (pause can't wait for input it can't receive)
-              — re-run this playbook directly over your own SSH
-              session, not piped or scripted.
-          no_log: true
-
-        - name: Run add-ble-admin, feeding the confirmed password to passwd
+        # passwd on Debian reads from /dev/tty, not stdin — the operator
+        # must type the password directly at the terminal. manage-users.sh
+        # hands off to passwd interactively; Ansible's local connection
+        # keeps /dev/tty as the controlling terminal so passwd prompts
+        # appear normally in the operator's SSH session.
+        - name: Run add-ble-admin (passwd will prompt interactively for the password)
           ansible.builtin.command:
             argv:
               - "{{ install_dir }}/setup/script/manage-users.sh"
               - add-ble-admin
               - "{{ admin_ble_name }}"
-            stdin: "{{ ble_pw1.user_input }}\n{{ ble_pw1.user_input }}\n"
           register: add_admin_result
           changed_when: "'Admin BLE account ready' in add_admin_result.stdout"
-          # No failed_when override: the pre-check above already covers the
-          # same-name idempotency case (ble_account_check.rc == 0 → block
-          # skipped entirely). If we reach this task, the specific admin name
-          # is NOT yet in the admin group — any non-zero exit from add-ble-admin
-          # is a real failure (another admin exists under a different name,
-          # useradd failed, disk full, etc.) and must abort the playbook.
-          # A previous failed_when that swallowed rc!=0 when "already in the"
-          # appeared in stderr masked exactly this case: a wrong admin name
-          # with an existing admin would appear to succeed while doing nothing.
-          no_log: true
 
     # ------------------------------------------------------------------
     # BLE GATT service (Rule 13) — runs as a systemd service
