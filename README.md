@@ -93,6 +93,8 @@ ssh <username>@<hostname>.local
 # or: ssh <username>@<device-ip>
 ```
 
+A successful SSH connection is your confirmation that the Pi has joined the network — there is no screen or indicator on a headless Pi. If the connection times out or the host is not found, the WiFi credentials are likely wrong and you need to re-flash.
+
 If `<hostname>.local` does not resolve, find the Pi's IP address in your router's admin page (look for a connected device matching the hostname), then use that IP instead.
 
 The Pi has WiFi at this point. That stays up until `welkin setup` finishes in Step 4.
