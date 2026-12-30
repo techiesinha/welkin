@@ -35,6 +35,7 @@ CHAR_ADMIN_SSH:      Final[str] = "Admin SSH"
 AUTH_OK:       Final[str] = "OK"
 AUTH_OK_ADMIN: Final[str] = "OK {ip}"   # .format(ip=...) at call site
 AUTH_FAIL:     Final[str] = "FAIL"
+AUTH_HINT:     Final[str] = "1=Auth 2=Data 3=SSH"  # read before auth
 
 # ---------------------------------------------------------------------------
 # bt_pan.py CLI usage messages
