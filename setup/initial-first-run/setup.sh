@@ -143,6 +143,7 @@ echo
 echo "If WELKIN_XXXXX does not appear: run 'systemctl status welkin-ble' in another"
 echo "terminal to check the BLE service."
 echo
+stty echo 2>/dev/null || true
 read -r -p "Have you confirmed BLE access works from your phone? Type 'yes' to continue: " confirm
 if [[ "$confirm" != "yes" ]]; then
     echo "Stopping here. Nothing further has been changed."
