@@ -64,7 +64,7 @@ Open Raspberry Pi Imager:
 4. Click **Next** > **Edit Settings**:
    - **Hostname**: e.g. `welkin`
    - **Username / Password**: set these now. Write them down. This becomes the SSH admin account.
-   - **Wireless LAN**: your WiFi credentials (temporary; disabled when setup finishes). Double-check the SSID and password before writing — a typo here means the Pi will not appear on the network and you will need to re-flash to correct it.
+   - **Wireless LAN**: the WiFi network you want the Pi to join after boot (your home or lab network). Enter the SSID and password carefully — if either is wrong the Pi will not connect and you will need to re-flash to fix it.
    - **Services** tab: enable SSH, password authentication
 5. Save, confirm, write, and verify. Insert the SD card and power on the Pi.
 
