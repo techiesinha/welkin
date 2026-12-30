@@ -55,8 +55,15 @@ if [[ -f "$FIRSTRUN_DONE_FLAG" ]]; then
 fi
 
 echo "=== Welkin first-run: installing Ansible ==="
+# Recover from any previous failed apt/dpkg run before attempting new installs.
+# dpkg --configure -a finishes configuring packages unpacked but not yet configured.
+# apt-get install -f resolves broken dependency gaps left by a partial install.
+# Both are no-ops when nothing is broken.
+dpkg --configure -a
+apt-get install -f -y -qq
 if ! command -v ansible-playbook >/dev/null 2>&1; then
     apt-get update -qq
+    apt-get clean
     apt-get install -y -qq ansible
 else
     echo "Ansible already present, skipping install."
