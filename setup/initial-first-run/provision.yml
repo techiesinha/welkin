@@ -160,32 +160,27 @@
     # confining it (file ownership below, sudoers rule further down),
     # and pointing the systemd unit at it.
     #
-    # UNVERIFIED IN THIS SANDBOX, flag for real-hardware testing: PAM
-    # authenticating a DIFFERENT account's password as a non-root
-    # process normally works via unix_chkpwd (a standard, setgid-
-    # shadow helper binary - this is how `su`, `sudo`, and screen
-    # lockers have safely done this for decades on any normal Linux
-    # system). Tested that exact path here and it failed even for
-    # root, with strace showing unix_chkpwd's own setgid bit silently
-    # not taking effect - this sandbox's container runtime evidently
-    # strips setuid/setgid privilege transitions entirely (a known
-    # hardening behavior of some container sandboxes), which has
-    # nothing to do with the target OS. Credible on real hardware,
-    # but explicitly NOT proven here - verify `ble_service_user`
-    # can still authenticate other accounts via the `welkin-ble` PAM
-    # service once this runs on real hardware, before relying on it.
+    # PAM authentication by a non-root service account: unix_chkpwd
+    # rejects non-root callers authenticating a different user (UID
+    # mismatch check in its source). Fix: shadow group membership lets
+    # pam_unix read /etc/shadow directly, bypassing unix_chkpwd.
+    # Verified on real hardware: without shadow group, every PAM auth
+    # fails with "user unknown"; adding it fixes the failure.
     - name: Create the BLE GATT service's own unprivileged account
       ansible.builtin.user:
         name: "{{ ble_service_user }}"
         system: true
         create_home: false
         shell: /usr/sbin/nologin
-        # bluetooth group membership: the standard way BlueZ's D-Bus
-        # policy grants non-root access to manage adapters/GATT
-        # applications on Debian-derived systems - also unverified
-        # here for the same no-real-BlueZ-daemon reason already
-        # flagged throughout this file's GATT-wiring section.
-        groups: bluetooth
+        # bluetooth: standard way BlueZ's D-Bus policy grants non-root
+        # access to manage adapters/GATT applications on Debian-derived
+        # systems.
+        # shadow: lets pam_unix read /etc/shadow directly instead of
+        # going through unix_chkpwd. unix_chkpwd rejects non-root
+        # callers authenticating a different user (UID mismatch), so
+        # without shadow group membership PAM auth always fails.
+        # Verified on real hardware: shadow group fixes the failure.
+        groups: bluetooth,shadow
         append: true
 
     # ------------------------------------------------------------------
