@@ -70,13 +70,13 @@
           - admin_ble_name is regex('^[a-z][a-z0-9_-]{0,6}$')
           - admin_ssh_name is defined
           - admin_ssh_name | length > 0
-          - admin_ssh_name is regex('^[a-z][a-z0-9_-]{0,6}$')
+          - admin_ssh_name is regex('^[a-z][a-z0-9_-]{0,31}$')
         fail_msg: >-
           Pass both account names, e.g.:
           ansible-playbook ... -e admin_ble_name=<ble-account> -e admin_ssh_name=<ssh-account>.
           admin_ble_name is the new BLE-only auth account; admin_ssh_name is the pre-existing
           SSH account created at flash time (used for AllowUsers/sudoers, not for account creation).
-          Names must start with a lowercase letter, contain only a-z/0-9/_/-, and be at most 7 chars.
+          BLE account name: max 7 chars. SSH account name: max 32 chars. Both must start with a lowercase letter and contain only a-z/0-9/_/-.
 
   tasks:
     # ------------------------------------------------------------------
