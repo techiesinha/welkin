@@ -121,6 +121,16 @@
     # It is reconnaissance surface: on any briefly-active network it
     # announces the device's presence. Removed entirely — nothing here
     # depends on mDNS discovery.
+    # AutoEnable=true tells bluetoothd to power on the adapter automatically
+    # on every boot, clearing any rfkill soft-block. Without this the adapter
+    # starts powered off and ble-gatt-service.py fails with "Not Powered".
+    - name: Enable Bluetooth auto-power in BlueZ config
+      ansible.builtin.lineinfile:
+        path: /etc/bluetooth/main.conf
+        regexp: '^#?AutoEnable\s*='
+        line: 'AutoEnable=true'
+        state: present
+
     - name: Remove avahi-daemon
       ansible.builtin.apt:
         name: avahi-daemon
