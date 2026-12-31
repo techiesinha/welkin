@@ -191,11 +191,12 @@ def _bt_session(cfg: Config) -> str:
         finally:
             os.close(slave_fd)   # parent uses master_fd only; slave belongs to child
 
-        # 'agent off' unregisters the agent bluetoothctl auto-registers at
-        # startup; without it, 'agent NoInputNoOutput' fails with "Agent is
-        # already registered" and the wrong auto-agent stays as default.
-        os.write(master_fd, b"agent off\nagent NoInputNoOutput\ndefault-agent\n")
-        time.sleep(0.5)   # allow D-Bus agent registration
+        # Running via PTY makes bluetoothctl think it is interactive, so it
+        # auto-registers a DisplayYesNo agent that shows a "yes/no" passkey
+        # prompt — exactly what the confirm thread below responds to.
+        # NoInputNoOutput was tried previously but causes BlueZ to auto-reject
+        # RequestConfirmation (no IO capability = cannot confirm = reject).
+        time.sleep(1.0)   # allow bluetoothctl to connect to D-Bus and register agent
 
         # Thread reads PTY output and immediately answers any passkey prompt.
         # PTY is required (not a plain pipe): the prompt has no trailing newline,
