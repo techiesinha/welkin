@@ -959,7 +959,7 @@ def _gatt_enable_bt_network_write(value: list, options: dict) -> None:
     if len(value) > BLE_WRITE_MAX:
         logger.warning("enable-bt-network write: oversized payload (%d bytes, max %d) — ignoring", len(value), BLE_WRITE_MAX)
         return
-    written = bytes(value).decode(TEXT_ENCODING, errors="replace").strip()
+    written = bytes(value).decode(TEXT_ENCODING, errors="replace").strip().lower()
     if written != BT_NETWORK_ENABLE_VALUE:
         logger.debug(
             "enable-bt-network write: ignored (expected %r, got %r)",
