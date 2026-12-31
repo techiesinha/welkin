@@ -109,19 +109,16 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
 def _bt_session(cfg: Config, addr: str) -> None:
     """Pair and trust addr using a persistent NoInputNoOutput agent.
 
-    bluetoothctl's agent is process-scoped — it disappears when the process
-    exits. In interactive mode 'pair <addr>' is non-blocking: it fires the
-    D-Bus Pair call and returns to the prompt immediately while the handshake
-    runs asynchronously. If we also send 'quit' in the same stdin pipe, the
-    process (and its agent) exits before the handshake completes, and BlueZ
-    falls back to PIN-based pairing.
+    Root cause of PIN failures: 'bluetoothctl pair <addr>' as a non-interactive
+    subcommand registers its own agent (KeyboardDisplay capability) and calls
+    RequestDefaultAgent, overriding our NoInputNoOutput agent. BlueZ then selects
+    Numeric Comparison SSP instead of Just Works → PIN dialog on phone.
 
-    Fix: keep a background bluetoothctl alive (stdin pipe not closed) so the
-    NoInputNoOutput agent stays registered on D-Bus throughout the pair call.
-    The foreground 'bluetoothctl pair <addr>' subcommand runs blocking and
-    returns only when pairing is done. BlueZ uses the existing default agent
-    (NoInputNoOutput → Just Works → no PIN dialog on phone).
+    Fix: call Pair() via busctl, which invokes the D-Bus method directly without
+    registering any agent. BlueZ uses the existing default agent — our background
+    bluetoothctl's NoInputNoOutput → Just Works SSP → no PIN dialog.
     """
+    dev_path = f"/org/bluez/hci0/dev_{addr.replace(':', '_')}"
     agent_proc: Popen | None = None
     try:
         agent_proc = Popen(
@@ -131,9 +128,24 @@ def _bt_session(cfg: Config, addr: str) -> None:
         )
         agent_proc.stdin.write(b"agent NoInputNoOutput\ndefault-agent\n")
         agent_proc.stdin.flush()
-        time.sleep(0.5)   # allow D-Bus agent registration before initiating pair
+        time.sleep(0.5)   # allow D-Bus registration before initiating pair
 
-        _bt(cfg, "pair",  addr, timeout=cfg.bt_pair_timeout)
+        # busctl call does not register a new agent — BlueZ uses our
+        # background NoInputNoOutput default → Just Works, no PIN.
+        pair_result = run(
+            ["busctl", "call",
+             "org.bluez", dev_path,
+             "org.bluez.Device1", "Pair"],
+            capture_output=True, text=True, encoding=TEXT_ENCODING,
+            timeout=cfg.bt_pair_timeout, env=_LC_ENV,
+        )
+        if pair_result.returncode != 0:
+            logger.warning(
+                "_bt_session: Pair() returned %d: %s — device may already be paired",
+                pair_result.returncode,
+                (pair_result.stderr or pair_result.stdout).strip(),
+            )
+
         _bt(cfg, "trust", addr, timeout=cfg.bt_trust_timeout)
 
     except (CalledProcessError, TimeoutExpired, FileNotFoundError) as exc:
