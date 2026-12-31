@@ -1012,6 +1012,14 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # so both BLE scanners and Bluetooth Settings show the same WELKIN_XXXXX name.
     adapters[0].alias = local_name
 
+    # Ensure the adapter is NOT pairable at BLE service startup.
+    # BlueZ defaults to pairable=yes, which causes Android to auto-initiate
+    # Classic BT pairing when nRF Connect connects via BLE (dual-mode device).
+    # Without a pairing agent registered, BlueZ rejects the passkey and Android
+    # shows "connection request rejected". Pairable is set to on only during
+    # bt_pan.py cmd_up's pairing window, then immediately back to off.
+    subprocess.run(["bluetoothctl", "pairable", "no"], capture_output=True)
+
     global _ble_peripheral, _health_worker
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
 
