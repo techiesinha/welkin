@@ -22,9 +22,9 @@ from typing import Final
 # the standard 0x2901 User Description descriptor on each characteristic.
 # ---------------------------------------------------------------------------
 
-CHAR_AUTHENTICATE:   Final[str] = "Authenticate"
-CHAR_STATION_STATUS: Final[str] = "Station Status: [!]RSG bat cpu uptime aircraft_1h max_km"
-CHAR_ADMIN_SSH:      Final[str] = "Admin SSH"
+CHAR_AUTHENTICATE:   Final[str] = "Authenticate: write user:pass, read OK/FAIL"
+CHAR_STATION_STATUS: Final[str] = "Station Status: read [!]RSG bat cpu uptime aircraft max_km"
+CHAR_ADMIN_SSH:      Final[str] = "Enable SSH: write 'connect' (admin only)"
 
 # ---------------------------------------------------------------------------
 # Auth characteristic read responses
