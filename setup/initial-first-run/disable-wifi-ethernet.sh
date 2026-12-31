@@ -94,4 +94,23 @@ nmcli -t -f TYPE,DEVICE device status \
         nmcli device set -- "$dev" managed no 2>/dev/null || true
     done
 
+# Apply and persist the iptables baseline now that the ordinary network is gone.
+# This was deliberately deferred from provision.yml: applying DROP there would
+# have blocked new SSH connections for the rest of setup. From this point the
+# only inbound path is BT PAN, so DROP is both safe and correct.
+#
+# Rules opened permanently:
+#   - Loopback: local inter-process communication
+#   - ESTABLISHED/RELATED: return traffic for outbound connections (NTP, DNS, apt)
+#   - DHCP client (UDP 68): DHCP offer/ack from the phone's BT hotspot
+#
+# SSH on the BT PAN interface is opened dynamically by bt_pan.py on each
+# session and is never permanently allowed here.
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A INPUT -p udp --dport 68 -j ACCEPT
+iptables -P INPUT DROP
+iptables -P FORWARD DROP
+netfilter-persistent save
+
 echo "Ordinary networking disabled. This device is reachable only via BLE from here on."
