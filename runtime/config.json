@@ -10,7 +10,7 @@
     "ssh_port": 22,
     "decoder_web_port": 8080,
     "pan_conn_prefix": "welkin-pan",
-    "pan_static_ip": "192.168.44.44/24",
+    "pan_static_ip": "192.168.44.1/24",
     "bt_cmd_timeout": 10,
     "bt_discoverable_timeout": 120,
     "bt_pair_timeout": 120,
