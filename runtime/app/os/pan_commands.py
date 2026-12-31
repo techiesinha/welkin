@@ -136,6 +136,12 @@ def _get_paired_devices(cfg: Config) -> set[str]:
 # Polling interval while waiting for the phone to pair from Bluetooth Settings.
 _BT_PAIR_POLL_S = 1
 
+# How long to wait for BlueZ to register org.bluez.Network1 on the device object
+# after pairing. BlueZ processes SDP records asynchronously; Network1 (provided
+# by the network plugin via network_probe()) appears only after that completes.
+_NETWORK1_PROBE_TIMEOUT_S  = 15
+_NETWORK1_PROBE_INTERVAL_S = 0.5
+
 # D-Bus agent registration path and capability for BR/EDR SSP pairing.
 # DisplayYesNo: Pi has a display and can confirm passkeys — BlueZ calls
 # RequestConfirmation(), which our agent auto-accepts without any user action.
@@ -417,6 +423,34 @@ def _bluez_network(bt_mac: str) -> dbus.Interface:
     )
 
 
+def _wait_for_network1(bt_mac: str) -> bool:
+    """Poll until org.bluez.Network1 appears on the device object, or timeout.
+
+    BlueZ registers Network1 (via network_probe()) asynchronously after pairing,
+    once it finishes reading the device's SDP records. Calling Network1.Connect
+    before this completes gets UnknownObject/UnknownMethod. Poll until it appears.
+    """
+    device_path = "/org/bluez/hci0/dev_" + bt_mac.replace(_MAC_SEP, "_")
+    deadline = time.monotonic() + _NETWORK1_PROBE_TIMEOUT_S
+    while time.monotonic() < deadline:
+        try:
+            bus = dbus.SystemBus()
+            props = dbus.Interface(
+                bus.get_object("org.bluez", device_path),
+                "org.freedesktop.DBus.Properties",
+            )
+            props.GetAll("org.bluez.Network1")
+            return True
+        except dbus.DBusException as exc:
+            if any(x in str(exc) for x in ("UnknownObject", "UnknownInterface", "UnknownMethod", "DoesNotExist")):
+                time.sleep(_NETWORK1_PROBE_INTERVAL_S)
+                continue
+            return True  # object/interface exists; GetAll failed for another reason — proceed
+        except Exception:
+            break
+    return False
+
+
 def cmd_up(cfg: Config, addr: str) -> None:
     # addr: BLE MAC for audit logging only — it is a Resolvable Private Address
     # (RPA) on iOS/Android and unrelated to the phone's Classic BT MAC.
@@ -466,6 +500,16 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
         _reject_unexpected_pairings(cfg, bt_mac)
 
+        # Wait for BlueZ to register org.bluez.Network1 on the device object.
+        # BlueZ processes SDP records asynchronously after pairing; Network1 only
+        # appears once the network plugin's network_probe() has run on the device.
+        logger.info("up: waiting for Network1 interface on %s (up to %ds)", bt_mac, _NETWORK1_PROBE_TIMEOUT_S)
+        if not _wait_for_network1(bt_mac):
+            raise RuntimeError(
+                f"up: org.bluez.Network1 never appeared for {bt_mac} after {_NETWORK1_PROBE_TIMEOUT_S}s — "
+                f"ensure BT tethering is active on the phone before pairing, then try again"
+            )
+
         # Connect to phone's BT tethering NAP using the BlueZ Network1 D-Bus API.
         # Network1.Connect("nap") initiates a PANU session to the phone's NAP and
         # returns the bnep interface name BlueZ created (e.g. "bnep0").
@@ -476,16 +520,6 @@ def cmd_up(cfg: Config, addr: str) -> None:
         try:
             _iface = str(_bluez_network(bt_mac).Connect("nap"))
         except dbus.DBusException as exc:
-            _exc_str = str(exc)
-            if "UnknownObject" in _exc_str or "UnknownInterface" in _exc_str or "DoesNotExist" in _exc_str:
-                raise RuntimeError(
-                    f"up: BlueZ has no NAP profile cached for {bt_mac} — "
-                    f"BT tethering must be active on the phone BEFORE pairing so BlueZ reads it from SDP. "
-                    f"Fix: (1) sudo bluetoothctl remove {bt_mac}, "
-                    f"(2) enable BT tethering on phone, "
-                    f"(3) write 'connect' again from nRF Connect. "
-                    f"(original error: {exc})"
-                ) from exc
             raise RuntimeError(
                 f"up: BlueZ Network1.Connect(nap) failed for {bt_mac}: {exc}"
             ) from exc
