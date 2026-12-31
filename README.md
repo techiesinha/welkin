@@ -309,17 +309,19 @@ The time window these numbers cover (e.g. past hour, running total) depends on w
    write `username:password` (UTF-8). PAM authenticates; role (admin or viewer) is
    read from Linux group membership.
 2. Admin only: find the characteristic labelled **`Enable SSH: write 'connect' (admin only)`**
-   and write `connect` to it. The Pi
-   pairs your phone, opens an SSH firewall rule on the BT interface, and stops
-   the BLE service.
-3. SSH into the Pi over Bluetooth PAN using any standard SSH client:
+   and write `connect` to it. The Pi makes itself discoverable and waits.
+3. Close nRF Connect and open your phone's **Settings → Bluetooth**. Find
+   **WELKIN_XXXXX** in the available devices list and tap it. It pairs
+   automatically — no PIN needed. The Pi then opens an SSH firewall rule on
+   the BT interface and stops the BLE service.
+4. SSH into the Pi over Bluetooth PAN using any standard SSH client:
    - **Laptop / desktop**: use the built-in `ssh` command in a terminal
      ```bash
      ssh <ssh-username>@<hostname>.local
      ```
    - **Phone**: use any SSH client app (e.g. Termius, JuiceSSH on Android,
      Prompt on iOS). Connect to `<hostname>.local` or the BT PAN IP, port 22.
-4. Session ends on `logout` or BT link drop (phone out of range, BT off, battery
+5. Session ends on `logout` or BT link drop (phone out of range, BT off, battery
    dead). Both paths run the same teardown: disconnect BT, forget pairing, remove
    firewall rule, restart BLE.
 
