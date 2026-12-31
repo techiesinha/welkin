@@ -11,6 +11,7 @@
 #   welkin disable     <account>        Temporarily lock an account
 #   welkin enable      <account>        Unlock a disabled account
 #   welkin reset-password <account>     Reset an account password
+#   welkin-ble restart|start|stop|status|logs  — BLE service control
 #   welkin --version                    Print version and exit
 
 set -euo pipefail
@@ -94,7 +95,6 @@ _usage() {
     echo "  logs bridge                     Bridge service journal"
     echo ""
     echo "Other:"
-    echo "  restart                         Restart the BLE service"
     echo "  status                          Overall system status"
     echo "  --version                       Print version and exit"
 }
@@ -131,14 +131,8 @@ case "${1:-}" in
         esac
         ;;
     restart)
-        [[ "$EUID" -ne 0 ]] && echo "welkin restart: requires sudo" >&2 && exit 1
-        systemctl restart welkin-ble
-        if systemctl is-active --quiet welkin-ble; then
-            echo "welkin-ble restarted successfully."
-        else
-            echo "welkin-ble restart FAILED — run 'sudo journalctl -u welkin-ble -n 30' to diagnose" >&2
-            exit 1
-        fi
+        echo "welkin: use 'welkin-ble restart' to restart the BLE service" >&2
+        exit 1
         ;;
     status)
         echo "${_APP_NAME} v${_VERSION}"
