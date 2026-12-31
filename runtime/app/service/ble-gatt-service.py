@@ -50,6 +50,7 @@ from app.constants import (                                   # noqa: E402
     SERVICE_UUID, AUTH_CHAR, DATA_PULL_CHAR, BT_NETWORK_CHAR,
     USER_DESC_UUID, PACKET_ERROR, PACKET_LENGTH,
     BT_PAN_CMD_UP, BT_PAN_CMD_LOGOUT,
+    BT_NETWORK_ENABLE_VALUE,
 )
 from common.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL, AUTH_HINT  # noqa: E402
 from app.readers.config import Config, load as load_config  # noqa: E402
@@ -952,6 +953,13 @@ def _setup_disconnect_watcher(bus: Any) -> None:
 
 
 def _gatt_enable_bt_network_write(value: list, options: dict) -> None:
+    written = bytes(value).decode(TEXT_ENCODING, errors="replace").strip()
+    if written != BT_NETWORK_ENABLE_VALUE:
+        logger.debug(
+            "enable-bt-network write: ignored (expected %r, got %r)",
+            BT_NETWORK_ENABLE_VALUE, written,
+        )
+        return
     device_addr = normalize_device_identifier(options.get("device", ""))
     if not MAC_RE.match(device_addr):
         _security_logger.warning(
