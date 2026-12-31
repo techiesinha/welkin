@@ -122,7 +122,11 @@ def main() -> None:
         if len(args) != 2:
             _die(BT_PAN_USAGE_UP)
         _validate_mac(args[1])
-        cmd_up(cfg, args[1])
+        try:
+            cmd_up(cfg, args[1])
+        except Exception as _exc:
+            logger.error("up: failed — %s", _exc)
+            sys.exit(1)
 
     elif cmd == BT_PAN_CMD_DOWN:
         if len(args) != 2:

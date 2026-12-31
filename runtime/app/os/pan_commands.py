@@ -153,10 +153,12 @@ def _bt_agent_confirm_pty(master_fd: int) -> None:
                 break
             buf += chunk
             if b"yes/no" in buf.lower():
+                logger.info("_bt_agent_confirm_pty: passkey prompt received — sending yes")
                 os.write(master_fd, b"yes\n")
                 buf = b""
         except OSError:
             break
+    logger.info("_bt_agent_confirm_pty: thread exiting")
 
 
 def _bt_session(cfg: Config) -> str:
@@ -220,6 +222,10 @@ def _bt_session(cfg: Config) -> str:
             time.sleep(_BT_PAIR_POLL_S)
 
         if not new_mac:
+            logger.error(
+                "_bt_session: no device paired within %ds — "
+                "agent may not have confirmed in time", cfg.bt_pair_timeout,
+            )
             raise RuntimeError(
                 f"no device paired within {cfg.bt_pair_timeout}s — "
                 "open phone Bluetooth Settings and tap WELKIN_XXXXX to pair"
