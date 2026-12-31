@@ -476,6 +476,16 @@ def cmd_up(cfg: Config, addr: str) -> None:
         try:
             _iface = str(_bluez_network(bt_mac).Connect("nap"))
         except dbus.DBusException as exc:
+            _exc_str = str(exc)
+            if "UnknownObject" in _exc_str or "UnknownInterface" in _exc_str or "DoesNotExist" in _exc_str:
+                raise RuntimeError(
+                    f"up: BlueZ has no NAP profile cached for {bt_mac} — "
+                    f"BT tethering must be active on the phone BEFORE pairing so BlueZ reads it from SDP. "
+                    f"Fix: (1) sudo bluetoothctl remove {bt_mac}, "
+                    f"(2) enable BT tethering on phone, "
+                    f"(3) write 'connect' again from nRF Connect. "
+                    f"(original error: {exc})"
+                ) from exc
             raise RuntimeError(
                 f"up: BlueZ Network1.Connect(nap) failed for {bt_mac}: {exc}"
             ) from exc
