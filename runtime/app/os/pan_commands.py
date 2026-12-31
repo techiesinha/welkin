@@ -11,14 +11,17 @@ from __future__ import annotations
 
 import logging
 import os
-import pty
-import select
 import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
-from subprocess import run, Popen, PIPE, DEVNULL, CalledProcessError, TimeoutExpired
+from subprocess import run, DEVNULL, CalledProcessError, TimeoutExpired
+
+import dbus
+import dbus.service
+import dbus.mainloop.glib
+from gi.repository import GLib
 
 from app.readers.config import Config
 from app.constants import TEXT_ENCODING, MAC_RE
@@ -133,36 +136,55 @@ def _get_paired_devices(cfg: Config) -> set[str]:
 # Polling interval while waiting for the phone to pair from Bluetooth Settings.
 _BT_PAIR_POLL_S = 1
 
+# D-Bus agent registration path and capability for BR/EDR SSP pairing.
+# DisplayYesNo: Pi has a display and can confirm passkeys — BlueZ calls
+# RequestConfirmation(), which our agent auto-accepts without any user action.
+_AGENT_PATH       = "/welkin/pairingagent"
+_AGENT_CAPABILITY = "DisplayYesNo"
 
-def _bt_agent_confirm_pty(master_fd: int) -> None:
-    """Read from PTY master and respond yes to any passkey confirmation prompt.
 
-    Must use a PTY (not a plain pipe): the passkey prompt has no trailing
-    newline, so a block-buffered pipe never delivers it to the reader until
-    the buffer fills. A PTY forces line-discipline mode on bluetoothctl's
-    stdio, so each write (including the prompt) arrives immediately.
+class _PairingAgent(dbus.service.Object):
+    """BlueZ Agent1 implementation that auto-accepts passkey confirmations.
+
+    Registered via D-Bus for the duration of _bt_session so that BR/EDR SSP
+    Numeric Comparison pairings succeed without manual intervention.
+    RequestConfirmation auto-accepts; all other methods are no-ops or stubs.
     """
-    buf = b""
-    while True:
-        try:
-            r, _, _ = select.select([master_fd], [], [], 1.0)
-            if not r:
-                continue
-            chunk = os.read(master_fd, 512)
-            if not chunk:
-                break
-            buf += chunk
-            if b"yes/no" in buf.lower():
-                logger.info("_bt_agent_confirm_pty: passkey prompt received — sending yes")
-                os.write(master_fd, b"yes\n")
-                buf = b""
-        except OSError:
-            break
-    logger.info("_bt_agent_confirm_pty: thread exiting")
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
+    def RequestConfirmation(self, device: str, passkey: int) -> None:
+        logger.info(
+            "_bt_session: passkey confirmation for %s passkey=%06d — auto-accepting",
+            device, int(passkey),
+        )
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="s")
+    def RequestPinCode(self, device: str) -> str:
+        return "0000"
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="u")
+    def RequestPasskey(self, device: str) -> dbus.UInt32:
+        return dbus.UInt32(0)
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="")
+    def RequestAuthorization(self, device: str) -> None:
+        pass
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+    def AuthorizeService(self, device: str, uuid: str) -> None:
+        pass
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+    def Cancel(self) -> None:
+        pass
+
+    @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+    def Release(self) -> None:
+        pass
 
 
 def _bt_session(cfg: Config) -> str:
-    """Register NoInputNoOutput agent, wait for phone to pair, return BR/EDR MAC.
+    """Register a D-Bus pairing agent, wait for phone to pair, return BR/EDR MAC.
 
     Why the phone must initiate pairing (not the Pi):
       The BLE MAC passed to cmd_up is a Resolvable Private Address (RPA) on
@@ -171,50 +193,41 @@ def _bt_session(cfg: Config) -> str:
       or 'bluetoothctl pair' on the RPA either times out (no BR/EDR device
       at that address) or pairs the wrong transport.
 
-    Fix: Pi registers a NoInputNoOutput BlueZ agent (Just Works SSP — no PIN
-    dialog) and makes itself discoverable. The user opens their phone's
-    Bluetooth Settings, taps WELKIN_XXXXX, and the phone initiates BR/EDR
-    pairing. BlueZ auto-accepts via Just Works. We poll bluetoothctl for the
-    new pairing and return the real BR/EDR MAC for all subsequent operations.
+    Fix: Pi registers a _PairingAgent on D-Bus (DisplayYesNo capability) so
+    BlueZ calls RequestConfirmation() on us — we auto-accept. The user opens
+    their phone's Bluetooth Settings, taps WELKIN_XXXXX, and the phone
+    initiates BR/EDR SSP Numeric Comparison pairing. Our agent confirms it
+    automatically. We poll bluetoothctl for the new pairing and return the
+    real BR/EDR MAC for all subsequent operations.
     """
     existing = _get_paired_devices(cfg)
-    agent_proc: Popen | None = None
-    master_fd = _FD_CLOSED
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    mainloop = GLib.MainLoop()
+
+    agent = _PairingAgent(bus, _AGENT_PATH)
+    mgr = dbus.Interface(
+        bus.get_object("org.bluez", "/org/bluez"),
+        "org.bluez.AgentManager1",
+    )
+    mgr.RegisterAgent(_AGENT_PATH, _AGENT_CAPABILITY)
+    mgr.RequestDefaultAgent(_AGENT_PATH)
+
+    agent_thread = threading.Thread(target=mainloop.run, daemon=True)
+    agent_thread.start()
+
     try:
-        master_fd, slave_fd = pty.openpty()
-        try:
-            agent_proc = Popen(
-                ["bluetoothctl"],
-                stdin=slave_fd, stdout=slave_fd, stderr=DEVNULL,
-                close_fds=True, start_new_session=True, env=_LC_ENV,
-            )
-        finally:
-            os.close(slave_fd)   # parent uses master_fd only; slave belongs to child
-
-        # Running via PTY makes bluetoothctl think it is interactive, so it
-        # auto-registers a DisplayYesNo agent that shows a "yes/no" passkey
-        # prompt — exactly what the confirm thread below responds to.
-        # NoInputNoOutput was tried previously but causes BlueZ to auto-reject
-        # RequestConfirmation (no IO capability = cannot confirm = reject).
-        time.sleep(1.0)   # allow bluetoothctl to connect to D-Bus and register agent
-
-        # Thread reads PTY output and immediately answers any passkey prompt.
-        # PTY is required (not a plain pipe): the prompt has no trailing newline,
-        # so a block-buffered pipe never delivers it until the buffer fills.
-        threading.Thread(
-            target=_bt_agent_confirm_pty, args=(master_fd,), daemon=True,
-        ).start()
-
         logger.info(
             "_bt_session: Pi is discoverable — open phone Bluetooth Settings "
             "and tap WELKIN_XXXXX to pair (waiting up to %ds)",
             cfg.bt_pair_timeout,
         )
 
-        deadline  = time.monotonic() + cfg.bt_pair_timeout
-        new_mac   = ""
+        deadline = time.monotonic() + cfg.bt_pair_timeout
+        new_mac = ""
         while time.monotonic() < deadline:
-            current     = _get_paired_devices(cfg)
+            current = _get_paired_devices(cfg)
             new_devices = current - existing
             if new_devices:
                 new_mac = next(iter(new_devices))
@@ -225,7 +238,8 @@ def _bt_session(cfg: Config) -> str:
         if not new_mac:
             logger.error(
                 "_bt_session: no device paired within %ds — "
-                "agent may not have confirmed in time", cfg.bt_pair_timeout,
+                "open phone Bluetooth Settings and tap WELKIN_XXXXX to pair",
+                cfg.bt_pair_timeout,
             )
             raise RuntimeError(
                 f"no device paired within {cfg.bt_pair_timeout}s — "
@@ -236,22 +250,11 @@ def _bt_session(cfg: Config) -> str:
         return new_mac
 
     finally:
-        if master_fd != _FD_CLOSED:
-            try:
-                os.write(master_fd, b"quit\n")
-            except OSError:
-                pass
-        if agent_proc is not None:
-            try:
-                agent_proc.wait(timeout=5)
-            except TimeoutExpired:
-                agent_proc.kill()
-                agent_proc.wait()
-        if master_fd != _FD_CLOSED:
-            try:
-                os.close(master_fd)
-            except OSError:
-                pass
+        try:
+            mgr.UnregisterAgent(_AGENT_PATH)
+        except Exception:
+            pass
+        mainloop.quit()
 
 
 def _nmcli(cfg: Config, *args: str, timeout: int,
