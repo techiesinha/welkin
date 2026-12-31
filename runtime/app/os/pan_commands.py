@@ -278,10 +278,26 @@ def _nmcli(cfg: Config, *args: str, timeout: int,
 
 
 def _lookup_iface(cfg: Config, conn: str) -> str:
-    """Return the network interface bound to an nmcli connection, or ''."""
-    output = _nmcli(cfg, "-g", "GENERAL.DEVICES", "connection", "show", conn,
+    """Return the network interface bound to an nmcli connection, or ''.
+
+    Uses GENERAL.IP-IFACE (the actual bnep/pan0 interface) rather than
+    GENERAL.DEVICES, which for PANU connections returns the remote device
+    MAC address instead of an interface name.
+    """
+    output = _nmcli(cfg, "-g", "GENERAL.IP-IFACE", "connection", "show", conn,
                     timeout=cfg.nmcli_down_timeout, ignore_errors=True)
-    return output.splitlines()[0].strip() if output.strip() else ""
+    iface = output.splitlines()[0].strip() if output.strip() else ""
+    if iface and not MAC_RE.match(iface):
+        return iface
+    # Fallback: NM returned a MAC or empty — scan /sys/class/net for a bnep
+    # interface (created by BlueZ when a PANU connection comes up).
+    try:
+        for entry in sorted(Path("/sys/class/net").iterdir()):
+            if entry.name.startswith("bnep"):
+                return entry.name
+    except Exception:
+        pass
+    return ""
 
 
 def _state_file(cfg: Config) -> Path:
