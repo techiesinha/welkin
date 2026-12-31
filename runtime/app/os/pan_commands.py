@@ -105,6 +105,26 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
         raise
 
 
+def _bt_session(cfg: Config, *commands: str, timeout: int) -> None:
+    """Run multiple bluetoothctl commands in one interactive session.
+
+    Used for the pair+trust sequence: the NoInputNoOutput agent registered
+    in step 1 must stay active for step 2 (pair). Separate _bt() calls each
+    spawn a new process, so the agent from one call never survives to the next.
+    Piping all commands through a single stdin session keeps the agent alive.
+    Failures are logged as warnings — pair may time out after completing, and
+    trust failure is non-fatal (connect proceeds anyway).
+    """
+    cmd_input = "\n".join(commands) + "\nquit\n"
+    try:
+        run(["bluetoothctl"], input=cmd_input.encode(TEXT_ENCODING),
+            timeout=timeout, check=True,
+            stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
+    except (CalledProcessError, TimeoutExpired, FileNotFoundError) as exc:
+        logger.warning("_bt_session: bluetoothctl session returned non-zero or timed out (%s)"
+                       " — device may already be paired or pairing completed before timeout", exc)
+
+
 def _nmcli(cfg: Config, *args: str, timeout: int,
            check: bool = True, ignore_errors: bool = False) -> str:
     """Run an nmcli command. Returns stdout text. ignore_errors suppresses
@@ -317,20 +337,23 @@ def cmd_up(cfg: Config, addr: str) -> None:
         _bt(cfg, "pairable",    "on")
         _bt(cfg, "discoverable", "on")
 
-        try:
-            _bt(cfg, "pair", addr, timeout=cfg.bt_pair_timeout)
-        except (CalledProcessError, TimeoutExpired):
-            logger.warning(
-                "up: pair(%s) returned non-zero or timed out "
-                "(may already be paired, or awaiting phone confirmation)", addr,
-            )
-        # Set _bt_paired regardless of pair outcome: the device may already have
-        # been in BlueZ's paired list (prior session), or the timeout fired after
-        # pairing completed. remove is idempotent, so calling it on a non-paired
-        # device is harmless — erring on the side of cleanup is correct here.
+        # agent NoInputNoOutput + default-agent must be active in the same session
+        # as pair. Separate _bt() calls each spawn a new bluetoothctl process, so
+        # the agent registered in one call does not survive to the next. Without
+        # NoInputNoOutput, BlueZ falls back to numeric comparison (PIN dialog on
+        # phone). With it, SSP uses Just Works — automatic, no PIN required.
+        _bt_session(
+            cfg,
+            "agent NoInputNoOutput",
+            "default-agent",
+            f"pair {addr}",
+            f"trust {addr}",
+            timeout=cfg.bt_pair_timeout + cfg.bt_trust_timeout,
+        )
+        # Set _bt_paired/_bt_trusted regardless of session outcome: the device may
+        # already be paired/trusted from a prior session, or the timeout fired after
+        # completion. remove/untrust are idempotent — erring on the side of cleanup.
         _bt_paired = True
-
-        _bt(cfg, "trust", addr, timeout=cfg.bt_trust_timeout)
         _bt_trusted = True
         _bt(cfg, "connect", addr, timeout=cfg.bt_connect_timeout)
 
