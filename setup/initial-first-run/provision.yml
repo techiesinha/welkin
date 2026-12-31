@@ -92,6 +92,37 @@
         state: present
 
     # ------------------------------------------------------------------
+    # Static IP for setup-phase SSH (temporary network, disabled at end
+    # of setup by disable-wifi-ethernet.sh). Set setup_static_ip and
+    # setup_gateway in setup/config.yml to match your home network subnet
+    # before running setup.sh. The SSH session will drop briefly when
+    # the IP changes -- reconnect at setup_static_ip.
+    # ------------------------------------------------------------------
+    - name: Find the active non-loopback NetworkManager connection
+      ansible.builtin.command: >
+        nmcli -t -f NAME,DEVICE,STATE con show --active
+      register: _nm_cons
+      changed_when: false
+
+    - name: Set static IP on active connection
+      ansible.builtin.command: >
+        nmcli con modify "{{ (_nm_cons.stdout_lines
+          | select('search', ':(?!lo)[^:]+:activated')
+          | first).split(':')[0] }}"
+        ipv4.method manual
+        ipv4.addresses "{{ setup_static_ip }}"
+        ipv4.gateway "{{ setup_gateway }}"
+        ipv4.dns "{{ setup_gateway }}"
+      when: _nm_cons.stdout_lines | select('search', ':(?!lo)[^:]+:activated') | list | length > 0
+
+    - name: Bring connection up with new static IP
+      ansible.builtin.command: >
+        nmcli con up "{{ (_nm_cons.stdout_lines
+          | select('search', ':(?!lo)[^:]+:activated')
+          | first).split(':')[0] }}"
+      when: _nm_cons.stdout_lines | select('search', ':(?!lo)[^:]+:activated') | list | length > 0
+
+    # ------------------------------------------------------------------
     # Standard packages (Rule 4: standard tools first, always)
     # ------------------------------------------------------------------
     - name: Update apt cache
