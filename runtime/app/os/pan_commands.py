@@ -186,7 +186,7 @@ def _bt_session(cfg: Config) -> str:
             agent_proc = Popen(
                 ["bluetoothctl"],
                 stdin=slave_fd, stdout=slave_fd, stderr=DEVNULL,
-                close_fds=True, env=_LC_ENV,
+                close_fds=True, start_new_session=True, env=_LC_ENV,
             )
         finally:
             os.close(slave_fd)   # parent uses master_fd only; slave belongs to child
