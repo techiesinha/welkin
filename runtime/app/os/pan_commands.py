@@ -483,7 +483,13 @@ def cmd_up(cfg: Config, addr: str) -> None:
         _bt_paired = True
         _bt_trusted = True
 
-        _bt(cfg, "connect", bt_mac, timeout=cfg.bt_connect_timeout)
+        if not _bt(cfg, "connect", bt_mac, timeout=cfg.bt_connect_timeout,
+                   ignore_errors=True):
+            logger.warning(
+                "up: bluetoothctl connect %s failed — phone BT tethering may not be "
+                "active yet; proceeding to nmcli (nmcli connection up handles the link)",
+                bt_mac,
+            )
         _bt(cfg, "discoverable", "off")
         _bt(cfg, "pairable",     "off")
 
