@@ -1008,6 +1008,10 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         logger.critical("%s: no Bluetooth adapter found (powered? BlueZ running?)", BLE_SERVICE)
         sys.exit(1)
 
+    # Set the Classic BR/EDR adapter alias to match the BLE advertisement name
+    # so both BLE scanners and Bluetooth Settings show the same WELKIN_XXXXX name.
+    adapters[0].alias = local_name
+
     global _ble_peripheral, _health_worker
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
 
