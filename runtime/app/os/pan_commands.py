@@ -388,6 +388,10 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
         )
 
 
+# Bridge interface name NetworkManager creates for the BT NAP server.
+# Must be passed explicitly to 'nmcli connection add' — NAP type rejects ifname '*'.
+_BT_NAP_IFACE = "pan0"
+
 _IPTABLES = "/usr/sbin/iptables"
 
 
@@ -483,13 +487,6 @@ def cmd_up(cfg: Config, addr: str) -> None:
         _bt_paired = True
         _bt_trusted = True
 
-        if not _bt(cfg, "connect", bt_mac, timeout=cfg.bt_connect_timeout,
-                   ignore_errors=True):
-            logger.warning(
-                "up: bluetoothctl connect %s failed — phone BT tethering may not be "
-                "active yet; proceeding to nmcli (nmcli connection up handles the link)",
-                bt_mac,
-            )
         _bt(cfg, "discoverable", "off")
         _bt(cfg, "pairable",     "off")
 
@@ -506,8 +503,8 @@ def cmd_up(cfg: Config, addr: str) -> None:
         _nmcli(cfg, "connection", "delete", conn,
                timeout=cfg.nmcli_down_timeout, ignore_errors=True)
         try:
-            add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
-                   "bluetooth.type", "nap", "bluetooth.bdaddr", bt_mac,
+            add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", _BT_NAP_IFACE,
+                   "bluetooth.type", "nap",
                    "con-name", conn,
                    "ipv4.method", "shared",
                    "ipv4.addresses", cfg.pan_static_ip,
