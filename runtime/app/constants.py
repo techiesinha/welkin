@@ -350,6 +350,11 @@ BT_NETWORK_CHAR: Final[_GattChar] = _GattChar(
     label = CHAR_ADMIN_SSH,
 )
 
+# Value the client must write to the enable-bt-network characteristic.
+# Any other value is silently ignored — the characteristic only acts as a
+# switch when this exact string is written (UTF-8).
+BT_NETWORK_ENABLE_VALUE: Final[str] = "connect"
+
 
 # ---------------------------------------------------------------------------
 # GATT User Description descriptor — standard Bluetooth descriptor 0x2901.
