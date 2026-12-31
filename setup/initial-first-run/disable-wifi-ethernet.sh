@@ -46,6 +46,19 @@ if [[ "$confirm" != "yes" ]]; then
     exit 0
 fi
 
+cat <<'EOF'
+
+Cutting ordinary networking now. Your SSH session will disconnect — that is normal.
+
+To reconnect after this:
+  1. Open nRF Connect -> connect to WELKIN_XXXXX
+  2. Write <ble-account>:<password> to the auth characteristic (UTF-8)
+  3. Write anything to the enable-bt-network characteristic
+  4. SSH in: ssh <ssh-account>@welkin.local
+
+EOF
+sleep 2
+
 # Disable WiFi/Ethernet WITHOUT touching NetworkManager itself —
 # nmcli/NetworkManager must keep running, since bt_pan.py
 # depends on it to manage the Bluetooth PAN connection afterward.
