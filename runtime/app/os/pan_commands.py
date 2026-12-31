@@ -271,7 +271,14 @@ def _nmcli(cfg: Config, *args: str, timeout: int,
                      capture_output=True, text=True, encoding=TEXT_ENCODING,
                      env=_LC_ENV)
         return result.stdout
-    except (CalledProcessError, TimeoutExpired, FileNotFoundError):
+    except CalledProcessError as exc:
+        if ignore_errors:
+            return ""
+        stderr = (exc.stderr or "").strip()
+        if stderr:
+            logger.error("nmcli %s: exit %d — %s", " ".join(args[:3]), exc.returncode, stderr)
+        raise
+    except (TimeoutExpired, FileNotFoundError):
         if ignore_errors:
             return ""
         raise
