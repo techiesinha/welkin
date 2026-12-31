@@ -165,6 +165,7 @@ class _PairingAgent(dbus.service.Object):
     def __init__(self, bus: dbus.Bus, path: str, confirmed: threading.Event) -> None:
         super().__init__(bus, path)
         self._confirmed = confirmed
+        self.confirmed_device: str = ""  # D-Bus path set by RequestConfirmation
 
     @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
     def RequestConfirmation(self, device: str, passkey: int) -> None:
@@ -172,6 +173,7 @@ class _PairingAgent(dbus.service.Object):
             "_bt_session: passkey confirmation for %s passkey=%06d — auto-accepting",
             device, int(passkey),
         )
+        self.confirmed_device = str(device)
         self._confirmed.set()
 
     @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="s")
@@ -254,15 +256,27 @@ def _bt_session(cfg: Config) -> str:
             # Passkey confirmed means SSP handshake is in progress — BlueZ still
             # needs a few seconds to finalise pairing and add the device to the
             # paired list. Extend the deadline once so we don't expire mid-handshake.
-            if _pairing_confirmed.is_set() and not _deadline_extended:
-                extended = time.monotonic() + _PAIRING_CONFIRM_GRACE_S
-                if extended > deadline:
-                    logger.info(
-                        "_bt_session: passkey confirmed — extending wait by %ds for pairing to complete",
-                        _PAIRING_CONFIRM_GRACE_S,
-                    )
-                    deadline = extended
-                    _deadline_extended = True
+            if _pairing_confirmed.is_set():
+                # Check confirmed device directly via D-Bus — it may be Connected
+                # without being in the bluetoothctl Paired list yet.
+                confirmed_mac = _mac_from_device_path(agent.confirmed_device)
+                if confirmed_mac and confirmed_mac not in existing:
+                    if _is_device_ready(confirmed_mac):
+                        new_mac = confirmed_mac
+                        logger.info(
+                            "_bt_session: device %s ready (connected/paired via D-Bus) — continuing",
+                            confirmed_mac,
+                        )
+                        break
+                if not _deadline_extended:
+                    extended = time.monotonic() + _PAIRING_CONFIRM_GRACE_S
+                    if extended > deadline:
+                        logger.info(
+                            "_bt_session: passkey confirmed — extending wait by %ds for pairing to complete",
+                            _PAIRING_CONFIRM_GRACE_S,
+                        )
+                        deadline = extended
+                        _deadline_extended = True
             time.sleep(_BT_PAIR_POLL_S)
 
         if not new_mac:
@@ -437,6 +451,34 @@ def _iptables_close(iface: str, port: int) -> None:
 # ---------------------------------------------------------------------------
 # Commands
 # ---------------------------------------------------------------------------
+
+def _mac_from_device_path(device_path: str) -> str:
+    """Extract MAC from BlueZ device path /org/bluez/hciN/dev_AA_BB_CC_DD_EE_FF."""
+    if "/dev_" not in device_path:
+        return ""
+    return device_path.split("/dev_")[1].replace("_", ":").upper()
+
+
+def _is_device_ready(mac: str) -> bool:
+    """Return True if the device is Paired or Connected in BlueZ (D-Bus direct check).
+
+    bluetoothctl devices Paired only lists persistently-paired devices.
+    A device that completed SSP but hasn't yet stored its link key still
+    has Connected=True on its Device1 D-Bus object — check that too.
+    """
+    device_path = "/org/bluez/hci0/dev_" + mac.replace(_MAC_SEP, "_")
+    try:
+        bus = dbus.SystemBus()
+        props = dbus.Interface(
+            bus.get_object("org.bluez", device_path),
+            "org.freedesktop.DBus.Properties",
+        )
+        paired    = bool(props.Get("org.bluez.Device1", "Paired"))
+        connected = bool(props.Get("org.bluez.Device1", "Connected"))
+        return paired or connected
+    except dbus.DBusException:
+        return False
+
 
 def _bluez_network(bt_mac: str) -> dbus.Interface:
     """Return the org.bluez.Network1 interface for the paired phone device."""
