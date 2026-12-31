@@ -64,7 +64,7 @@ _BLE_ACCOUNT_RE="^[a-z][a-z0-9_-]{0,$(( _BLE_ACCOUNT_MAX_LEN - 1 ))}$"
 _SSH_ACCOUNT_RE='^[a-z][a-z0-9_-]{0,31}$'
 
 _GROUP_ADMIN="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_admin'])" "${_COMMON_CFG}")"
-_existing_admin="$(getent group "$_GROUP_ADMIN" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | grep -v '^$' | head -1)"
+_existing_admin="$(getent group "$_GROUP_ADMIN" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | { grep -v '^$' || true; } | head -1)"
 
 BLE_ACCOUNT="${1:-}"
 SSH_ACCOUNT="${2:-}"
