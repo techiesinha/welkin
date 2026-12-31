@@ -36,7 +36,7 @@ cat <<'EOF'
 WARNING: this step is irreversible without physical access to the device.
 It will permanently disable ordinary WiFi/Ethernet networking.
 From then on, the ONLY way to reach this device is:
-  BLE auth -> enable-bt-network -> Bluetooth PAN (Rule 8).
+  BLE auth -> enable-bt-network -> Bluetooth PAN -> SSH.
 
 Reverse it only by plugging in a monitor and keyboard, or re-flashing the SD card.
 EOF
