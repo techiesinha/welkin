@@ -106,19 +106,48 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
         raise
 
 
-def _bt_session(cfg: Config, addr: str) -> None:
-    """Pair and trust addr using a persistent NoInputNoOutput agent.
+def _get_paired_devices(cfg: Config) -> set[str]:
+    """Return the set of BR/EDR-paired device MAC addresses known to BlueZ."""
+    try:
+        result = run(
+            ["bluetoothctl", "devices", "Paired"],
+            timeout=cfg.bt_cmd_timeout, capture_output=True,
+            text=True, encoding=TEXT_ENCODING, env=_LC_ENV,
+        )
+        devices: set[str] = set()
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= _BLUETOOTHCTL_DEVICES_MIN_FIELDS:
+                mac = parts[_BLUETOOTHCTL_DEVICES_MAC_FIELD].upper()
+                if MAC_RE.match(mac):
+                    devices.add(mac)
+        return devices
+    except Exception:
+        logger.warning("_get_paired_devices: failed to query paired devices — assuming none")
+        return set()
 
-    Root cause of PIN failures: 'bluetoothctl pair <addr>' as a non-interactive
-    subcommand registers its own agent (KeyboardDisplay capability) and calls
-    RequestDefaultAgent, overriding our NoInputNoOutput agent. BlueZ then selects
-    Numeric Comparison SSP instead of Just Works → PIN dialog on phone.
 
-    Fix: call Pair() via busctl, which invokes the D-Bus method directly without
-    registering any agent. BlueZ uses the existing default agent — our background
-    bluetoothctl's NoInputNoOutput → Just Works SSP → no PIN dialog.
+# Polling interval while waiting for the phone to pair from Bluetooth Settings.
+_BT_PAIR_POLL_S = 1
+
+
+def _bt_session(cfg: Config) -> str:
+    """Register NoInputNoOutput agent, wait for phone to pair, return BR/EDR MAC.
+
+    Why the phone must initiate pairing (not the Pi):
+      The BLE MAC passed to cmd_up is a Resolvable Private Address (RPA) on
+      iOS and most modern Android phones — it rotates every ~15 minutes and
+      is completely unrelated to the phone's Classic BT MAC. Calling Pair()
+      or 'bluetoothctl pair' on the RPA either times out (no BR/EDR device
+      at that address) or pairs the wrong transport.
+
+    Fix: Pi registers a NoInputNoOutput BlueZ agent (Just Works SSP — no PIN
+    dialog) and makes itself discoverable. The user opens their phone's
+    Bluetooth Settings, taps WELKIN_XXXXX, and the phone initiates BR/EDR
+    pairing. BlueZ auto-accepts via Just Works. We poll bluetoothctl for the
+    new pairing and return the real BR/EDR MAC for all subsequent operations.
     """
-    dev_path = f"/org/bluez/hci0/dev_{addr.replace(':', '_')}"
+    existing = _get_paired_devices(cfg)
     agent_proc: Popen | None = None
     try:
         agent_proc = Popen(
@@ -128,31 +157,34 @@ def _bt_session(cfg: Config, addr: str) -> None:
         )
         agent_proc.stdin.write(b"agent NoInputNoOutput\ndefault-agent\n")
         agent_proc.stdin.flush()
-        time.sleep(0.5)   # allow D-Bus registration before initiating pair
+        time.sleep(0.5)   # allow D-Bus agent registration
 
-        # busctl call does not register a new agent — BlueZ uses our
-        # background NoInputNoOutput default → Just Works, no PIN.
-        pair_result = run(
-            ["busctl", "call",
-             "org.bluez", dev_path,
-             "org.bluez.Device1", "Pair"],
-            capture_output=True, text=True, encoding=TEXT_ENCODING,
-            timeout=cfg.bt_pair_timeout, env=_LC_ENV,
+        logger.info(
+            "_bt_session: Pi is discoverable — open phone Bluetooth Settings "
+            "and tap WELKIN_XXXXX to pair (waiting up to %ds)",
+            cfg.bt_pair_timeout,
         )
-        if pair_result.returncode != 0:
-            logger.warning(
-                "_bt_session: Pair() returned %d: %s — device may already be paired",
-                pair_result.returncode,
-                (pair_result.stderr or pair_result.stdout).strip(),
+
+        deadline  = time.monotonic() + cfg.bt_pair_timeout
+        new_mac   = ""
+        while time.monotonic() < deadline:
+            current     = _get_paired_devices(cfg)
+            new_devices = current - existing
+            if new_devices:
+                new_mac = next(iter(new_devices))
+                logger.info("_bt_session: BR/EDR pairing from %s — continuing", new_mac)
+                break
+            time.sleep(_BT_PAIR_POLL_S)
+
+        if not new_mac:
+            raise RuntimeError(
+                f"no device paired within {cfg.bt_pair_timeout}s — "
+                "open phone Bluetooth Settings and tap WELKIN_XXXXX to pair"
             )
 
-        _bt(cfg, "trust", addr, timeout=cfg.bt_trust_timeout)
+        _bt(cfg, "trust", new_mac, timeout=cfg.bt_trust_timeout)
+        return new_mac
 
-    except (CalledProcessError, TimeoutExpired, FileNotFoundError) as exc:
-        logger.warning(
-            "_bt_session: pair/trust failed (%s) — device may already be paired "
-            "or timeout fired after completion", exc,
-        )
     finally:
         if agent_proc is not None:
             try:
@@ -344,29 +376,34 @@ def _iptables_close(iface: str, port: int) -> None:
 # ---------------------------------------------------------------------------
 
 def cmd_up(cfg: Config, addr: str) -> None:
-    conn = _conn_name(cfg.pan_conn_prefix, addr)
+    # addr: BLE MAC for audit logging only — it is a Resolvable Private Address
+    # (RPA) on iOS/Android and unrelated to the phone's Classic BT MAC.
+    # bt_mac: the real BR/EDR MAC, obtained after the phone pairs from its
+    # Bluetooth Settings. Used for all BT/nmcli/state-file operations.
     sf   = _state_file(cfg)
 
     active_addr = _read_state_value(_KEY_ADDR, sf)
-    if active_addr and active_addr != addr:
+    if active_addr:
         # Stale state from a prior session that did not clean up (e.g. power loss).
-        # Attempt recovery before rejecting the new connection.
+        # BLE MAC (addr) ≠ BR/EDR MAC (active_addr), so compare presence only.
         logger.warning(
-            "up: stale pan-state for %s found — attempting cleanup before accepting %s",
+            "up: stale pan-state for %s found — attempting cleanup before accepting BLE addr=%s",
             active_addr, addr,
         )
         cmd_logout(cfg)
         if _read_state_value(_KEY_ADDR, sf):
-            logger.error("up: stale session cleanup failed for %s — refusing %s", active_addr, addr)
-            _die("BT already active for another device and cleanup failed — only 1 connection at a time")
+            logger.error("up: stale session cleanup failed — refusing BLE addr=%s", addr)
+            _die("BT already active and cleanup failed — only 1 connection at a time")
 
-    _bt_paired                    = False   # set after pair is attempted; guards remove in cleanup
-    _bt_trusted                   = False   # set after trust succeeds; guards untrust in cleanup
-    _iptables_ssh_rule_added      = False   # SSH port iptables rule opened
-    _iptables_decoder_rule_added  = False   # decoder web UI port iptables rule opened
+    bt_mac: str                   = ""    # BR/EDR MAC; set after _bt_session
+    conn:   str                   = ""    # nmcli connection name; derived from bt_mac
+    _bt_paired                    = False
+    _bt_trusted                   = False
+    _iptables_ssh_rule_added      = False
+    _iptables_decoder_rule_added  = False
     _iface: str                   = ""
-    _explicit_teardown            = False   # set when cmd_down already ran; skips BaseException cleanup
-    _ble_stopped                  = False   # set after BLE service stop is issued; guards BLE restart in cleanup
+    _explicit_teardown            = False
+    _ble_stopped                  = False
 
     try:
         _bt(cfg, "power", "on")
@@ -379,23 +416,20 @@ def cmd_up(cfg: Config, addr: str) -> None:
         _bt(cfg, "pairable",    "on")
         _bt(cfg, "discoverable", "on")
 
-        # agent NoInputNoOutput + default-agent must be active in the same session
-        # as pair. Separate _bt() calls each spawn a new bluetoothctl process, so
-        # the agent registered in one call does not survive to the next. Without
-        # NoInputNoOutput, BlueZ falls back to numeric comparison (PIN dialog on
-        # phone). With it, SSP uses Just Works — automatic, no PIN required.
-        _bt_session(cfg, addr)
-        # Set _bt_paired/_bt_trusted regardless of session outcome: the device may
-        # already be paired/trusted from a prior session, or the timeout fired after
-        # completion. remove/untrust are idempotent — erring on the side of cleanup.
+        # Pi is now discoverable. Phone must pair from Bluetooth Settings.
+        # _bt_session registers NoInputNoOutput agent (Just Works SSP, no PIN),
+        # waits for the phone to initiate BR/EDR pairing, and returns the real
+        # BR/EDR MAC. The BLE MAC (addr) cannot be used here — it is an RPA.
+        bt_mac = _bt_session(cfg)
+        conn   = _conn_name(cfg.pan_conn_prefix, bt_mac)
         _bt_paired = True
         _bt_trusted = True
-        _bt(cfg, "connect", addr, timeout=cfg.bt_connect_timeout)
 
+        _bt(cfg, "connect", bt_mac, timeout=cfg.bt_connect_timeout)
         _bt(cfg, "discoverable", "off")
         _bt(cfg, "pairable",     "off")
 
-        _reject_unexpected_pairings(cfg, addr)
+        _reject_unexpected_pairings(cfg, bt_mac)
 
         # ipv4.method manual + a fixed address means the Pi always has the same
         # IP on the BT PAN regardless of the phone's DHCP pool — the admin can
@@ -410,21 +444,19 @@ def cmd_up(cfg: Config, addr: str) -> None:
                timeout=cfg.nmcli_down_timeout, ignore_errors=True)
         try:
             add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
-                   "bluetooth.type", "panu", "bluetooth.bdaddr", addr,
+                   "bluetooth.type", "panu", "bluetooth.bdaddr", bt_mac,
                    "con-name", conn,
                    "ipv4.method", "manual",
                    "ipv4.addresses", cfg.pan_static_ip,
                    timeout=cfg.nmcli_up_timeout)
         except CalledProcessError as exc:
             raise RuntimeError(
-                f"up: nmcli connection add failed for {addr} (exit {exc.returncode})"
+                f"up: nmcli connection add failed for {bt_mac} (exit {exc.returncode})"
             ) from exc
         if not add_out.strip():
-            # Empty stdout is unusual after a successful add; log it so we know
-            # if nmcli's output format ever changes in a way that breaks our check.
             logger.warning(
                 "up: nmcli connection add returned empty output for %s — "
-                "proceeding to 'connection up'", addr,
+                "proceeding to 'connection up'", bt_mac,
             )
         _nmcli(cfg, "connection", "up", conn, timeout=cfg.nmcli_up_timeout)
 
@@ -435,21 +467,19 @@ def cmd_up(cfg: Config, addr: str) -> None:
                 "tearing back down (fail safe: never leave SSH reachable "
                 "without a known, lockable interface)", conn,
             )
-            _explicit_teardown = True   # set before cmd_down: if cmd_down raises,
-                                        # the BaseException handler must not re-attempt teardown
-            cmd_down(cfg, addr, restart_ble=False)   # BLE not yet stopped on this path
-            _die(f"no PAN interface found for {addr} — torn back down")
+            _explicit_teardown = True
+            cmd_down(cfg, bt_mac, restart_ble=False)
+            _die(f"no PAN interface found for {bt_mac} — torn back down")
 
         if not _iptables_open(_iface, cfg.ssh_port):
             logger.error(
                 "up: FAILED to open SSH firewall rule for %s — tearing back down (fail safe)",
                 _iface,
             )
-            _explicit_teardown = True   # set before cmd_down (see above)
-            cmd_down(cfg, addr, restart_ble=False)   # BLE not yet stopped on this path
-            _die(f"SSH firewall rule failed for {addr} — torn back down")
+            _explicit_teardown = True
+            cmd_down(cfg, bt_mac, restart_ble=False)
+            _die(f"SSH firewall rule failed for {bt_mac} — torn back down")
         _iptables_ssh_rule_added = True
-        # Decoder web UI — non-fatal if it fails; SSH access is already up.
         if _iptables_open(_iface, cfg.decoder_web_port):
             _iptables_decoder_rule_added = True
         else:
@@ -459,11 +489,6 @@ def cmd_up(cfg: Config, addr: str) -> None:
             )
 
         # Stop BLE service BEFORE writing the state file.
-        # Writing state first created a window: a BLE disconnect (triggered by
-        # the classic BT radio coming up) could see the state file as "PAN active"
-        # and call bt_pan.py logout, which would block on our lock for the full
-        # cmd_up duration. With BLE stopped first, no new disconnect events fire
-        # before the state file is committed.
         # Decouple stop from this process's cgroup — systemd-run --no-block avoids cgroup deadlock.
         # UNVERIFIED: cgroup isolation behavior must be tested on the real Pi.
         try:
@@ -477,48 +502,37 @@ def cmd_up(cfg: Config, addr: str) -> None:
                     "up: systemd-run stop %s returned exit %d", cfg.ble_service, result.returncode,
                 )
         except TimeoutExpired:
-            # systemd-run --no-block itself hung before returning; the stop was likely
-            # never dispatched, so leave _ble_stopped False — do not attempt a restart.
             logger.error("up: systemd-run stop %s timed out — stop dispatch may have failed", cfg.ble_service)
         except OSError:
             logger.error("up: could not launch systemd-run to stop %s — BLE service still running", cfg.ble_service)
-            # _ble_stopped stays False — do not attempt spurious restart in cleanup
 
         _write_state_atomically(sf,
-            f"{_KEY_ADDR}{_STATE_KV_SEP}{addr}\n"
+            f"{_KEY_ADDR}{_STATE_KV_SEP}{bt_mac}\n"
             f"{_KEY_CONN}{_STATE_KV_SEP}{conn}\n"
             f"{_KEY_IFACE}{_STATE_KV_SEP}{_iface}\n")
 
         logger.info(
-            "up: PAN connected to %s (nmcli '%s', iface '%s') — SSH opened on %s, BLE stopped",
-            addr, conn, _iface, _iface,
+            "up: PAN connected to %s (ble_addr=%s, nmcli '%s', iface '%s') — SSH opened on %s, BLE stopped",
+            bt_mac, addr, conn, _iface, _iface,
         )
 
     except BaseException:
         if not _explicit_teardown:
-            # ERR cleanup — mirror the bash ERR trap.
-            # Skipped when cmd_down already ran (explicit teardown paths above),
-            # to avoid re-running bluetooth/nmcli/iptables commands a second time.
             _bt(cfg, "discoverable", "off", ignore_errors=True)
             _bt(cfg, "pairable",     "off", ignore_errors=True)
-            if _bt_trusted:
-                _bt(cfg, "untrust", addr, ignore_errors=True)
-            if _bt_paired:
-                # remove runs even when trust failed: a paired-but-not-trusted
-                # device must still be cleared from BlueZ's device list.
-                _bt(cfg, "remove", addr, ignore_errors=True)
-            _nmcli(cfg, "connection", "delete", conn,
-                   timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+            if _bt_trusted and bt_mac:
+                _bt(cfg, "untrust", bt_mac, ignore_errors=True)
+            if _bt_paired and bt_mac:
+                _bt(cfg, "remove", bt_mac, ignore_errors=True)
+            if conn:
+                _nmcli(cfg, "connection", "delete", conn,
+                       timeout=cfg.nmcli_down_timeout, ignore_errors=True)
             if _iface:
                 if _iptables_ssh_rule_added:
                     _iptables_close(_iface, cfg.ssh_port)
                 if _iptables_decoder_rule_added:
                     _iptables_close(_iface, cfg.decoder_web_port)
             if _ble_stopped:
-                # BLE was stopped before the failure — restart it so the admin
-                # can still reach the device.  A failed cmd_up without this
-                # restart would leave the Pi with BLE dead and no PAN session,
-                # locking out the operator entirely.
                 try:
                     run(["systemd-run", "--no-block", "--quiet", "--collect",
                          _SYSTEMCTL, "start", cfg.ble_service],

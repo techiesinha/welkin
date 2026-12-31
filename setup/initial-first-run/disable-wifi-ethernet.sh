@@ -55,7 +55,9 @@ To reconnect after this:
   2. Expand a characteristic -> look under Descriptors for the label to identify it
   3. Find 'Authenticate: write user:pass, read OK/FAIL' -> write <ble-account>:<password> (UTF-8)
   4. Find 'Enable SSH: write connect (admin only)' -> write 'connect' (UTF-8)
-  5. SSH in: ssh <ssh-account>@welkin.local
+  5. Close nRF Connect -> open phone Settings -> Bluetooth
+  6. Find WELKIN_XXXXX -> tap it -> it pairs automatically (no PIN)
+  7. SSH in: ssh <ssh-account>@welkin.local
 
 EOF
 sleep 2
