@@ -239,7 +239,18 @@ CPU_LOW:      Final[CpuCode] = _CPU_BAND_LOW.code        # "L"
 #   automatically to this set.
 # ---------------------------------------------------------------------------
 
-ALERT_TRIGGER_BATTERY: Final[frozenset[BatteryCode]] = frozenset({"0", "1"})
+# Battery codes by severity, used for change-based health logging in reader.py.
+# "0" (0–9%) is definitively below the 15% critical threshold.
+# "1" (10–19%) is below the 30% low threshold and straddles the 15% critical boundary —
+# the decile resolution cannot distinguish 10–14% (critical) from 15–19% (low),
+# so it is logged as LOW (conservative: avoids a false CRITICAL alarm).
+# "2" (20–29%) is below the 30% low threshold.
+BATTERY_CRITICAL_CODES: Final[frozenset[BatteryCode]] = frozenset({"0"})
+BATTERY_LOW_CODES:      Final[frozenset[BatteryCode]] = frozenset({"1", "2"})
+
+# Alert trigger: any battery code in this set fires ALERT_FAULT (byte 1 = "!").
+# Covers all codes below the 30% low threshold.
+ALERT_TRIGGER_BATTERY: Final[frozenset[BatteryCode]] = BATTERY_CRITICAL_CODES | BATTERY_LOW_CODES
 
 ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
     _CPU_BAND_CRITICAL.code,

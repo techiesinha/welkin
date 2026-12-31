@@ -30,13 +30,65 @@ sentinel meaning no writer has run yet, distinct from valid data that is zero.
 
 from __future__ import annotations
 
-from app.constants import TEXT_ENCODING, PACKET_LENGTH, HEALTH_LENGTH, STATUS_LENGTH, PACKET_FIELD_SEP
+import logging
+
+from app.constants import (
+    TEXT_ENCODING, PACKET_LENGTH, HEALTH_LENGTH, STATUS_LENGTH, PACKET_FIELD_SEP,
+    RADIO_DOWN, SOFTWARE_DOWN, GPS_NO_FIX,
+    BATTERY_CRITICAL_CODES, BATTERY_LOW_CODES,
+    CPU_CRITICAL, CPU_HEATING, CPU_LOW,
+)
 from app.readers.config import Config
 from app.readers import health, status
 
+logger = logging.getLogger(__name__)
+
+_last_snapshot: health.HealthSnapshot | None = None
+
+
+def _log_health_changes(prev: health.HealthSnapshot | None, curr: health.HealthSnapshot) -> None:
+    if prev is None or prev.radio != curr.radio:
+        if curr.radio == RADIO_DOWN:
+            logger.warning("health fault: radio DOWN (SDR USB device not detected)")
+        elif prev is not None:
+            logger.info("health recovered: radio UP")
+
+    if prev is None or prev.software != curr.software:
+        if curr.software == SOFTWARE_DOWN:
+            logger.warning("health fault: software DOWN (decoder not running or stats stale)")
+        elif prev is not None:
+            logger.info("health recovered: software UP")
+
+    if prev is None or prev.gps != curr.gps:
+        if curr.gps == GPS_NO_FIX:
+            logger.warning("health fault: GPS no fix (starting up, obstructed sky, or module fault)")
+        elif prev is not None:
+            logger.info("health recovered: GPS locked")
+
+    if prev is None or prev.battery != curr.battery:
+        if curr.battery in BATTERY_CRITICAL_CODES:
+            logger.error("health fault: battery CRITICAL (%s, 0-9%% — below 15%% threshold)", curr.battery)
+        elif curr.battery in BATTERY_LOW_CODES:
+            logger.warning("health fault: battery LOW (%s, 10-29%% — below 30%% threshold)", curr.battery)
+        elif prev is not None and prev.battery in (BATTERY_CRITICAL_CODES | BATTERY_LOW_CODES):
+            logger.info("health recovered: battery above 30%% (%s)", curr.battery)
+
+    if prev is None or prev.cpu != curr.cpu:
+        if curr.cpu == CPU_CRITICAL:
+            logger.error("health fault: CPU CRITICAL (%s, >=80 C — throttling active, shutdown risk)", curr.cpu)
+        elif curr.cpu == CPU_HEATING:
+            logger.warning("health fault: CPU HIGH (%s, 75-79 C — approaching throttle)", curr.cpu)
+        elif curr.cpu == CPU_LOW:
+            logger.warning("health fault: CPU LOW (%s, below 0 C — SD card and RAM at risk)", curr.cpu)
+        elif prev is not None and prev.cpu in {CPU_CRITICAL, CPU_HEATING, CPU_LOW}:
+            logger.info("health recovered: CPU temperature normal (%s)", curr.cpu)
+
 
 def read(cfg: Config) -> bytes:
+    global _last_snapshot
     h = health.snapshot(cfg)
+    _log_health_changes(_last_snapshot, h)
+    _last_snapshot = h
     s = status.read(cfg.status_file)
 
     # Bytes 1-13: Welkin owns entirely
