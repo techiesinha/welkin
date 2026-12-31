@@ -50,7 +50,7 @@ from app.constants import (                                   # noqa: E402
     SERVICE_UUID, AUTH_CHAR, DATA_PULL_CHAR, BT_NETWORK_CHAR,
     USER_DESC_UUID, PACKET_ERROR, PACKET_LENGTH,
     BT_PAN_CMD_UP, BT_PAN_CMD_LOGOUT,
-    BT_NETWORK_ENABLE_VALUE,
+    BT_NETWORK_ENABLE_VALUE, BLE_WRITE_MAX,
 )
 from common.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL, AUTH_HINT  # noqa: E402
 from app.readers.config import Config, load as load_config  # noqa: E402
@@ -824,6 +824,9 @@ def _setup_logging(cfg: Config) -> None:
 # --------------------------------------------------------------------
 
 def _gatt_auth_write(value: list, options: dict) -> None:
+    if len(value) > BLE_WRITE_MAX:
+        logger.warning("auth write: oversized payload (%d bytes, max %d) — ignoring", len(value), BLE_WRITE_MAX)
+        return
     device_addr = normalize_device_identifier(options.get("device", ""))
     if not MAC_RE.match(device_addr):
         _security_logger.warning(
@@ -953,6 +956,9 @@ def _setup_disconnect_watcher(bus: Any) -> None:
 
 
 def _gatt_enable_bt_network_write(value: list, options: dict) -> None:
+    if len(value) > BLE_WRITE_MAX:
+        logger.warning("enable-bt-network write: oversized payload (%d bytes, max %d) — ignoring", len(value), BLE_WRITE_MAX)
+        return
     written = bytes(value).decode(TEXT_ENCODING, errors="replace").strip()
     if written != BT_NETWORK_ENABLE_VALUE:
         logger.debug(
