@@ -32,8 +32,8 @@ CHAR_ADMIN_SSH:      Final[str] = "Enable SSH: write 'connect' (admin only)"
 # AUTH_OK_ADMIN is a format string; call .format(ip=...) at the call site.
 # ---------------------------------------------------------------------------
 
-AUTH_OK:       Final[str] = "OK"
-AUTH_OK_ADMIN: Final[str] = "OK {ip}"   # .format(ip=...) at call site
+AUTH_OK:       Final[str] = "OK>2"          # viewer: hint to read characteristic 2 (Station Status)
+AUTH_OK_ADMIN: Final[str] = "OK {ip}>3"   # admin: hint to write 'connect' to characteristic 3 (Enable SSH); .format(ip=...) at call site
 AUTH_FAIL:     Final[str] = "FAIL"
 AUTH_HINT:     Final[str] = "1=Auth 2=Data 3=SSH"  # read before auth
 
