@@ -135,6 +135,10 @@ def _get_paired_devices(cfg: Config) -> set[str]:
 
 # Polling interval while waiting for the phone to pair from Bluetooth Settings.
 _BT_PAIR_POLL_S = 1
+# After passkey confirmation, pairing takes a few more seconds to complete (key exchange,
+# SDP update, BlueZ device-object update). Extend the deadline by this much after the
+# first confirmed passkey so the detection loop doesn't expire mid-handshake.
+_PAIRING_CONFIRM_GRACE_S = 15
 
 # How long to wait for BlueZ to register org.bluez.Network1 on the device object
 # after pairing. BlueZ processes SDP records asynchronously; Network1 (provided
@@ -154,8 +158,13 @@ class _PairingAgent(dbus.service.Object):
 
     Registered via D-Bus for the duration of _bt_session so that BR/EDR SSP
     Numeric Comparison pairings succeed without manual intervention.
-    RequestConfirmation auto-accepts; all other methods are no-ops or stubs.
+    RequestConfirmation auto-accepts and signals confirmed; all other methods
+    are no-ops or stubs.
     """
+
+    def __init__(self, bus: dbus.Bus, path: str, confirmed: threading.Event) -> None:
+        super().__init__(bus, path)
+        self._confirmed = confirmed
 
     @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
     def RequestConfirmation(self, device: str, passkey: int) -> None:
@@ -163,6 +172,7 @@ class _PairingAgent(dbus.service.Object):
             "_bt_session: passkey confirmation for %s passkey=%06d — auto-accepting",
             device, int(passkey),
         )
+        self._confirmed.set()
 
     @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="s")
     def RequestPinCode(self, device: str) -> str:
@@ -212,7 +222,8 @@ def _bt_session(cfg: Config) -> str:
     bus = dbus.SystemBus()
     mainloop = GLib.MainLoop()
 
-    agent = _PairingAgent(bus, _AGENT_PATH)
+    _pairing_confirmed: threading.Event = threading.Event()
+    agent = _PairingAgent(bus, _AGENT_PATH, _pairing_confirmed)
     mgr = dbus.Interface(
         bus.get_object("org.bluez", "/org/bluez"),
         "org.bluez.AgentManager1",
@@ -231,6 +242,7 @@ def _bt_session(cfg: Config) -> str:
         )
 
         deadline = time.monotonic() + cfg.bt_pair_timeout
+        _deadline_extended = False
         new_mac = ""
         while time.monotonic() < deadline:
             current = _get_paired_devices(cfg)
@@ -239,6 +251,18 @@ def _bt_session(cfg: Config) -> str:
                 new_mac = next(iter(new_devices))
                 logger.info("_bt_session: BR/EDR pairing from %s — continuing", new_mac)
                 break
+            # Passkey confirmed means SSP handshake is in progress — BlueZ still
+            # needs a few seconds to finalise pairing and add the device to the
+            # paired list. Extend the deadline once so we don't expire mid-handshake.
+            if _pairing_confirmed.is_set() and not _deadline_extended:
+                extended = time.monotonic() + _PAIRING_CONFIRM_GRACE_S
+                if extended > deadline:
+                    logger.info(
+                        "_bt_session: passkey confirmed — extending wait by %ds for pairing to complete",
+                        _PAIRING_CONFIRM_GRACE_S,
+                    )
+                    deadline = extended
+                    _deadline_extended = True
             time.sleep(_BT_PAIR_POLL_S)
 
         if not new_mac:
