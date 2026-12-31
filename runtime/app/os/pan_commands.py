@@ -13,6 +13,7 @@ import logging
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from subprocess import run, Popen, PIPE, DEVNULL, CalledProcessError, TimeoutExpired
@@ -131,6 +132,26 @@ def _get_paired_devices(cfg: Config) -> set[str]:
 _BT_PAIR_POLL_S = 1
 
 
+def _bt_agent_confirm(proc: Popen) -> None:
+    """Read the agent proc's stdout and respond yes to any passkey confirmation.
+
+    Runs in a daemon thread so the main loop is never blocked waiting to respond.
+    Without this, the Pi never answers the RequestConfirmation DBus call and
+    pairing times out even though the user confirmed on their phone.
+    """
+    try:
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            if b"yes/no" in line.lower():
+                try:
+                    proc.stdin.write(b"yes\n")
+                    proc.stdin.flush()
+                except OSError:
+                    break
+    except Exception:
+        pass
+
+
 def _bt_session(cfg: Config) -> str:
     """Register NoInputNoOutput agent, wait for phone to pair, return BR/EDR MAC.
 
@@ -152,7 +173,7 @@ def _bt_session(cfg: Config) -> str:
     try:
         agent_proc = Popen(
             ["bluetoothctl"],
-            stdin=PIPE, stdout=DEVNULL, stderr=DEVNULL,
+            stdin=PIPE, stdout=PIPE, stderr=DEVNULL,
             env=_LC_ENV,
         )
         # 'agent off' unregisters the agent bluetoothctl auto-registers at
@@ -161,6 +182,13 @@ def _bt_session(cfg: Config) -> str:
         agent_proc.stdin.write(b"agent off\nagent NoInputNoOutput\ndefault-agent\n")
         agent_proc.stdin.flush()
         time.sleep(0.5)   # allow D-Bus agent registration
+
+        # Thread reads stdout and immediately answers any passkey confirmation
+        # prompt. Without this, the Pi never responds to RequestConfirmation
+        # and pairing times out even after the user confirms on their phone.
+        threading.Thread(
+            target=_bt_agent_confirm, args=(agent_proc,), daemon=True,
+        ).start()
 
         logger.info(
             "_bt_session: Pi is discoverable — open phone Bluetooth Settings "
@@ -177,13 +205,6 @@ def _bt_session(cfg: Config) -> str:
                 new_mac = next(iter(new_devices))
                 logger.info("_bt_session: BR/EDR pairing from %s — continuing", new_mac)
                 break
-            # Respond to any pending RequestConfirmation prompt from the agent.
-            # If no prompt is waiting, bluetoothctl ignores the unrecognized input.
-            try:
-                agent_proc.stdin.write(b"yes\n")
-                agent_proc.stdin.flush()
-            except OSError:
-                pass
             time.sleep(_BT_PAIR_POLL_S)
 
         if not new_mac:
