@@ -63,10 +63,21 @@ _BLE_ACCOUNT_MAX_LEN=7
 _BLE_ACCOUNT_RE="^[a-z][a-z0-9_-]{0,$(( _BLE_ACCOUNT_MAX_LEN - 1 ))}$"
 _SSH_ACCOUNT_RE='^[a-z][a-z0-9_-]{0,31}$'
 
+_GROUP_ADMIN="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_admin'])" "${_COMMON_CFG}")"
+_existing_admin="$(getent group "$_GROUP_ADMIN" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | grep -v '^$' | head -1)"
+
 BLE_ACCOUNT="${1:-}"
 SSH_ACCOUNT="${2:-}"
 if [[ -z "$BLE_ACCOUNT" ]]; then
-    read -r -p "Create admin BLE account name (a-z/0-9/_/-, starts with a letter, max ${_BLE_ACCOUNT_MAX_LEN} chars): " BLE_ACCOUNT
+    if [[ -n "$_existing_admin" ]]; then
+        BLE_ACCOUNT="$_existing_admin"
+        echo "Admin BLE account already exists: ${BLE_ACCOUNT}"
+    else
+        read -r -p "Create admin BLE account name (a-z/0-9/_/-, starts with a letter, max ${_BLE_ACCOUNT_MAX_LEN} chars): " BLE_ACCOUNT
+    fi
+elif [[ -n "$_existing_admin" && "$BLE_ACCOUNT" != "$_existing_admin" ]]; then
+    echo "setup.sh: admin account '${_existing_admin}' already exists — cannot create a second admin '${BLE_ACCOUNT}'. To replace: run 'sudo welkin remove ${_existing_admin}' first." >&2
+    exit 1
 fi
 if [[ -z "$SSH_ACCOUNT" ]]; then
     # Auto-detect from $SUDO_USER — set by sudo to whoever invoked it; always correct.
@@ -121,7 +132,6 @@ ansible-playbook -i localhost, -c local "$SCRIPT_DIR/provision.yml" \
 # Account creation runs here, not inside Ansible — passwd on Debian reads
 # from /dev/tty and needs a real terminal, which setup.sh has but Ansible's
 # command module does not provide.
-_GROUP_ADMIN="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_admin'])" "${_COMMON_CFG}")"
 if id -nG "$BLE_ACCOUNT" 2>/dev/null | tr ' ' '\n' | grep -qx "$_GROUP_ADMIN"; then
     echo "BLE admin account ${BLE_ACCOUNT} already exists — skipping."
 else
