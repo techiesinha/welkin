@@ -111,6 +111,20 @@
       register: _ip_route
       changed_when: false
 
+    - name: Check target static IP is not already in use
+      ansible.builtin.command: >
+        ping -c 1 -W 1 {{ setup_static_ip.split('/')[0] }}
+      register: _ping_check
+      changed_when: false
+      failed_when: false
+
+    - name: Fail if target static IP is already taken
+      ansible.builtin.fail:
+        msg: >
+          {{ setup_static_ip.split('/')[0] }} is already in use on this
+          network. Change setup_static_ip in setup/config.yml to a free address and re-run.
+      when: _ping_check.rc == 0
+
     - name: Set static IP on active connection
       ansible.builtin.command: >
         nmcli con modify "{{ (_nm_cons.stdout_lines
