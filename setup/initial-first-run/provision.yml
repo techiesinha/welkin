@@ -95,9 +95,10 @@
     # Static IP for setup-phase SSH (temporary network, disabled at end
     # of setup by disable-wifi-ethernet.sh). Set setup_static_ip in
     # setup/config.yml to your preferred address in your home subnet.
-    # Gateway is auto-detected from the Pi's current DHCP route so no
-    # manual config is needed for it. The SSH session will drop briefly
-    # when the IP changes -- reconnect at setup_static_ip.
+    # Gateway is auto-detected from the Pi's current DHCP route.
+    # On first run: SSH session drops when the IP changes -- watch for
+    # the "SSH static IP:" line above the drop and reconnect there.
+    # On re-runs: already static, entire block is skipped as a no-op.
     # ------------------------------------------------------------------
     - name: Find the active non-loopback NetworkManager connection
       ansible.builtin.command: >
@@ -105,11 +106,22 @@
       register: _nm_cons
       changed_when: false
 
+    - name: Check if connection already has a static IP configured
+      ansible.builtin.command: >
+        nmcli -t -f ipv4.method con show
+        "{{ (_nm_cons.stdout_lines
+          | select('search', ':(?!lo)[^:]+:activated')
+          | first).split(':')[0] }}"
+      register: _nm_method
+      changed_when: false
+      when: _nm_cons.stdout_lines | select('search', ':(?!lo)[^:]+:activated') | list | length > 0
+
     - name: Detect current default gateway from routing table
       ansible.builtin.command: >
         ip route show default
       register: _ip_route
       changed_when: false
+      when: _nm_method.stdout is not search('manual')
 
     - name: Find a free IP (try setup_static_ip first, then .+1 through .+9)
       ansible.builtin.shell: |
@@ -126,17 +138,21 @@
         echo "NONE"
       register: _free_ip
       changed_when: false
+      when: _nm_method.stdout is not search('manual')
 
     - name: Fail if no free IP found in range
       ansible.builtin.fail:
         msg: >
           No free IP found in range {{ setup_static_ip.split('/')[0] }} to
           +9. Change setup_static_ip in setup/config.yml to a free address and re-run.
-      when: _free_ip.stdout == "NONE"
+      when:
+        - _nm_method.stdout is not search('manual')
+        - _free_ip.stdout == "NONE"
 
-    - name: Show chosen static IP
+    - name: Show chosen static IP -- SSH will reconnect here after this step
       ansible.builtin.debug:
-        msg: "SSH static IP: {{ _free_ip.stdout }} -- reconnect here after this task completes"
+        msg: ">>> SSH static IP assigned: {{ _free_ip.stdout }} <<< Reconnect here after the session drops"
+      when: _nm_method.stdout is not search('manual')
 
     - name: Set static IP on active connection
       ansible.builtin.command: >
@@ -148,6 +164,7 @@
         ipv4.gateway "{{ _ip_route.stdout.split()[2] }}"
         ipv4.dns "{{ _ip_route.stdout.split()[2] }}"
       when:
+        - _nm_method.stdout is not search('manual')
         - _nm_cons.stdout_lines | select('search', ':(?!lo)[^:]+:activated') | list | length > 0
         - _ip_route.stdout | length > 0
 
@@ -157,6 +174,7 @@
           | select('search', ':(?!lo)[^:]+:activated')
           | first).split(':')[0] }}"
       when:
+        - _nm_method.stdout is not search('manual')
         - _nm_cons.stdout_lines | select('search', ':(?!lo)[^:]+:activated') | list | length > 0
         - _ip_route.stdout | length > 0
 
