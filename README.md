@@ -166,12 +166,21 @@ disabled.**
 
 ### BLE verification (before the final `yes`)
 
+In nRF Connect, each characteristic shows its label when you expand it — look for the
+text under **Descriptors** (the 0x2901 User Description). Use these labels to identify
+which characteristic is which:
+
+| Label | What to do |
+|---|---|
+| `Authenticate: write user:pass, read OK/FAIL` | Write credentials, read result |
+| `Station Status: read [!]RSG bat cpu uptime aircraft max_km` | Read the 20-byte health packet |
+| `Enable SSH: write 'connect' (admin only)` | Write `connect` to open BT PAN |
+
 While `welkin setup` is waiting at the verification prompt:
 
 1. Open **nRF Connect** > Scanner tab > start scanning > look for **WELKIN_XXXXX**
 2. Tap **Connect**
-3. Expand the custom GATT service > find the **`auth`** characteristic (Write flag;
-   do not use the `enable-bt-network` characteristic)
+3. Expand the custom GATT service > find the characteristic labelled **`Authenticate: write user:pass, read OK/FAIL`**
 4. Tap the write (upload arrow) icon > set the value type to **UTF-8** >
    enter `<ble-account>:<password>` (the account name and password you just set)
 5. Send the write. If authentication succeeds, it completes without error.
@@ -296,9 +305,11 @@ The time window these numbers cover (e.g. past hour, running total) depends on w
 ## How access works
 
 1. Open **nRF Connect** on your phone, connect to **WELKIN_XXXXX**, find the
-   `auth` characteristic, and write `username:password` (UTF-8). PAM authenticates;
-   role (admin or viewer) is read from Linux group membership.
-2. Admin only: write `connect` to the `enable-bt-network` characteristic. The Pi
+   characteristic labelled **`Authenticate: write user:pass, read OK/FAIL`**, and
+   write `username:password` (UTF-8). PAM authenticates; role (admin or viewer) is
+   read from Linux group membership.
+2. Admin only: find the characteristic labelled **`Enable SSH: write 'connect' (admin only)`**
+   and write `connect` to it. The Pi
    pairs your phone, opens an SSH firewall rule on the BT interface, and stops
    the BLE service.
 3. SSH into the Pi over Bluetooth PAN using any standard SSH client:

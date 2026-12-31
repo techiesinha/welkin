@@ -52,9 +52,10 @@ Cutting ordinary networking now. Your SSH session will disconnect — that is no
 
 To reconnect after this:
   1. Open nRF Connect -> connect to WELKIN_XXXXX
-  2. Write <ble-account>:<password> to the auth characteristic (UTF-8)
-  3. Write 'connect' to the enable-bt-network characteristic
-  4. SSH in: ssh <ssh-account>@welkin.local
+  2. Expand a characteristic -> look under Descriptors for the label to identify it
+  3. Find 'Authenticate: write user:pass, read OK/FAIL' -> write <ble-account>:<password> (UTF-8)
+  4. Find 'Enable SSH: write connect (admin only)' -> write 'connect' (UTF-8)
+  5. SSH in: ssh <ssh-account>@welkin.local
 
 EOF
 sleep 2
