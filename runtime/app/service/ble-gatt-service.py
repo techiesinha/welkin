@@ -1052,7 +1052,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         flags=["read"],
     )
 
-    # BT Network: write '1' (admin only) to open SSH over classic BT PAN. Value is ignored.
+    # BT Network: write 'connect' (admin only) to open SSH over classic BT PAN. Value is ignored.
     _ble_peripheral.add_characteristic(
         srv_id=_BLE_SVC_ID, chr_id=_CHR_BT_NET_ID, uuid=BT_NETWORK_CHAR.uuid,
         value=[], notifying=False,
