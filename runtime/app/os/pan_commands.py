@@ -11,6 +11,8 @@ from __future__ import annotations
 
 import logging
 import os
+import pty
+import select
 import sys
 import tempfile
 import threading
@@ -132,24 +134,29 @@ def _get_paired_devices(cfg: Config) -> set[str]:
 _BT_PAIR_POLL_S = 1
 
 
-def _bt_agent_confirm(proc: Popen) -> None:
-    """Read the agent proc's stdout and respond yes to any passkey confirmation.
+def _bt_agent_confirm_pty(master_fd: int) -> None:
+    """Read from PTY master and respond yes to any passkey confirmation prompt.
 
-    Runs in a daemon thread so the main loop is never blocked waiting to respond.
-    Without this, the Pi never answers the RequestConfirmation DBus call and
-    pairing times out even though the user confirmed on their phone.
+    Must use a PTY (not a plain pipe): the passkey prompt has no trailing
+    newline, so a block-buffered pipe never delivers it to the reader until
+    the buffer fills. A PTY forces line-discipline mode on bluetoothctl's
+    stdio, so each write (including the prompt) arrives immediately.
     """
-    try:
-        assert proc.stdout is not None
-        for line in proc.stdout:
-            if b"yes/no" in line.lower():
-                try:
-                    proc.stdin.write(b"yes\n")
-                    proc.stdin.flush()
-                except OSError:
-                    break
-    except Exception:
-        pass
+    buf = b""
+    while True:
+        try:
+            r, _, _ = select.select([master_fd], [], [], 1.0)
+            if not r:
+                continue
+            chunk = os.read(master_fd, 512)
+            if not chunk:
+                break
+            buf += chunk
+            if b"yes/no" in buf.lower():
+                os.write(master_fd, b"yes\n")
+                buf = b""
+        except OSError:
+            break
 
 
 def _bt_session(cfg: Config) -> str:
@@ -170,24 +177,29 @@ def _bt_session(cfg: Config) -> str:
     """
     existing = _get_paired_devices(cfg)
     agent_proc: Popen | None = None
+    master_fd = _FD_CLOSED
     try:
-        agent_proc = Popen(
-            ["bluetoothctl"],
-            stdin=PIPE, stdout=PIPE, stderr=DEVNULL,
-            env=_LC_ENV,
-        )
+        master_fd, slave_fd = pty.openpty()
+        try:
+            agent_proc = Popen(
+                ["bluetoothctl"],
+                stdin=slave_fd, stdout=slave_fd, stderr=DEVNULL,
+                close_fds=True, env=_LC_ENV,
+            )
+        finally:
+            os.close(slave_fd)   # parent uses master_fd only; slave belongs to child
+
         # 'agent off' unregisters the agent bluetoothctl auto-registers at
         # startup; without it, 'agent NoInputNoOutput' fails with "Agent is
         # already registered" and the wrong auto-agent stays as default.
-        agent_proc.stdin.write(b"agent off\nagent NoInputNoOutput\ndefault-agent\n")
-        agent_proc.stdin.flush()
+        os.write(master_fd, b"agent off\nagent NoInputNoOutput\ndefault-agent\n")
         time.sleep(0.5)   # allow D-Bus agent registration
 
-        # Thread reads stdout and immediately answers any passkey confirmation
-        # prompt. Without this, the Pi never responds to RequestConfirmation
-        # and pairing times out even after the user confirms on their phone.
+        # Thread reads PTY output and immediately answers any passkey prompt.
+        # PTY is required (not a plain pipe): the prompt has no trailing newline,
+        # so a block-buffered pipe never delivers it until the buffer fills.
         threading.Thread(
-            target=_bt_agent_confirm, args=(agent_proc,), daemon=True,
+            target=_bt_agent_confirm_pty, args=(master_fd,), daemon=True,
         ).start()
 
         logger.info(
@@ -217,17 +229,22 @@ def _bt_session(cfg: Config) -> str:
         return new_mac
 
     finally:
-        if agent_proc is not None:
+        if master_fd != _FD_CLOSED:
             try:
-                agent_proc.stdin.write(b"quit\n")
-                agent_proc.stdin.flush()
+                os.write(master_fd, b"quit\n")
             except OSError:
                 pass
+        if agent_proc is not None:
             try:
                 agent_proc.wait(timeout=5)
             except TimeoutExpired:
                 agent_proc.kill()
                 agent_proc.wait()
+        if master_fd != _FD_CLOSED:
+            try:
+                os.close(master_fd)
+            except OSError:
+                pass
 
 
 def _nmcli(cfg: Config, *args: str, timeout: int,
