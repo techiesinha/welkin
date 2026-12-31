@@ -13,8 +13,9 @@ import logging
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
-from subprocess import run, DEVNULL, CalledProcessError, TimeoutExpired
+from subprocess import run, Popen, PIPE, DEVNULL, CalledProcessError, TimeoutExpired
 
 from app.readers.config import Config
 from app.constants import TEXT_ENCODING, MAC_RE
@@ -105,24 +106,53 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
         raise
 
 
-def _bt_session(cfg: Config, *commands: str, timeout: int) -> None:
-    """Run multiple bluetoothctl commands in one interactive session.
+def _bt_session(cfg: Config, addr: str) -> None:
+    """Pair and trust addr using a persistent NoInputNoOutput agent.
 
-    Used for the pair+trust sequence: the NoInputNoOutput agent registered
-    in step 1 must stay active for step 2 (pair). Separate _bt() calls each
-    spawn a new process, so the agent from one call never survives to the next.
-    Piping all commands through a single stdin session keeps the agent alive.
-    Failures are logged as warnings — pair may time out after completing, and
-    trust failure is non-fatal (connect proceeds anyway).
+    bluetoothctl's agent is process-scoped — it disappears when the process
+    exits. In interactive mode 'pair <addr>' is non-blocking: it fires the
+    D-Bus Pair call and returns to the prompt immediately while the handshake
+    runs asynchronously. If we also send 'quit' in the same stdin pipe, the
+    process (and its agent) exits before the handshake completes, and BlueZ
+    falls back to PIN-based pairing.
+
+    Fix: keep a background bluetoothctl alive (stdin pipe not closed) so the
+    NoInputNoOutput agent stays registered on D-Bus throughout the pair call.
+    The foreground 'bluetoothctl pair <addr>' subcommand runs blocking and
+    returns only when pairing is done. BlueZ uses the existing default agent
+    (NoInputNoOutput → Just Works → no PIN dialog on phone).
     """
-    cmd_input = "\n".join(commands) + "\nquit\n"
+    agent_proc: Popen | None = None
     try:
-        run(["bluetoothctl"], input=cmd_input.encode(TEXT_ENCODING),
-            timeout=timeout, check=True,
-            stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
+        agent_proc = Popen(
+            ["bluetoothctl"],
+            stdin=PIPE, stdout=DEVNULL, stderr=DEVNULL,
+            env=_LC_ENV,
+        )
+        agent_proc.stdin.write(b"agent NoInputNoOutput\ndefault-agent\n")
+        agent_proc.stdin.flush()
+        time.sleep(0.5)   # allow D-Bus agent registration before initiating pair
+
+        _bt(cfg, "pair",  addr, timeout=cfg.bt_pair_timeout)
+        _bt(cfg, "trust", addr, timeout=cfg.bt_trust_timeout)
+
     except (CalledProcessError, TimeoutExpired, FileNotFoundError) as exc:
-        logger.warning("_bt_session: bluetoothctl session returned non-zero or timed out (%s)"
-                       " — device may already be paired or pairing completed before timeout", exc)
+        logger.warning(
+            "_bt_session: pair/trust failed (%s) — device may already be paired "
+            "or timeout fired after completion", exc,
+        )
+    finally:
+        if agent_proc is not None:
+            try:
+                agent_proc.stdin.write(b"quit\n")
+                agent_proc.stdin.flush()
+            except OSError:
+                pass
+            try:
+                agent_proc.wait(timeout=5)
+            except TimeoutExpired:
+                agent_proc.kill()
+                agent_proc.wait()
 
 
 def _nmcli(cfg: Config, *args: str, timeout: int,
@@ -342,14 +372,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
         # the agent registered in one call does not survive to the next. Without
         # NoInputNoOutput, BlueZ falls back to numeric comparison (PIN dialog on
         # phone). With it, SSP uses Just Works — automatic, no PIN required.
-        _bt_session(
-            cfg,
-            "agent NoInputNoOutput",
-            "default-agent",
-            f"pair {addr}",
-            f"trust {addr}",
-            timeout=cfg.bt_pair_timeout + cfg.bt_trust_timeout,
-        )
+        _bt_session(cfg, addr)
         # Set _bt_paired/_bt_trusted regardless of session outcome: the device may
         # already be paired/trusted from a prior session, or the timeout fired after
         # completion. remove/untrust are idempotent — erring on the side of cleanup.
