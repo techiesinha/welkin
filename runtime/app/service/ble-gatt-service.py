@@ -994,8 +994,13 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         logger.critical("%s: no Bluetooth adapter found (powered? BlueZ running?)", BLE_SERVICE)
         sys.exit(1)
 
+    bt_adapter = adapters[0]
+    if not bt_adapter.powered:
+        logger.info("%s: Bluetooth adapter not powered — powering on (clears rfkill soft-block)", BLE_SERVICE)
+        bt_adapter.powered = True
+
     global _ble_peripheral, _health_worker
-    _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
+    _ble_peripheral = peripheral.Peripheral(bt_adapter.address, local_name=local_name)
 
     _health_worker = _HealthWorker(_cfg)
     _health_worker.start()
