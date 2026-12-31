@@ -49,15 +49,17 @@ _LC_ENV: dict[str, str] = {
 }
 
 # ---- session state file keys and format ----
-# _STATE_FILENAME must match STATE_FILE in the NM dispatcher hook written by provision.yml.
 _STATE_FILENAME = "pan-state"
 _KEY_ADDR       = "addr"
-_KEY_CONN       = "conn"
 _KEY_IFACE      = "iface"
 _STATE_KV_SEP   = "="   # key=value separator in the pan-state file
 
 # ---- MAC address formatting ----
-_MAC_SEP = ":"   # standard MAC octet separator; stripped when building nmcli connection names
+_MAC_SEP = ":"   # standard MAC octet separator
+
+# ---- ip command timeout ----
+# ip addr/link operate on the kernel's network stack — no network round-trip.
+_IP_CMD_TIMEOUT = 5
 
 # ---- bluetoothctl 'devices Paired' output format ----
 # Expected: "Device AA:BB:CC:DD:EE:FF Name" per line (BlueZ 5.x).
@@ -93,8 +95,6 @@ def _die(msg: str) -> None:
     sys.exit(1)
 
 
-def _conn_name(prefix: str, addr: str) -> str:
-    return f"{prefix}-{addr.replace(_MAC_SEP, '')}"
 
 
 def _bt(cfg: Config, *args: str, timeout: int | None = None,
@@ -257,54 +257,6 @@ def _bt_session(cfg: Config) -> str:
         mainloop.quit()
 
 
-def _nmcli(cfg: Config, *args: str, timeout: int,
-           check: bool = True, ignore_errors: bool = False) -> str:
-    """Run an nmcli command. Returns stdout text. ignore_errors suppresses
-    exceptions and returns empty string on failure.
-
-    timeout is required: nmcli_up_timeout and nmcli_down_timeout differ
-    significantly and the wrong default would silently under/over-wait.
-    Always pass the appropriate cfg timeout explicitly.
-    """
-    try:
-        result = run(["nmcli", *args], timeout=timeout, check=check,
-                     capture_output=True, text=True, encoding=TEXT_ENCODING,
-                     env=_LC_ENV)
-        return result.stdout
-    except CalledProcessError as exc:
-        if ignore_errors:
-            return ""
-        stderr = (exc.stderr or "").strip()
-        if stderr:
-            logger.error("nmcli %s: exit %d — %s", " ".join(args[:3]), exc.returncode, stderr)
-        raise
-    except (TimeoutExpired, FileNotFoundError):
-        if ignore_errors:
-            return ""
-        raise
-
-
-def _lookup_iface(cfg: Config, conn: str) -> str:
-    """Return the network interface bound to an nmcli connection, or ''.
-
-    Uses GENERAL.IP-IFACE (the actual bnep/pan0 interface) rather than
-    GENERAL.DEVICES, which for PANU connections returns the remote device
-    MAC address instead of an interface name.
-    """
-    output = _nmcli(cfg, "-g", "GENERAL.IP-IFACE", "connection", "show", conn,
-                    timeout=cfg.nmcli_down_timeout, ignore_errors=True)
-    iface = output.splitlines()[0].strip() if output.strip() else ""
-    if iface and not MAC_RE.match(iface):
-        return iface
-    # Fallback: NM returned a MAC or empty — scan /sys/class/net for a bnep
-    # interface (created by BlueZ when a PANU connection comes up).
-    try:
-        for entry in sorted(Path("/sys/class/net").iterdir()):
-            if entry.name.startswith("bnep"):
-                return entry.name
-    except Exception:
-        pass
-    return ""
 
 
 def _state_file(cfg: Config) -> Path:
@@ -411,10 +363,6 @@ def _reject_unexpected_pairings(cfg: Config, expected: str) -> None:
         )
 
 
-# Bridge interface name NetworkManager creates for the BT NAP server.
-# Must be passed explicitly to 'nmcli connection add' — NAP type rejects ifname '*'.
-_BT_NAP_IFACE = "pan0"
-
 _IPTABLES = "/usr/sbin/iptables"
 
 
@@ -460,17 +408,25 @@ def _iptables_close(iface: str, port: int) -> None:
 # Commands
 # ---------------------------------------------------------------------------
 
+def _bluez_network(bt_mac: str) -> dbus.Interface:
+    """Return the org.bluez.Network1 interface for the paired phone device."""
+    device_path = "/org/bluez/hci0/dev_" + bt_mac.replace(_MAC_SEP, "_")
+    return dbus.Interface(
+        dbus.SystemBus().get_object("org.bluez", device_path),
+        "org.bluez.Network1",
+    )
+
+
 def cmd_up(cfg: Config, addr: str) -> None:
     # addr: BLE MAC for audit logging only — it is a Resolvable Private Address
     # (RPA) on iOS/Android and unrelated to the phone's Classic BT MAC.
     # bt_mac: the real BR/EDR MAC, obtained after the phone pairs from its
-    # Bluetooth Settings. Used for all BT/nmcli/state-file operations.
+    # Bluetooth Settings. Used for all BT operations.
     sf   = _state_file(cfg)
 
     active_addr = _read_state_value(_KEY_ADDR, sf)
     if active_addr:
         # Stale state from a prior session that did not clean up (e.g. power loss).
-        # BLE MAC (addr) ≠ BR/EDR MAC (active_addr), so compare presence only.
         logger.warning(
             "up: stale pan-state for %s found — attempting cleanup before accepting BLE addr=%s",
             active_addr, addr,
@@ -480,15 +436,15 @@ def cmd_up(cfg: Config, addr: str) -> None:
             logger.error("up: stale session cleanup failed — refusing BLE addr=%s", addr)
             _die("BT already active and cleanup failed — only 1 connection at a time")
 
-    bt_mac: str                   = ""    # BR/EDR MAC; set after _bt_session
-    conn:   str                   = ""    # nmcli connection name; derived from bt_mac
-    _bt_paired                    = False
-    _bt_trusted                   = False
-    _iptables_ssh_rule_added      = False
-    _iptables_decoder_rule_added  = False
-    _iface: str                   = ""
-    _explicit_teardown            = False
-    _ble_stopped                  = False
+    bt_mac: str                  = ""
+    _bt_paired                   = False
+    _bt_trusted                  = False
+    _pan_connected               = False
+    _iptables_ssh_rule_added     = False
+    _iptables_decoder_rule_added = False
+    _iface: str                  = ""
+    _explicit_teardown           = False
+    _ble_stopped                 = False
 
     try:
         _bt(cfg, "power", "on")
@@ -501,12 +457,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
         _bt(cfg, "pairable",    "on")
         _bt(cfg, "discoverable", "on")
 
-        # Pi is now discoverable. Phone must pair from Bluetooth Settings.
-        # _bt_session registers NoInputNoOutput agent (Just Works SSP, no PIN),
-        # waits for the phone to initiate BR/EDR pairing, and returns the real
-        # BR/EDR MAC. The BLE MAC (addr) cannot be used here — it is an RPA.
         bt_mac = _bt_session(cfg)
-        conn   = _conn_name(cfg.pan_conn_prefix, bt_mac)
         _bt_paired = True
         _bt_trusted = True
 
@@ -515,43 +466,26 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
         _reject_unexpected_pairings(cfg, bt_mac)
 
-        # Pi is a PANU client connecting to the phone's NAP (Personal Hotspot).
-        # pan_static_ip must be in the phone's BT PAN subnet:
-        #   iOS Personal Hotspot: 172.20.10.0/28 → use 172.20.10.2/28
-        #   Android tethering:    192.168.44.0/24 → use 192.168.44.44/24
-        # The admin SSHes from their phone to this static IP.
-        # Delete any stale connection profile from a prior failed session before
-        # creating a fresh one — avoids nmcli refusing to add an already-named profile.
-        _nmcli(cfg, "connection", "delete", conn,
-               timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+        # Connect to phone's BT tethering NAP using the BlueZ Network1 D-Bus API.
+        # Network1.Connect("nap") initiates a PANU session to the phone's NAP and
+        # returns the bnep interface name BlueZ created (e.g. "bnep0").
+        # NetworkManager is not involved — it doesn't manage the BT adapter for PAN.
+        # pan_static_ip must be in the phone's BT tethering subnet:
+        #   Android tethering: 192.168.44.0/24 → 192.168.44.44/24
+        #   iOS Personal Hotspot: 172.20.10.0/28 → 172.20.10.2/28
         try:
-            add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
-                   "bluetooth.type", "panu", "bluetooth.bdaddr", bt_mac,
-                   "con-name", conn,
-                   "ipv4.method", "manual",
-                   "ipv4.addresses", cfg.pan_static_ip,
-                   timeout=cfg.nmcli_up_timeout)
-        except CalledProcessError as exc:
+            _iface = str(_bluez_network(bt_mac).Connect("nap"))
+        except dbus.DBusException as exc:
             raise RuntimeError(
-                f"up: nmcli connection add failed for {bt_mac} (exit {exc.returncode})"
+                f"up: BlueZ Network1.Connect(nap) failed for {bt_mac}: {exc}"
             ) from exc
-        if not add_out.strip():
-            logger.warning(
-                "up: nmcli connection add returned empty output for %s — "
-                "proceeding to 'connection up'", bt_mac,
-            )
-        _nmcli(cfg, "connection", "up", conn, timeout=cfg.nmcli_up_timeout)
+        _pan_connected = True
+        logger.info("up: BT PAN connected on %s — configuring IP %s", _iface, cfg.pan_static_ip)
 
-        _iface = _lookup_iface(cfg, conn)
-        if not _iface:
-            logger.error(
-                "up: FAILED to determine network interface for '%s' — "
-                "tearing back down (fail safe: never leave SSH reachable "
-                "without a known, lockable interface)", conn,
-            )
-            _explicit_teardown = True
-            cmd_down(cfg, bt_mac, restart_ble=False)
-            _die(f"no PAN interface found for {bt_mac} — torn back down")
+        run(["ip", "addr", "add", cfg.pan_static_ip, "dev", _iface],
+            check=True, timeout=_IP_CMD_TIMEOUT, stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
+        run(["ip", "link", "set", _iface, "up"],
+            check=True, timeout=_IP_CMD_TIMEOUT, stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
 
         if not _iptables_open(_iface, cfg.ssh_port):
             logger.error(
@@ -590,25 +524,31 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
         _write_state_atomically(sf,
             f"{_KEY_ADDR}{_STATE_KV_SEP}{bt_mac}\n"
-            f"{_KEY_CONN}{_STATE_KV_SEP}{conn}\n"
             f"{_KEY_IFACE}{_STATE_KV_SEP}{_iface}\n")
 
         logger.info(
-            "up: PAN connected to %s (ble_addr=%s, nmcli '%s', iface '%s') — SSH opened on %s, BLE stopped",
-            bt_mac, addr, conn, _iface, _iface,
+            "up: PAN connected to %s (ble_addr=%s, iface '%s', ip %s) — SSH opened on %s, BLE stopped",
+            bt_mac, addr, _iface, cfg.pan_static_ip, _iface,
         )
 
     except BaseException:
         if not _explicit_teardown:
             _bt(cfg, "discoverable", "off", ignore_errors=True)
             _bt(cfg, "pairable",     "off", ignore_errors=True)
+            if _pan_connected and _iface:
+                try:
+                    _bluez_network(bt_mac).Disconnect()
+                except Exception:
+                    pass
+                try:
+                    run(["ip", "link", "delete", _iface], check=False,
+                        timeout=_IP_CMD_TIMEOUT, stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
+                except Exception:
+                    pass
             if _bt_trusted and bt_mac:
                 _bt(cfg, "untrust", bt_mac, ignore_errors=True)
             if _bt_paired and bt_mac:
                 _bt(cfg, "remove", bt_mac, ignore_errors=True)
-            if conn:
-                _nmcli(cfg, "connection", "delete", conn,
-                       timeout=cfg.nmcli_down_timeout, ignore_errors=True)
             if _iface:
                 if _iptables_ssh_rule_added:
                     _iptables_close(_iface, cfg.ssh_port)
@@ -629,14 +569,20 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
 def cmd_down(cfg: Config, addr: str, *, restart_ble: bool = True) -> None:
     logger.info("down: tearing down PAN for %s", addr)
-    conn = _conn_name(cfg.pan_conn_prefix, addr)
-    sf   = _state_file(cfg)
+    sf = _state_file(cfg)
 
     iface = ""
     if _read_state_value(_KEY_ADDR, sf) == addr:
         iface = _read_state_value(_KEY_IFACE, sf)
     if not iface:
-        iface = _lookup_iface(cfg, conn)
+        # Fallback: scan for any bnep interface
+        try:
+            for entry in sorted(Path("/sys/class/net").iterdir()):
+                if entry.name.startswith("bnep"):
+                    iface = entry.name
+                    break
+        except Exception:
+            pass
 
     if iface:
         _iptables_close(iface, cfg.ssh_port)
@@ -647,10 +593,17 @@ def cmd_down(cfg: Config, addr: str, *, restart_ble: bool = True) -> None:
             "check 'iptables -L INPUT -n -v' manually for a leftover SSH-allow rule", addr,
         )
 
-    _nmcli(cfg, "connection", "down",   conn,
-           timeout=cfg.nmcli_down_timeout, ignore_errors=True)
-    _nmcli(cfg, "connection", "delete", conn,
-           timeout=cfg.nmcli_down_timeout, ignore_errors=True)
+    # Disconnect PANU via BlueZ Network1 and remove the bnep interface.
+    try:
+        _bluez_network(addr).Disconnect()
+    except Exception:
+        pass
+    if iface:
+        try:
+            run(["ip", "link", "delete", iface], check=False,
+                timeout=_IP_CMD_TIMEOUT, stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
+        except Exception:
+            pass
 
     _bt(cfg, "disconnect", addr, ignore_errors=True)
     _bt(cfg, "untrust",    addr, ignore_errors=True)
@@ -682,8 +635,8 @@ def cmd_down(cfg: Config, addr: str, *, restart_ble: bool = True) -> None:
 
     _firewall_status = f"SSH rule removed on {iface}" if iface else "SSH rule status unknown — check iptables"
     logger.info(
-        "down: torn down %s (nmcli '%s' removed, pairing forgotten, %s%s)",
-        addr, conn, _firewall_status, ", BLE restarted" if restart_ble else "",
+        "down: torn down %s (pairing forgotten, %s%s)",
+        addr, _firewall_status, ", BLE restarted" if restart_ble else "",
     )
 
 
