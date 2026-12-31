@@ -284,6 +284,11 @@ MAC_RE: Final = re.compile(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z')
 # runtime-only and defined here.
 # ---------------------------------------------------------------------------
 
+# Pi 3B+ BCM43438: BLE 4.1, no Data Length Extension.
+# ATT MTU = 23 bytes → 20 bytes net after L2CAP (4) + ATT (3) headers.
+# This is the hard ceiling for both write requests and read responses.
+BLE_WRITE_MAX: Final[int] = 20   # max bytes in any single ATT Write Request
+
 PACKET_LENGTH: Final[int] = 20   # total bytes in every data-pull response
 HEALTH_LENGTH: Final[int] = 13   # bytes 1-13: Welkin owns entirely
 STATUS_LENGTH: Final[int] = _STATUS_LENGTH_CHECK   # bytes 14-20: STATUS_FILE owns (from common.constants)
