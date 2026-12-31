@@ -10,10 +10,10 @@ app_name: Welkin
 
 # ----- setup network (temporary -- disabled permanently after setup completes) -----
 # Static IP for the Pi during the setup phase so SSH has a predictable address.
-# Set to match your home network subnet before running setup.sh.
+# Change the host part to avoid conflicts on your home network if needed.
+# Gateway is auto-detected from the Pi's current DHCP route.
 # This interface is permanently disabled by disable-wifi-ethernet.sh at end of setup.
 setup_static_ip: "192.168.1.200/24"
-setup_gateway: "192.168.1.1"
 
 # ----- deployment -----
 install_dir: /opt/welkin
