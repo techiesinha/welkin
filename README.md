@@ -314,13 +314,15 @@ The time window these numbers cover (e.g. past hour, running total) depends on w
    **WELKIN_XXXXX** in the available devices list and tap it. It pairs
    automatically — no PIN needed. The Pi then opens an SSH firewall rule on
    the BT interface and stops the BLE service.
-4. SSH into the Pi over Bluetooth PAN using any standard SSH client:
+4. SSH into the Pi over Bluetooth PAN using any standard SSH client.
+   The Pi's BT PAN IP is always `192.168.44.1` (set in `runtime/config.json`
+   as `pan_static_ip`). Your phone gets a DHCP address in the same subnet.
    - **Laptop / desktop**: use the built-in `ssh` command in a terminal
      ```bash
-     ssh <ssh-username>@<hostname>.local
+     ssh <ssh-username>@192.168.44.1
      ```
    - **Phone**: use any SSH client app (e.g. Termius, JuiceSSH on Android,
-     Prompt on iOS). Connect to `<hostname>.local` or the BT PAN IP, port 22.
+     Prompt on iOS). Connect to `192.168.44.1`, port 22.
 5. Session ends on `logout` or BT link drop (phone out of range, BT off, battery
    dead). Both paths run the same teardown: disconnect BT, forget pairing, remove
    firewall rule, restart BLE.

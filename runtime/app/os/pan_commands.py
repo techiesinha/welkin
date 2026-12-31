@@ -495,12 +495,11 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
         _reject_unexpected_pairings(cfg, bt_mac)
 
-        # ipv4.method manual + a fixed address means the Pi always has the same
-        # IP on the BT PAN regardless of the phone's DHCP pool — the admin can
-        # SSH to a known address without looking anything up.
-        # pan_static_ip must be in the phone's BT PAN subnet:
-        #   Android tethering: 192.168.44.0/24  → e.g. 192.168.44.100/24
-        #   iOS Personal Hotspot: 172.20.10.0/28 → e.g. 172.20.10.2/28 (only .1-.14 usable)
+        # Pi is the NAP server (nap type): NetworkManager runs DHCP for the
+        # connected phone. ipv4.method shared + a fixed address gives the Pi
+        # a stable, known IP on the BT interface — the admin SSHes to that IP.
+        # pan_static_ip is the Pi's BT NAP address (e.g. 192.168.44.1/24);
+        # the phone receives a DHCP lease in the same /24 from NetworkManager.
         # nmcli validates the CIDR notation and rejects invalid values.
         # Delete any stale connection profile from a prior failed session before
         # creating a fresh one — avoids nmcli refusing to add an already-named profile.
@@ -508,9 +507,9 @@ def cmd_up(cfg: Config, addr: str) -> None:
                timeout=cfg.nmcli_down_timeout, ignore_errors=True)
         try:
             add_out = _nmcli(cfg, "connection", "add", "type", "bluetooth", "ifname", "*",
-                   "bluetooth.type", "panu", "bluetooth.bdaddr", bt_mac,
+                   "bluetooth.type", "nap", "bluetooth.bdaddr", bt_mac,
                    "con-name", conn,
-                   "ipv4.method", "manual",
+                   "ipv4.method", "shared",
                    "ipv4.addresses", cfg.pan_static_ip,
                    timeout=cfg.nmcli_up_timeout)
         except CalledProcessError as exc:
