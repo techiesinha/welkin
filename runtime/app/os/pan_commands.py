@@ -155,7 +155,10 @@ def _bt_session(cfg: Config) -> str:
             stdin=PIPE, stdout=DEVNULL, stderr=DEVNULL,
             env=_LC_ENV,
         )
-        agent_proc.stdin.write(b"agent NoInputNoOutput\ndefault-agent\n")
+        # 'agent off' unregisters the agent bluetoothctl auto-registers at
+        # startup; without it, 'agent NoInputNoOutput' fails with "Agent is
+        # already registered" and the wrong auto-agent stays as default.
+        agent_proc.stdin.write(b"agent off\nagent NoInputNoOutput\ndefault-agent\n")
         agent_proc.stdin.flush()
         time.sleep(0.5)   # allow D-Bus agent registration
 
@@ -174,6 +177,13 @@ def _bt_session(cfg: Config) -> str:
                 new_mac = next(iter(new_devices))
                 logger.info("_bt_session: BR/EDR pairing from %s — continuing", new_mac)
                 break
+            # Respond to any pending RequestConfirmation prompt from the agent.
+            # If no prompt is waiting, bluetoothctl ignores the unrecognized input.
+            try:
+                agent_proc.stdin.write(b"yes\n")
+                agent_proc.stdin.flush()
+            except OSError:
+                pass
             time.sleep(_BT_PAIR_POLL_S)
 
         if not new_mac:
