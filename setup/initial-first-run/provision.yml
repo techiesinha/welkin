@@ -699,7 +699,7 @@
           Type=simple
           User={{ ble_service_user }}
           Group={{ ble_service_user }}
-          ExecStartPre=+/usr/bin/rfkill unblock bluetooth
+          ExecStartPre=+/usr/sbin/rfkill unblock bluetooth
           ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ app_name | lower }}-ble
           ExecStartPre=/usr/bin/sudo {{ install_dir }}/runtime/app/os/bt_pan.py logout
           ExecStart=/usr/bin/python3 {{ install_dir }}/runtime/app/service/ble-gatt-service.py
