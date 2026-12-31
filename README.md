@@ -90,12 +90,28 @@ After boot (allow 1–2 minutes):
 
 ```bash
 ssh <username>@<hostname>.local
-# or: ssh <username>@<device-ip>
 ```
 
 A successful SSH connection is your confirmation that the Pi has joined the network — there is no screen or indicator on a headless Pi. If the connection times out or the host is not found, the WiFi credentials are likely wrong and you need to re-flash.
 
-If `<hostname>.local` does not resolve, find the Pi's IP address in your router's admin page (look for a connected device matching the hostname), then use that IP instead.
+**If `<hostname>.local` does not resolve** — this is a Windows-only issue; Mac and Linux resolve `.local` reliably. The two common causes:
+
+1. **Security software (Norton, McAfee, Kaspersky, etc.) classifying the network as Restricted or Public.** mDNS is blocked on restricted networks. Fix: open your security software's firewall or network settings and change the trust level for your current WiFi/Ethernet network to **Trusted** or **Private**.
+
+2. **Windows network profile set to Public.** Go to **Settings → Network & Internet → WiFi (or Ethernet) → Properties** and set the network profile to **Private**.
+
+If neither fix works or you want to skip troubleshooting, find the Pi's IP directly:
+
+```powershell
+# In PowerShell — run after the Pi has booted
+1..254 | ForEach-Object { ping -n 1 -w 200 "192.168.1.$_" | Out-Null }; arp -a
+```
+
+Look for the new entry in the `192.168.1.x` range that wasn't there before. Then connect using the IP:
+
+```bash
+ssh <username>@<device-ip>
+```
 
 The Pi has WiFi at this point. That stays up until `welkin setup` finishes in Step 4.
 

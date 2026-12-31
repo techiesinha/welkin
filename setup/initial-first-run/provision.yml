@@ -531,26 +531,12 @@
     # running is an accidental safety net worth keeping on this hardware.
 
     # ------------------------------------------------------------------
-    # Firewall baseline (Rule 8 - hard stop): default-deny ALL inbound
-    # traffic. The only inbound paths explicitly opened are:
-    #   - Loopback: all traffic (local inter-process communication)
-    #   - Established/related: return traffic for outbound connections
-    #     (apt downloads, NTP, DNS - anything the device initiates outward)
-    #   - DHCP client (UDP 68): DHCP offer/ack from the phone's hotspot
-    #     when the BT PAN comes up. conntrack cannot track DHCP because
-    #     it uses broadcast addresses - explicit rule required.
-    #   - SSH on the BT PAN interface: added dynamically by
-    #     bt_pan.py's "up" path (iptables -I INPUT 1) and
-    #     removed by "down" - only open for the exact authenticated
-    #     session's interface, never permanently.
-    # FORWARD is also DROP: the device is a network client, not a router.
-    # iptables baseline is intentionally NOT configured here.
-    # It is applied and persisted by disable-wifi-ethernet.sh instead.
-    # Applying DROP during provisioning would block new SSH connections over
-    # Ethernet for the rest of setup — the very access path being used. During
-    # setup the default-ACCEPT kernel policy is correct: Ethernet is the access
-    # path, and the operator is physically present. After disable-wifi-ethernet.sh
-    # cuts ordinary networking, DROP is applied and saved in one atomic step.
+    # Firewall baseline (Rule 8) - applied by disable-wifi-ethernet.sh,
+    # not here. Configuring INPUT DROP during provisioning would block
+    # new SSH connections for the rest of setup — Ethernet is the only
+    # access path until disable-wifi-ethernet.sh runs. See that script
+    # for the full rule set (loopback, ESTABLISHED/RELATED, DHCP, DROP).
+    # SSH on the BT PAN interface is opened/closed dynamically by bt_pan.py.
 
     # ------------------------------------------------------------------
     # MOTD banner (Rule 8) - plain text, no logic
