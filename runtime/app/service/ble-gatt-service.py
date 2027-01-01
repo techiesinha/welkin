@@ -996,6 +996,69 @@ def _on_device_properties_changed(
         logger.error("_on_device_properties_changed: handle_disconnect raised for path=%s", path, exc_info=True)
 
 
+def _reset_adapter_state(bus: Any, dbus_module: Any, adapter_path: Optional[str]) -> None:
+    """Set adapter pairable=off and discoverable=off via D-Bus.
+
+    Classic BT pairing must never be accepted outside of bt_pan.py's explicit
+    pairing window. After a bluetooth service restart the adapter reverts to
+    whatever BlueZ's main.conf says (often pairable=true), which causes nRF
+    Connect to receive a BLE pairing prompt. Set it directly over D-Bus so
+    this code path is not dependent on bluezero's adapter wrapper behaviour.
+    """
+    if adapter_path is None:
+        return
+    try:
+        props = dbus_module.Interface(
+            bus.get_object("org.bluez", adapter_path),
+            "org.freedesktop.DBus.Properties",
+        )
+        props.Set("org.bluez.Adapter1", "Pairable",     dbus_module.Boolean(False))
+        props.Set("org.bluez.Adapter1", "Discoverable", dbus_module.Boolean(False))
+        logger.info("startup: adapter pairable=off discoverable=off (D-Bus direct)")
+    except Exception:
+        logger.warning("startup: could not reset adapter pairable/discoverable state", exc_info=True)
+
+
+def _clear_cached_devices(bus: Any, dbus_module: Any, adapter_path: Optional[str]) -> None:
+    """Remove all devices BlueZ has cached under our adapter at startup.
+
+    Classic BT pairings stored in /var/lib/bluetooth/ survive a bluetooth
+    service restart. When a phone that has cleared its own pairing reconnects
+    over BLE, BlueZ attempts CTKD (Cross-Transport Key Derivation) from the
+    cached classic BT keys — triggering a BLE pairing prompt in nRF Connect.
+    Welkin never bonds; PAM handles auth at the app layer. Clearing on startup
+    ensures a clean slate regardless of what previous sessions left behind.
+    """
+    if adapter_path is None:
+        return
+    try:
+        obj_mgr = dbus_module.Interface(
+            bus.get_object("org.bluez", "/"),
+            "org.freedesktop.DBus.ObjectManager",
+        )
+        objects = obj_mgr.GetManagedObjects()
+        adapter_iface = dbus_module.Interface(
+            bus.get_object("org.bluez", adapter_path),
+            "org.bluez.Adapter1",
+        )
+        removed = 0
+        for path in list(objects.keys()):
+            if "org.bluez.Device1" not in objects[path]:
+                continue
+            if not str(path).startswith(adapter_path + "/"):
+                continue
+            try:
+                adapter_iface.RemoveDevice(path)
+                removed += 1
+                logger.info("startup: removed cached BlueZ device %s", path)
+            except Exception as exc:
+                logger.debug("startup: could not remove cached device %s: %s", path, exc)
+        if removed:
+            logger.info("startup: cleared %d cached BlueZ device(s) — clean pairing state", removed)
+    except Exception:
+        logger.warning("startup: failed to clear cached devices", exc_info=True)
+
+
 def _setup_disconnect_watcher(bus: Any) -> None:
     """Register _on_device_properties_changed on the D-Bus system bus.
 
@@ -1079,14 +1142,6 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # so both BLE scanners and Bluetooth Settings show the same WELKIN_XXXXX name.
     adapters[0].alias = local_name
 
-    # Force the adapter into a known safe state before advertising.
-    # pairable=off prevents classic BT pairing outside of bt_pan.py's explicit
-    # pairing window. discoverable=off hides the adapter from classic BT scans.
-    # BlueZ default config (main.conf) may have Pairable=true, and systemctl
-    # restart bluetooth resets adapter state — this ensures we always start clean.
-    adapters[0].pairable    = False
-    adapters[0].discoverable = False
-
     global _ble_peripheral, _health_worker, _adapter_dbus_path
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
 
@@ -1114,6 +1169,8 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         _dbus_module = _dbus_import
         _dbus_bus = _dbus_module.SystemBus()
         _setup_disconnect_watcher(_dbus_bus)
+        _reset_adapter_state(_dbus_bus, _dbus_module, _adapter_dbus_path)
+        _clear_cached_devices(_dbus_bus, _dbus_module, _adapter_dbus_path)
     except ImportError:
         logger.error(
             "dbus module not available — BLE disconnect watcher and idle disconnect disabled; "
