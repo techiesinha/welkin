@@ -1015,9 +1015,17 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
 
     # Disable Classic BR/EDR while the BLE GATT service runs so Android 12+ does
     # not trigger CTKD (automatic Classic BT pairing dialog) on BLE connect.
-    # btmgmt requires the adapter to be powered off before the setting can change.
+    # btmgmt needs root (kernel management socket) — run via sudo.
+    # The adapter must be powered off before btmgmt bredr off will accept the change.
     subprocess.run(["bluetoothctl", "power", "off"], capture_output=True)
-    subprocess.run(["btmgmt", "bredr", "off"], capture_output=True, timeout=5)
+    proc = subprocess.Popen(["sudo", "btmgmt", "bredr", "off"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        logger.warning("btmgmt bredr off timed out — Classic BT may still be active; CTKD dialog may appear")
     subprocess.run(["bluetoothctl", "power", "on"], capture_output=True)
     subprocess.run(["bluetoothctl", "pairable", "no"], capture_output=True)
 
