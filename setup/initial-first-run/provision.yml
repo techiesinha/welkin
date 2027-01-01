@@ -603,7 +603,7 @@
     # service to keep writing into the now-invisible renamed copy).
     - name: Configure log rotation for runtime logs
       ansible.builtin.copy:
-        dest: /etc/logrotate.d/{{ cmd_main }}-runtime
+        dest: /etc/logrotate.d/{{ logrotate_runtime_conf }}
         owner: root
         group: root
         mode: "0644"
@@ -620,7 +620,7 @@
 
     - name: Configure log rotation for setup logs
       ansible.builtin.copy:
-        dest: /etc/logrotate.d/{{ cmd_main }}-setup
+        dest: /etc/logrotate.d/{{ logrotate_setup_conf }}
         owner: root
         group: root
         mode: "0644"
@@ -642,14 +642,14 @@
         group: root
         mode: "0640"
         content: |
-          -w /etc/shadow -p wa -k {{ cmd_main }}-identity
-          -w /etc/passwd -p wa -k {{ cmd_main }}-identity
-          -w /etc/group -p wa -k {{ cmd_main }}-identity
-          -w /etc/sudoers -p wa -k {{ cmd_main }}-identity
-          -w /etc/sudoers.d/ -p wa -k {{ cmd_main }}-identity
-          -w /etc/pam.d/ -p wa -k {{ cmd_main }}-identity
-          -w {{ install_dir }}/setup/script/ -p wa -k {{ cmd_main }}-scripts
-          -w {{ install_dir }}/runtime/app/ -p wa -k {{ cmd_main }}-scripts
+          -w /etc/shadow -p wa -k {{ audit_key_identity }}
+          -w /etc/passwd -p wa -k {{ audit_key_identity }}
+          -w /etc/group -p wa -k {{ audit_key_identity }}
+          -w /etc/sudoers -p wa -k {{ audit_key_identity }}
+          -w /etc/sudoers.d/ -p wa -k {{ audit_key_identity }}
+          -w /etc/pam.d/ -p wa -k {{ audit_key_identity }}
+          -w {{ install_dir }}/setup/script/ -p wa -k {{ audit_key_scripts }}
+          -w {{ install_dir }}/runtime/app/ -p wa -k {{ audit_key_scripts }}
       notify: reload auditd rules
 
     - name: Ensure auditd is enabled and running
@@ -785,7 +785,7 @@
 
     - name: Persist /run/faillock across reboots via tmpfiles.d
       ansible.builtin.copy:
-        dest: /etc/tmpfiles.d/{{ cmd_main }}-faillock.conf
+        dest: /etc/tmpfiles.d/{{ tmpfiles_faillock_conf }}.conf
         owner: root
         group: root
         mode: "0644"
@@ -834,7 +834,7 @@
     # names the connection that just went down.
     - name: Install NetworkManager dispatcher hook for classic-BT disconnects
       ansible.builtin.copy:
-        dest: /etc/NetworkManager/dispatcher.d/90-{{ cmd_main }}-pan-down
+        dest: /etc/NetworkManager/dispatcher.d/{{ nm_pan_dispatcher }}
         owner: root
         group: root
         mode: "0755"
