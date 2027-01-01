@@ -1,0 +1,46 @@
+{
+    "name": "welkin",
+    "commands": [
+        {
+            "group": "Provisioning (run once, requires sudo)",
+            "items": [
+                {"name": "setup", "description": "Provision this device"}
+            ]
+        },
+        {
+            "group": "Account management (requires sudo)",
+            "items": [
+                {"name": "add-viewer  <account>",      "description": "Add a viewer BLE account"},
+                {"name": "add-ble-admin  <ble>",        "description": "Add the admin BLE auth account"},
+                {"name": "remove      <account>",      "description": "Remove an account permanently"},
+                {"name": "disable     <account>",      "description": "Temporarily lock an account"},
+                {"name": "enable      <account>",      "description": "Unlock a disabled account"},
+                {"name": "reset-password <account>",   "description": "Reset an account password"},
+                {"name": "set-ssh-admin  <account>",   "description": "Update SSH AllowUsers to this account"}
+            ]
+        },
+        {
+            "group": "Logs (follow mode — Ctrl-C to exit)",
+            "items": [
+                {"name": "logs",            "description": "Security log (auth, role decisions, PAN events)"},
+                {"name": "logs service",    "description": "BLE service journal"},
+                {"name": "logs bridge",     "description": "Bridge service journal"}
+            ]
+        },
+        {
+            "group": "Health",
+            "items": [
+                {"name": "health",  "description": "Full system health — sensors, aircraft, uptime"},
+                {"name": "gps",     "description": "Full GPS detail — fix, position, satellites, time"},
+                {"name": "radio",   "description": "SDR dongle detail — hardware info and decoder status"}
+            ]
+        },
+        {
+            "group": "Other",
+            "items": [
+                {"name": "status",    "description": "Overall system status"},
+                {"name": "--version", "description": "Print version and exit"}
+            ]
+        }
+    ]
+}

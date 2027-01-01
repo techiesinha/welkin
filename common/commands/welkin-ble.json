@@ -1,0 +1,15 @@
+{
+    "name": "welkin-ble",
+    "commands": [
+        {
+            "group": null,
+            "items": [
+                {"name": "start",   "description": "Start the BLE service, then print state"},
+                {"name": "stop",    "description": "Stop the BLE service, then print state"},
+                {"name": "restart", "description": "Restart the BLE service, then print state"},
+                {"name": "status",  "description": "Print current service state"},
+                {"name": "logs",    "description": "Follow the live service log (Ctrl-C to exit)"}
+            ]
+        }
+    ]
+}

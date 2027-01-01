@@ -17,6 +17,13 @@ _UNIT="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['ble_se
     "${_RUNTIME_CFG}" 2>/dev/null || echo "welkin-ble")"
 _STATUS_LINES=20
 
+if [[ -d "/opt/welkin/common" ]]; then
+    _COMMON_BASE="/opt/welkin/common"
+else
+    _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    _COMMON_BASE="${_SCRIPT_DIR}/../../common"
+fi
+
 _print_state() {
     systemctl status "$_UNIT" --no-pager -l | head -"$_STATUS_LINES" || true
 }
@@ -32,8 +39,13 @@ case "${1:-}" in
     logs)
         journalctl -u "$_UNIT" -f
         ;;
+    "")
+        python3 "${_COMMON_BASE}/commands/show_usage.py" "${_COMMON_BASE}/commands/welkin-ble.json"
+        exit 0
+        ;;
     *)
-        echo "usage: welkin-ble {start|stop|restart|status|logs}" >&2
+        echo "welkin-ble: unknown command '${1}'" >&2
+        echo "Run 'welkin-ble' for usage." >&2
         exit 1
         ;;
 esac

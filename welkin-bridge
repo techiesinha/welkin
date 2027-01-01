@@ -127,14 +127,8 @@ PYEOF
         echo "Bridge stopped and disabled."
         ;;
     "")
-        echo "Usage: welkin-bridge <command>"
-        echo ""
-        echo "  list              List available bridges"
-        echo "  status            Show active bridge and current payload"
-        echo "  select <name>     Select the active bridge (requires sudo)"
-        echo "  enable            Enable and start the bridge service (requires sudo)"
-        echo "  disable           Stop and disable the bridge service (requires sudo)"
-        exit 1
+        python3 "${_COMMON_BASE}/commands/show_usage.py" "${_COMMON_BASE}/commands/welkin-bridge.json"
+        exit 0
         ;;
     *)
         echo "welkin-bridge: unknown command '${1}'" >&2

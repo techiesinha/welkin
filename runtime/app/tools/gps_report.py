@@ -22,35 +22,33 @@ logging.disable(logging.CRITICAL)
 
 from app.readers.config import Config           # noqa: E402
 from app.os.sensors import read_gps_data        # noqa: E402
+from common.locale.locale_en import (           # noqa: E402
+    GPS_FIX_LABELS,
+    GPS_HDOP_THRESHOLDS,
+    GPS_HDOP_LABEL_POOR,
+    LBL_GPS_FIX,
+    LBL_GPS_SATELLITES,
+    LBL_GPS_HDOP,
+    LBL_GPS_LATITUDE,
+    LBL_GPS_LONGITUDE,
+    LBL_GPS_ALTITUDE,
+    LBL_GPS_GEOID,
+    LBL_GPS_UTC_TIME,
+    LBL_GPS_DATE,
+    LBL_GPS_SPEED,
+    LBL_GPS_TRACK,
+    LBL_GPS_DGPS_AGE,
+    MSG_GPS_NO_DEVICE,
+)
 
 _LABEL_WIDTH = 26
 
-_FIX_LABELS = {
-    0: "No fix",
-    1: "GPS fix",
-    2: "DGPS fix",
-    3: "PPS fix",
-    4: "RTK fixed",
-    5: "RTK float",
-    6: "Estimated (dead reckoning)",
-    7: "Manual input",
-    8: "Simulation",
-}
-
-_HDOP_LABELS = [
-    (1.0,  "Ideal"),
-    (2.0,  "Excellent"),
-    (5.0,  "Good"),
-    (10.0, "Moderate"),
-    (20.0, "Fair"),
-]
-
 
 def _hdop_label(hdop: float) -> str:
-    for threshold, label in _HDOP_LABELS:
+    for threshold, label in GPS_HDOP_THRESHOLDS:
         if hdop <= threshold:
             return label
-    return "Poor"
+    return GPS_HDOP_LABEL_POOR
 
 
 def _fmt_latlon(deg: float, is_lat: bool) -> str:
@@ -84,68 +82,68 @@ def main() -> None:
     print(f"\n{cfg.app_name} GPS  —  {cfg.gps_device}\n")
 
     if data.no_device:
-        print("  GPS device not found — no module connected or wrong device path.")
+        print(f"  {MSG_GPS_NO_DEVICE}")
         print(f"  Configured device: {cfg.gps_device}")
         print()
         return
 
-    fix_label = _FIX_LABELS.get(data.fix_quality, f"Unknown (quality {data.fix_quality})")
-    print(_row("Fix:", f"{fix_label}  (quality {data.fix_quality})"))
+    fix_label = GPS_FIX_LABELS.get(data.fix_quality, f"Unknown (quality {data.fix_quality})")
+    print(_row(LBL_GPS_FIX, f"{fix_label}  (quality {data.fix_quality})"))
 
     sats = str(data.satellites) if data.satellites is not None else "—"
-    print(_row("Satellites in use:", sats))
+    print(_row(LBL_GPS_SATELLITES, sats))
 
     if data.hdop is not None:
-        print(_row("HDOP:", f"{data.hdop:.1f}  ({_hdop_label(data.hdop)})"))
+        print(_row(LBL_GPS_HDOP, f"{data.hdop:.1f}  ({_hdop_label(data.hdop)})"))
     else:
-        print(_row("HDOP:", "—"))
+        print(_row(LBL_GPS_HDOP, "—"))
 
     print()
 
     if data.latitude is not None:
-        print(_row("Latitude:", _fmt_latlon(data.latitude, is_lat=True)))
+        print(_row(LBL_GPS_LATITUDE, _fmt_latlon(data.latitude, is_lat=True)))
     else:
-        print(_row("Latitude:", "—"))
+        print(_row(LBL_GPS_LATITUDE, "—"))
 
     if data.longitude is not None:
-        print(_row("Longitude:", _fmt_latlon(data.longitude, is_lat=False)))
+        print(_row(LBL_GPS_LONGITUDE, _fmt_latlon(data.longitude, is_lat=False)))
     else:
-        print(_row("Longitude:", "—"))
+        print(_row(LBL_GPS_LONGITUDE, "—"))
 
     if data.altitude_m is not None:
-        print(_row("Altitude (MSL):", f"{data.altitude_m:.1f} m"))
+        print(_row(LBL_GPS_ALTITUDE, f"{data.altitude_m:.1f} m"))
     else:
-        print(_row("Altitude (MSL):", "—"))
+        print(_row(LBL_GPS_ALTITUDE, "—"))
 
     if data.geoid_sep_m is not None:
-        print(_row("Geoid separation:", f"{data.geoid_sep_m:.1f} m  (WGS84 ellipsoid above MSL)"))
+        print(_row(LBL_GPS_GEOID, f"{data.geoid_sep_m:.1f} m  (WGS84 ellipsoid above MSL)"))
     else:
-        print(_row("Geoid separation:", "—"))
+        print(_row(LBL_GPS_GEOID, "—"))
 
     print()
 
     if data.utc_time is not None:
-        print(_row("UTC time (GPS):", _fmt_utc(data.utc_time)))
+        print(_row(LBL_GPS_UTC_TIME, _fmt_utc(data.utc_time)))
     else:
-        print(_row("UTC time (GPS):", "—"))
+        print(_row(LBL_GPS_UTC_TIME, "—"))
 
     if data.date is not None:
-        print(_row("Date (GPS):", _fmt_date(data.date)))
+        print(_row(LBL_GPS_DATE, _fmt_date(data.date)))
     else:
-        print(_row("Date (GPS):", "—  (no GPRMC or void fix)"))
+        print(_row(LBL_GPS_DATE, "—  (no GPRMC or void fix)"))
 
     if data.speed_kt is not None:
-        print(_row("Speed over ground:", f"{data.speed_kt:.1f} kt  ({data.speed_kt * 1.852:.1f} km/h)"))
+        print(_row(LBL_GPS_SPEED, f"{data.speed_kt:.1f} kt  ({data.speed_kt * 1.852:.1f} km/h)"))
     else:
-        print(_row("Speed over ground:", "—"))
+        print(_row(LBL_GPS_SPEED, "—"))
 
     if data.track_deg is not None:
-        print(_row("True track:", f"{data.track_deg:.1f}°"))
+        print(_row(LBL_GPS_TRACK, f"{data.track_deg:.1f}°"))
     else:
-        print(_row("True track:", "—"))
+        print(_row(LBL_GPS_TRACK, "—"))
 
     if data.dgps_age_s is not None:
-        print(_row("DGPS correction age:", f"{data.dgps_age_s:.0f} s"))
+        print(_row(LBL_GPS_DGPS_AGE, f"{data.dgps_age_s:.0f} s"))
 
     print()
 
