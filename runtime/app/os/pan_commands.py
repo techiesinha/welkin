@@ -155,6 +155,9 @@ _NETWORK1_PROBE_INTERVAL_S = 0.5
 # SDP record may not be visible on the first bluetoothctl connect if the phone's
 # PAN stack is still initialising — a second connect re-runs SDP discovery.
 _SDP_CONNECT_ATTEMPTS = 2
+# Delay between SDP retry attempts. Android's BR/EDR link may drop immediately
+# after SDP; a short pause lets the phone's BT stack stabilise before reconnecting.
+_SDP_RETRY_DELAY_S = 4
 # Retries for Network1.Connect("nap"). Android registers NAP in SDP before its
 # NAP service is ready to accept connections, causing "Input/output error" on the
 # first Connect call; a short delay and retry clears this reliably.
@@ -661,9 +664,10 @@ def cmd_up(cfg: Config, addr: str) -> None:
                 break
             if _sdp_attempt < _SDP_CONNECT_ATTEMPTS:
                 logger.warning(
-                    "up: Network1 did not appear on attempt %d — re-connecting to retrigger SDP",
-                    _sdp_attempt,
+                    "up: Network1 did not appear on attempt %d — waiting %ds then re-connecting to retrigger SDP",
+                    _sdp_attempt, _SDP_RETRY_DELAY_S,
                 )
+                time.sleep(_SDP_RETRY_DELAY_S)
         if not _network1_ready:
             raise RuntimeError(
                 f"up: org.bluez.Network1 never appeared for {bt_mac} after "
