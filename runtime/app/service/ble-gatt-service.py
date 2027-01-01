@@ -1018,6 +1018,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # btmgmt needs root (kernel management socket) — run via sudo.
     # The adapter must be powered off before btmgmt bredr off will accept the change.
     subprocess.run(["bluetoothctl", "power", "off"], capture_output=True)
+    time.sleep(1)  # wait for adapter to fully power off before btmgmt accepts the change
     proc = subprocess.Popen(["sudo", "btmgmt", "bredr", "off"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
