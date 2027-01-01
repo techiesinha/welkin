@@ -12,12 +12,14 @@ Re-exports everything so existing imports need no changes:
 """
 
 from app.os.sensors.cpu    import read_cpu_millidegrees
-from app.os.sensors.sdr    import sdr_connected
+from app.os.sensors.sdr    import SdrInfo, read_sdr_info, sdr_connected
 from app.os.sensors.system import read_uptime_seconds, process_running, file_age_seconds, FILE_AGE_UNREADABLE
 from app.os.sensors.gps    import GpsData, read_gps_data, read_gps_fix
 
 __all__ = [
     "read_cpu_millidegrees",
+    "SdrInfo",
+    "read_sdr_info",
     "sdr_connected",
     "read_uptime_seconds",
     "process_running",

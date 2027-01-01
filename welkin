@@ -74,9 +74,11 @@ _BRIDGE_SERVICE="${_APP_NAME,,}-bridge"
 if [[ -d "/opt/welkin/runtime" ]]; then
     _HEALTH_TOOL="/opt/welkin/runtime/app/tools/health_report.py"
     _GPS_TOOL="/opt/welkin/runtime/app/tools/gps_report.py"
+    _RADIO_TOOL="/opt/welkin/runtime/app/tools/radio_report.py"
 else
     _HEALTH_TOOL="${_SCRIPT_DIR}/runtime/app/tools/health_report.py"
     _GPS_TOOL="${_SCRIPT_DIR}/runtime/app/tools/gps_report.py"
+    _RADIO_TOOL="${_SCRIPT_DIR}/runtime/app/tools/radio_report.py"
 fi
 
 # Account name validation — same rule as setup.sh (_ACCOUNT_RE) and manage-users.sh (NAME_RE).
@@ -111,6 +113,7 @@ _usage() {
     echo "Health:"
     echo "  health                          Full system health — sensors, aircraft, uptime"
     echo "  gps                             Full GPS detail — fix, position, satellites, time"
+    echo "  radio                           SDR dongle detail — hardware info and decoder status"
     echo ""
     echo "Other:"
     echo "  status                          Overall system status"
@@ -153,6 +156,9 @@ case "${1:-}" in
         ;;
     [Gg][Pp][Ss])
         exec python3 "${_GPS_TOOL}"
+        ;;
+    [Rr][Aa][Dd][Ii][Oo])
+        exec python3 "${_RADIO_TOOL}"
         ;;
     restart)
         echo "${_APP_NAME,,}: use '${_APP_NAME,,}-ble restart' to restart the BLE service" >&2
