@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -35,17 +36,24 @@ from common.locale.locale_en import (           # noqa: E402
     LBL_HEALTH_SOFTWARE,
     LBL_HEALTH_GPS,
     LBL_HEALTH_BATTERY,
-    LBL_HEALTH_CPU,
     LBL_HEALTH_UPTIME,
+    LBL_CPU_TEMPERATURE,
+    LBL_CPU_FREQUENCY,
+    LBL_CPU_LOAD,
+    LBL_CPU_UNDERVOLTAGE_NOW,
+    LBL_CPU_UNDERVOLTAGE_BOOT,
     VAL_FAULT,
     VAL_OK,
     VAL_UP,
     VAL_DOWN,
     VAL_LOCKED,
     VAL_NO_FIX,
+    VAL_YES,
+    VAL_NO,
 )
 
-_LABEL_WIDTH      = 22
+# Widest label is LBL_CPU_UNDERVOLTAGE_BOOT (30 chars); +2 for a readable gap.
+_LABEL_WIDTH      = 32
 _MILLIDEG_PER_DEG = 1000
 
 
@@ -91,6 +99,11 @@ def main() -> None:
     uptime_s   = sensors.read_uptime_seconds()
     uptime_str = _format_uptime(uptime_s) if uptime_s is not None else "unknown"
 
+    freq_mhz  = sensors.read_cpu_freq_mhz()
+    load_1min = sensors.read_cpu_load_1min()
+    throttle  = sensors.read_cpu_throttle()
+    cpu_count = os.cpu_count()
+
     alert_str = VAL_FAULT if snap.alert == constants.ALERT_FAULT else VAL_OK
     radio_str = VAL_UP    if snap.radio    == constants.RADIO_UP    else VAL_DOWN
     sw_str    = VAL_UP    if snap.software == constants.SOFTWARE_UP else VAL_DOWN
@@ -103,8 +116,18 @@ def main() -> None:
     print(_row(LBL_HEALTH_SOFTWARE, sw_str))
     print(_row(LBL_HEALTH_GPS,     gps_str))
     print(_row(LBL_HEALTH_BATTERY, _battery_label(snap.battery)))
-    print(_row(LBL_HEALTH_CPU,     f"{temp_str}  ({_cpu_label(snap.cpu)})"))
-    print(_row(LBL_HEALTH_UPTIME,  uptime_str))
+    print()
+    print(_row(LBL_CPU_TEMPERATURE, f"{temp_str}  ({_cpu_label(snap.cpu)})"))
+    if freq_mhz is not None:
+        print(_row(LBL_CPU_FREQUENCY, f"{freq_mhz} MHz"))
+    if load_1min is not None:
+        cores_str = f"  (of {cpu_count} cores)" if cpu_count else ""
+        print(_row(LBL_CPU_LOAD, f"{load_1min:.2f}{cores_str}"))
+    if throttle is not None:
+        print(_row(LBL_CPU_UNDERVOLTAGE_NOW,  VAL_YES if throttle.undervoltage_now       else VAL_NO))
+        print(_row(LBL_CPU_UNDERVOLTAGE_BOOT, VAL_YES if throttle.undervoltage_this_boot else VAL_NO))
+    print()
+    print(_row(LBL_HEALTH_UPTIME, uptime_str))
     print()
 
 

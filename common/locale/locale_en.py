@@ -73,8 +73,14 @@ LBL_HEALTH_RADIO:    Final[str] = "Radio:"
 LBL_HEALTH_SOFTWARE: Final[str] = "Software:"
 LBL_HEALTH_GPS:      Final[str] = "GPS:"
 LBL_HEALTH_BATTERY:  Final[str] = "Battery:"
-LBL_HEALTH_CPU:      Final[str] = "CPU:"
 LBL_HEALTH_UPTIME:   Final[str] = "Uptime:"
+
+# CPU field labels (used in health report)
+LBL_CPU_TEMPERATURE:       Final[str] = "CPU temperature:"
+LBL_CPU_FREQUENCY:         Final[str] = "CPU frequency:"
+LBL_CPU_LOAD:              Final[str] = "CPU load (1 min):"
+LBL_CPU_UNDERVOLTAGE_NOW:  Final[str] = "CPU under-voltage (now):"
+LBL_CPU_UNDERVOLTAGE_BOOT: Final[str] = "CPU under-voltage (this boot):"
 
 # Health report — status values
 VAL_FAULT:  Final[str] = "FAULT"
@@ -83,6 +89,8 @@ VAL_UP:     Final[str] = "Up"
 VAL_DOWN:   Final[str] = "Down"
 VAL_LOCKED: Final[str] = "Locked"
 VAL_NO_FIX: Final[str] = "No fix"
+VAL_YES:    Final[str] = "Yes"
+VAL_NO:     Final[str] = "No"
 
 # Health report — CPU temperature band labels (keyed by constants.CPU_*)
 HEALTH_CPU_LABELS: Final[Dict[str, str]] = {
