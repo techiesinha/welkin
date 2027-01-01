@@ -156,15 +156,14 @@ In nRF Connect, each characteristic shows its label when you expand it -- look f
 
 | Label | What to do |
 |---|---|
-| `Authenticate: write user:pass, read OK/FAIL` | Write credentials, read result |
-| `Station Status: read [!]RSG bat cpu uptime aircraft max_km` | Read the 20-byte health packet |
-| `Enable SSH: write 'connect' (admin only)` | Write `connect` to open BT PAN |
+| `Login+Status: write user:pass, read health` | Write credentials; read health data once authenticated |
+| `SSH: read status, write connect (admin)` | Write `connect` to open BT PAN (admin only) |
 
 While `welkin setup` is waiting at the verification prompt:
 
 1. Open **nRF Connect** > Scanner tab > start scanning > look for **WELKIN_XXXXX**
 2. Tap **Connect**
-3. Expand the custom GATT service > find the characteristic labelled **`Authenticate: write user:pass, read OK/FAIL`**
+3. Expand the custom GATT service > find the characteristic labelled **`Login+Status: write user:pass, read health`**
 4. Tap the write (upload arrow) icon > set the value type to **UTF-8** > enter `<ble-account>:<password>` (the account name and password you just set)
 5. Send the write. If authentication succeeds, it completes without error.
 
@@ -246,17 +245,30 @@ Shows the SDR dongle's USB hardware info (manufacturer, product name, serial num
 
 ## How access works
 
-1. Open **nRF Connect** on your phone, connect to **WELKIN_XXXXX**, find the characteristic labelled **`Authenticate: write user:pass, read OK/FAIL`**, and write `username:password` (UTF-8). PAM authenticates; role (admin or viewer) is read from Linux group membership.
-2. Admin only: find the characteristic labelled **`Enable SSH: write 'connect' (admin only)`** and write `connect` to it. The Pi makes itself discoverable and waits.
-3. Enable **Bluetooth tethering** on your phone before pairing. On Android: Settings -> Connections -> Mobile Hotspot and Tethering -> Bluetooth tethering. On iPhone: enable Personal Hotspot. The Pi connects to your phone's tethering as the network link -- the phone is the router and the Pi gets the static IP configured in `runtime/config.json` (`pan_static_ip`, default `192.168.44.44`).
-4. Open your phone's **Settings -> Bluetooth**, find **WELKIN_XXXXX**, and tap it to pair. No PIN is needed. The Pi connects to your Bluetooth tethering automatically.
+1. Open **nRF Connect** on your phone, connect to **WELKIN_XXXXX**, find the characteristic labelled **`Login+Status: write user:pass, read health`**, and write `username:password` (UTF-8). PAM authenticates; role (admin or viewer) is read from Linux group membership.
+
+2. Admin only: find the characteristic labelled **`SSH: read status, write connect (admin)`** and write `connect` to it. The Pi makes itself discoverable over classic Bluetooth and waits for your phone to pair.
+
+3. Enable **Bluetooth tethering** on your phone before pairing. Do this now if you haven't already:
+   - **Android**: Settings → Connections → Mobile Hotspot and Tethering → Bluetooth tethering → on
+   - **iPhone**: Settings → Personal Hotspot → Allow Others to Join → on
+
+4. On your phone, open **Settings → Bluetooth**. After a few seconds **WELKIN_XXXXX** appears in the list of available devices. Tap it.
+
+   A **pairing request** appears with a 6-digit passkey. Tap **Pair** to confirm. The Pi auto-accepts -- no action needed there.
+
+   After the passkey is confirmed, the Pi connects to your Bluetooth tethering automatically. You do not need to tap anything else in Bluetooth settings -- the connection completes on its own within a few seconds.
+
+   > **Paired but no internet?** This is an Android timing issue where the tethering service isn't ready when the connection attempt arrives. Toggle Bluetooth tethering **off then on** in Android settings, then return to nRF Connect, write `connect` again, and re-pair. The second attempt succeeds reliably.
+
 5. SSH into the Pi using any standard SSH client. The default BT PAN IP is `192.168.44.44`.
    - **Phone**: use any SSH client app (e.g. Termius or JuiceSSH on Android, Prompt on iOS). Connect to `192.168.44.44`, port 22.
    - **Laptop / desktop**: connect your laptop to your phone's hotspot, then:
      ```bash
      ssh <ssh-username>@192.168.44.44
      ```
-6. Session ends on `logout` or BT link drop (phone out of range, BT off, battery dead). Both paths run the same teardown: disconnect BT, forget pairing, remove firewall rule, restart BLE.
+
+6. Session ends on BLE disconnect, `logout`, or BT link drop (phone out of range, BT off, battery dead). All paths run the same teardown: disconnect BT, forget pairing, remove firewall rule, restart BLE.
 
 ---
 
