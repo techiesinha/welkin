@@ -41,37 +41,26 @@ decoders_base = Path(sys.argv[2])
 cfg_path      = Path(sys.argv[3])
 active        = json.loads(cfg_path.read_text()).get("active_decoder_type", "")
 
-# Decoder types: subdirs of common/decoders/ that contain at least one .json file
-decoder_types = {
+# Decoder types come exclusively from common/decoders/ — subdirs with at least
+# one .json file. bridge/ is never iterated for discovery; it is only checked
+# per known decoder type to see if a bridge implementation exists.
+decoder_types = sorted(
     d.name
     for d in decoders_base.iterdir()
     if d.is_dir() and any(d.glob("*.json"))
-}
+)
 
-# Bridge types: subdirs of bridge/ that have a config.json with a name field
-bridge_types = {}
-for d in bridge_base.iterdir():
-    if not d.is_dir():
-        continue
-    bcfg = d / "config.json"
-    if not bcfg.exists():
-        continue
-    cfg  = json.loads(bcfg.read_text())
-    name = cfg.get("name", "")
-    if name:
-        bridge_types[name] = cfg.get("label", "")
-
-all_types = sorted(decoder_types | set(bridge_types.keys()))
-if not all_types:
+if not decoder_types:
     print("  (none found)")
     sys.exit(0)
 
 print("Available decoders:")
-for t in all_types:
-    label       = bridge_types.get(t, "")
-    supported   = (t in decoder_types) and (t in bridge_types)
+for t in decoder_types:
+    bcfg        = bridge_base / t / "config.json"
+    has_bridge  = bcfg.exists()
+    label       = json.loads(bcfg.read_text()).get("label", "") if has_bridge else ""
     active_mark = "  [active]" if t == active else ""
-    supp_mark   = "" if supported else "  (unsupported)"
+    supp_mark   = "" if has_bridge else "  (unsupported)"
     print(f"  {t:<14} {label}{active_mark}{supp_mark}")
 PYEOF
         ;;
