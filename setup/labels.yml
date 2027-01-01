@@ -1,9 +1,9 @@
 ---
 # Copyright (c) 2026 Abhishek Sinha. All rights reserved.
 #
-# Welkin setup constants — internal derived names for provisioning.
-# NOT operator-configurable. These are naming conventions, not settings.
-# Loaded by provision.yml alongside config.yml.
+# Welkin setup labels — derived labels for commands, services, and system assets.
+# NOT operator-configurable. Labels are not settings — they are fixed naming
+# conventions derived from app_name. Loaded by provision.yml alongside config.yml.
 #
 # All values are derived from app_name (via cmd_main) so renaming the app
 # propagates automatically. An operator never edits this file directly —

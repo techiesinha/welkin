@@ -6,7 +6,7 @@
 # Runtime behaviour (BT timeouts, BLE settings) lives in runtime/config.json.
 
 # ----- application identity -----
-# Derived command names and internal asset names live in constants.yml —
+# Derived command names and internal asset names live in labels.yml —
 # not here, because they are naming conventions, not operator settings.
 app_name: Welkin
 
