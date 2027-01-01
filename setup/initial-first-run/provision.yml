@@ -555,12 +555,12 @@
           {{ app_name }} — no internet access unless BT tethering is enabled on your phone.
           Session tears down when this SSH session ends or the BT link drops — not on a timer.
 
-          Quick reference:
-            welkin status          system health overview
-            welkin logs            security log (auth, PAN events)
-            welkin logs service    BLE service journal
-            welkin-ble restart     restart BLE service
-            exit                   close session and tear down BT
+            {{ app_name | lower }} health        full system health — sensors, aircraft, uptime
+            {{ app_name | lower }} logs          security log — auth and PAN events
+            {{ app_name | lower }}               account management and full command list
+            {{ app_name | lower }}-ble status    BLE service state
+            {{ app_name | lower }}-ble           BLE service control (start / stop / restart / logs)
+            exit                     close session and tear down Bluetooth
 
     # ------------------------------------------------------------------
     # Logging and audit (Rule 14) - standard subsystems only

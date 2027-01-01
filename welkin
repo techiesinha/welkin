@@ -65,6 +65,12 @@ fi
 _SECURITY_LOG="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['security_log'])" "${_RUNTIME_CFG}" 2>/dev/null || echo '/var/log/welkin/runtime-security.log')"
 _AUDIT_LOG="/var/log/welkin/setup-audit.log"
 
+if [[ -d "/opt/welkin/runtime" ]]; then
+    _HEALTH_TOOL="/opt/welkin/runtime/app/tools/health_report.py"
+else
+    _HEALTH_TOOL="${_SCRIPT_DIR}/runtime/app/tools/health_report.py"
+fi
+
 # Account name validation — same rule as setup.sh (_ACCOUNT_RE) and manage-users.sh (NAME_RE).
 # All three must be updated together if the naming rules change.
 _ACCOUNT_RE='^[a-z][a-z0-9_-]{0,31}$'
@@ -93,6 +99,9 @@ _usage() {
     echo "  logs                            Security log (auth, role decisions, PAN events)"
     echo "  logs service                    BLE service journal"
     echo "  logs bridge                     Bridge service journal"
+    echo ""
+    echo "Health:"
+    echo "  health                          Full system health — sensors, aircraft, uptime"
     echo ""
     echo "Other:"
     echo "  status                          Overall system status"
@@ -129,6 +138,9 @@ case "${1:-}" in
                 exit 1
                 ;;
         esac
+        ;;
+    health)
+        exec python3 "${_HEALTH_TOOL}"
         ;;
     restart)
         echo "welkin: use 'welkin-ble restart' to restart the BLE service" >&2
