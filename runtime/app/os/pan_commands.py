@@ -151,6 +151,15 @@ _PAIRING_CONFIRM_GRACE_S = 15
 # by the network plugin via network_probe()) appears only after that completes.
 _NETWORK1_PROBE_TIMEOUT_S  = 20
 _NETWORK1_PROBE_INTERVAL_S = 0.5
+# Retries for the full SDP-discovery + Network1-probe sequence. Android's NAP
+# SDP record may not be visible on the first bluetoothctl connect if the phone's
+# PAN stack is still initialising — a second connect re-runs SDP discovery.
+_SDP_CONNECT_ATTEMPTS = 2
+# Retries for Network1.Connect("nap"). Android registers NAP in SDP before its
+# NAP service is ready to accept connections, causing "Input/output error" on the
+# first Connect call; a short delay and retry clears this reliably.
+_NETWORK1_CONNECT_RETRIES = 3
+_NETWORK1_CONNECT_RETRY_DELAY_S = 2
 
 # D-Bus agent paths and capability for BR/EDR SSP pairing.
 # _AGENT_PATH (PAN agent): registered only during the cmd_up pairing window.
@@ -604,36 +613,64 @@ def cmd_up(cfg: Config, addr: str) -> None:
         # the phone may drop the link immediately after key exchange. Without an
         # active connection, network_probe() cannot read SDP records and
         # org.bluez.Network1 never gets registered on the device object.
-        logger.info("up: connecting BR/EDR link to %s to trigger SDP discovery", bt_mac)
-        if not _bt(cfg, "connect", bt_mac, ignore_errors=True):
-            logger.warning(
-                "up: bluetoothctl connect %s failed — Network1 registration may take longer",
-                bt_mac,
+        # Retry up to _SDP_CONNECT_ATTEMPTS times: Android's NAP SDP record may
+        # not be visible on the first connect if the phone's PAN stack is still
+        # initialising after re-enabling tethering.
+        _network1_ready = False
+        for _sdp_attempt in range(1, _SDP_CONNECT_ATTEMPTS + 1):
+            logger.info(
+                "up: connecting BR/EDR link to %s to trigger SDP discovery (attempt %d/%d)",
+                bt_mac, _sdp_attempt, _SDP_CONNECT_ATTEMPTS,
             )
-
-        # Wait for BlueZ to register org.bluez.Network1 on the device object.
-        # BlueZ processes SDP records asynchronously after pairing; Network1 only
-        # appears once the network plugin's network_probe() has run on the device.
-        logger.info("up: waiting for Network1 interface on %s (up to %ds)", bt_mac, _NETWORK1_PROBE_TIMEOUT_S)
-        if not _wait_for_network1(bt_mac):
+            if not _bt(cfg, "connect", bt_mac, ignore_errors=True):
+                logger.warning(
+                    "up: bluetoothctl connect %s failed (attempt %d) — Network1 registration may take longer",
+                    bt_mac, _sdp_attempt,
+                )
+            logger.info(
+                "up: waiting for Network1 on %s (up to %ds, attempt %d/%d)",
+                bt_mac, _NETWORK1_PROBE_TIMEOUT_S, _sdp_attempt, _SDP_CONNECT_ATTEMPTS,
+            )
+            if _wait_for_network1(bt_mac):
+                _network1_ready = True
+                break
+            if _sdp_attempt < _SDP_CONNECT_ATTEMPTS:
+                logger.warning(
+                    "up: Network1 did not appear on attempt %d — re-connecting to retrigger SDP",
+                    _sdp_attempt,
+                )
+        if not _network1_ready:
             raise RuntimeError(
-                f"up: org.bluez.Network1 never appeared for {bt_mac} after {_NETWORK1_PROBE_TIMEOUT_S}s — "
+                f"up: org.bluez.Network1 never appeared for {bt_mac} after "
+                f"{_SDP_CONNECT_ATTEMPTS} attempt(s) — "
                 f"ensure BT tethering is active on the phone before pairing, then try again"
             )
 
         # Connect to phone's BT tethering NAP using the BlueZ Network1 D-Bus API.
         # Network1.Connect("nap") initiates a PANU session to the phone's NAP and
         # returns the bnep interface name BlueZ created (e.g. "bnep0").
-        # NetworkManager is not involved — it doesn't manage the BT adapter for PAN.
-        # pan_static_ip must be in the phone's BT tethering subnet:
-        #   Android tethering: 192.168.44.0/24 → 192.168.44.44/24
-        #   iOS Personal Hotspot: 172.20.10.0/28 → 172.20.10.2/28
-        try:
-            _iface = str(_bluez_network(bt_mac).Connect("nap"))
-        except dbus.DBusException as exc:
+        # Retry up to _NETWORK1_CONNECT_RETRIES times: Android registers NAP in SDP
+        # before the NAP service is ready to accept connections — the first Connect
+        # call may return "Input/output error" even though Network1 is present.
+        _last_connect_exc: Exception | None = None
+        for _connect_attempt in range(1, _NETWORK1_CONNECT_RETRIES + 1):
+            try:
+                _iface = str(_bluez_network(bt_mac).Connect("nap"))
+                _last_connect_exc = None
+                break
+            except dbus.DBusException as exc:
+                _last_connect_exc = exc
+                logger.warning(
+                    "up: Network1.Connect(nap) failed for %s (attempt %d/%d): %s",
+                    bt_mac, _connect_attempt, _NETWORK1_CONNECT_RETRIES, exc,
+                )
+                if _connect_attempt < _NETWORK1_CONNECT_RETRIES:
+                    time.sleep(_NETWORK1_CONNECT_RETRY_DELAY_S)
+        if _last_connect_exc is not None:
             raise RuntimeError(
-                f"up: BlueZ Network1.Connect(nap) failed for {bt_mac}: {exc}"
-            ) from exc
+                f"up: BlueZ Network1.Connect(nap) failed for {bt_mac} "
+                f"after {_NETWORK1_CONNECT_RETRIES} attempt(s): {_last_connect_exc}"
+            ) from _last_connect_exc
         _pan_connected = True
         logger.info("up: BT PAN connected on %s — requesting DHCP lease from phone", _iface)
 
