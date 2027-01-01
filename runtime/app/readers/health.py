@@ -153,7 +153,7 @@ def snapshot(cfg: Config) -> HealthSnapshot:
     active       = _detector.detect_running()
     radio        = _check_radio(cfg.sdr_usb_id)
     software     = _check_software(active, cfg.decoder_status_max_age)
-    decoder_name = active.get("name") if active else None
+    decoder_name = active.get("running_name") if active else None
     gps          = _check_gps(cfg.gps_device)
     battery      = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
     cpu          = _read_cpu_temp()

@@ -98,7 +98,7 @@ def main() -> None:
     if active is None:
         print(_row(LBL_RADIO_DECODER, VAL_DECODER_NOT_RUNNING))
     else:
-        name           = active.get("name", "unknown")
+        name           = active.get("running_name", "unknown")
         stats_file_str = active.get("stats_file", "")
         if stats_file_str:
             age = file_age_seconds(Path(stats_file_str))

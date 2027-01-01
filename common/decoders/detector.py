@@ -67,25 +67,30 @@ def detect_running(configs: list[dict] | None = None) -> dict | None:
     """Return the config of the first running decoder, or None.
 
     Scans /proc for any process name listed in each config's 'process_names'.
+    The returned dict is a shallow copy of the config with one extra key:
+      'running_name' — the actual process name found in /proc (may differ from
+      'name' when a config lists multiple process_names variants).
     If configs is None, loads configs for the active decoder type automatically.
     """
     if configs is None:
         configs = load_configs()
     for cfg in configs:
-        if _any_running(cfg.get("process_names", [])):
-            return cfg
+        running = _find_running(cfg.get("process_names", []))
+        if running is not None:
+            return {**cfg, "running_name": running}
     return None
 
 
-def _any_running(process_names: list[str]) -> bool:
-    """Return True if any name in process_names appears in /proc/<pid>/comm.
+def _find_running(process_names: list[str]) -> str | None:
+    """Return the first process name from process_names found in /proc/<pid>/comm, or None.
 
     Truncates each name to _PROC_COMM_MAX_LEN before comparing — Linux writes
-    only the first 15 characters into /proc/<pid>/comm.
+    only the first 15 characters into /proc/<pid>/comm. Returns the original
+    (untruncated) name so callers see the full configured name.
     """
     if not process_names:
-        return False
-    truncated = {n[:_PROC_COMM_MAX_LEN] for n in process_names}
+        return None
+    truncated = {n[:_PROC_COMM_MAX_LEN]: n for n in process_names}
     try:
         for entry in _PROC_PATH.iterdir():
             if not entry.name.isdigit():
@@ -93,9 +98,9 @@ def _any_running(process_names: list[str]) -> bool:
             try:
                 comm = (entry / "comm").read_text(encoding=TEXT_ENCODING).strip()
                 if comm in truncated:
-                    return True
+                    return truncated[comm]
             except OSError:
                 continue
     except OSError as exc:
         logger.warning("decoders: failed to scan /proc: %s", exc)
-    return False
+    return None
