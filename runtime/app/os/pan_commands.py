@@ -151,6 +151,11 @@ _PAIRING_CONFIRM_GRACE_S = 15
 # by the network plugin via network_probe()) appears only after that completes.
 _NETWORK1_PROBE_TIMEOUT_S  = 20
 _NETWORK1_PROBE_INTERVAL_S = 0.5
+# How long to wait after pairing completes before the first bluetoothctl connect.
+# Android's BR/EDR stack needs a few seconds after the SSP handshake to fully
+# register the NAP service in its SDP records. Connecting immediately after
+# pairing reads stale SDP records that don't include NAP yet.
+_POST_PAIR_SETTLE_S = 5
 # Retries for the full SDP-discovery + Network1-probe sequence. Android's NAP
 # SDP record may not be visible on the first bluetoothctl connect if the phone's
 # PAN stack is still initialising — a second connect re-runs SDP discovery.
@@ -635,6 +640,12 @@ def cmd_up(cfg: Config, addr: str) -> None:
         _bt(cfg, "pairable",     "off")
 
         _reject_unexpected_pairings(cfg, bt_mac)
+
+        # Give Android's BR/EDR stack time to register the NAP service in its
+        # SDP records after completing the pairing handshake. Connecting
+        # immediately reads stale records that don't include NAP yet.
+        logger.info("up: waiting %ds for phone's NAP service to register in SDP", _POST_PAIR_SETTLE_S)
+        time.sleep(_POST_PAIR_SETTLE_S)
 
         # Explicitly connect the BR/EDR link so BlueZ runs SDP discovery.
         # Pairing alone (SSP handshake) does not leave an active ACL connection —
