@@ -1079,6 +1079,14 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # so both BLE scanners and Bluetooth Settings show the same WELKIN_XXXXX name.
     adapters[0].alias = local_name
 
+    # Force the adapter into a known safe state before advertising.
+    # pairable=off prevents classic BT pairing outside of bt_pan.py's explicit
+    # pairing window. discoverable=off hides the adapter from classic BT scans.
+    # BlueZ default config (main.conf) may have Pairable=true, and systemctl
+    # restart bluetooth resets adapter state — this ensures we always start clean.
+    adapters[0].pairable    = False
+    adapters[0].discoverable = False
+
     global _ble_peripheral, _health_worker, _adapter_dbus_path
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
 
