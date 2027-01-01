@@ -51,12 +51,13 @@ from app.constants import (                                   # noqa: E402
     USER_DESC_UUID, PACKET_ERROR, PACKET_LENGTH,
     BT_PAN_CMD_UP, BT_PAN_CMD_LOGOUT,
     BT_NETWORK_ENABLE_VALUE, BLE_WRITE_MAX,
+    GROUP_ADMIN,
+    BT_CTKD_AGENT_PATH,
 )
 from common.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL, AUTH_HINT  # noqa: E402
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, check_role_groups_exist  # noqa: E402
-from app.constants import GROUP_ADMIN  # noqa: E402  (also in constants; import directly — not via auth)
 from app.os.pan_commands import REJECT_PAIRINGS_MAX_ROGUE, LOCK_ACQUIRE_TIMEOUT_S  # noqa: E402
 
 # --version must be handled before config loads — config.json may be absent
@@ -386,6 +387,61 @@ class SessionStore:
 
 
 sessions = SessionStore()
+
+
+class _CtkdAgent:
+    """BlueZ Agent1 that silently accepts Classic BT pairing.
+
+    Android 12+ initiates Classic BT pairing via CTKD (Cross-Transport Key
+    Derivation) when connecting to a dual-mode device via BLE. Without an agent
+    registered, BlueZ rejects the pairing and Android blocks the BLE connection.
+    This agent accepts CTKD using NoInputNoOutput (Just Works — no dialog on the
+    phone) so nRF Connect can connect without any pairing dialog appearing.
+
+    Registered for the life of the BLE service. bt_pan.py's _bt_session
+    overrides it as the default agent during the PAN pairing window, then
+    restores this one as default when that window closes.
+    """
+
+    def __init__(self) -> None:
+        self._agent_obj: object | None = None
+
+    def register(self, bus: object) -> None:
+        try:
+            import dbus            # type: ignore
+            import dbus.service    # type: ignore
+
+            class _AgentImpl(dbus.service.Object):  # type: ignore
+                @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+                def Release(self) -> None: pass
+                @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="s")
+                def RequestPinCode(self, device: str) -> str: return "0000"
+                @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+                def DisplayPinCode(self, device: str, pincode: str) -> None: pass
+                @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="u")
+                def RequestPasskey(self, device: str) -> object: return dbus.UInt32(0)
+                @dbus.service.method("org.bluez.Agent1", in_signature="ouq", out_signature="")
+                def DisplayPasskey(self, device: str, passkey: int, entered: int) -> None: pass
+                @dbus.service.method("org.bluez.Agent1", in_signature="ou", out_signature="")
+                def RequestConfirmation(self, device: str, passkey: int) -> None: pass
+                @dbus.service.method("org.bluez.Agent1", in_signature="o", out_signature="")
+                def RequestAuthorization(self, device: str) -> None: pass
+                @dbus.service.method("org.bluez.Agent1", in_signature="os", out_signature="")
+                def AuthorizeService(self, device: str, uuid: str) -> None: pass
+                @dbus.service.method("org.bluez.Agent1", in_signature="", out_signature="")
+                def Cancel(self) -> None: pass
+
+            self._agent_obj = _AgentImpl(bus, BT_CTKD_AGENT_PATH)
+            mgr = dbus.Interface(
+                bus.get_object("org.bluez", "/org/bluez"),
+                "org.bluez.AgentManager1",
+            )
+            mgr.RegisterAgent(BT_CTKD_AGENT_PATH, "NoInputNoOutput")
+            mgr.RequestDefaultAgent(BT_CTKD_AGENT_PATH)
+            logger.info("CTKD pairing agent registered at %s", BT_CTKD_AGENT_PATH)
+        except Exception:
+            logger.warning("CTKD agent registration failed — Android may show pairing dialogs "
+                           "when connecting via BLE", exc_info=True)
 
 
 @dataclass
@@ -1033,15 +1089,17 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # delivery is single-threaded and consistent with GATT callbacks.
     try:
         import dbus  # type: ignore
-        _setup_disconnect_watcher(dbus.SystemBus())
+        _dbus_bus = dbus.SystemBus()
+        _setup_disconnect_watcher(_dbus_bus)
+        _CtkdAgent().register(_dbus_bus)
     except ImportError:
         logger.error(
-            "dbus module not available — BLE disconnect watcher cannot be registered; "
+            "dbus module not available — BLE disconnect watcher and CTKD agent cannot be registered; "
             "teardown relies on PAM session-close hook and NM dispatcher fallbacks only"
         )
     except Exception:
         logger.error(
-            "D-Bus system bus unavailable — BLE disconnect watcher cannot be registered; "
+            "D-Bus system bus unavailable — BLE disconnect watcher and CTKD agent cannot be registered; "
             "teardown relies on PAM session-close hook and NM dispatcher fallbacks only",
             exc_info=True,
         )

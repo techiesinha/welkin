@@ -24,7 +24,7 @@ import dbus.mainloop.glib
 from gi.repository import GLib
 
 from app.readers.config import Config
-from app.constants import TEXT_ENCODING, MAC_RE
+from app.constants import TEXT_ENCODING, MAC_RE, BT_CTKD_AGENT_PATH, BT_PAN_AGENT_PATH
 
 # ---- script identity ----
 _SCRIPT_NAME = "bt-pan"
@@ -112,6 +112,27 @@ def _bt(cfg: Config, *args: str, timeout: int | None = None,
         raise
 
 
+def _get_connected_devices(cfg: Config) -> set[str]:
+    """Return the set of BR/EDR-connected device MAC addresses known to BlueZ."""
+    try:
+        result = run(
+            ["bluetoothctl", "devices", "Connected"],
+            timeout=cfg.bt_cmd_timeout, capture_output=True,
+            text=True, encoding=TEXT_ENCODING, env=_LC_ENV,
+        )
+        devices: set[str] = set()
+        for line in result.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= _BLUETOOTHCTL_DEVICES_MIN_FIELDS:
+                mac = parts[_BLUETOOTHCTL_DEVICES_MAC_FIELD].upper()
+                if MAC_RE.match(mac):
+                    devices.add(mac)
+        return devices
+    except Exception:
+        logger.warning("_get_connected_devices: failed to query connected devices — assuming none")
+        return set()
+
+
 def _get_paired_devices(cfg: Config) -> set[str]:
     """Return the set of BR/EDR-paired device MAC addresses known to BlueZ."""
     try:
@@ -146,10 +167,13 @@ _PAIRING_CONFIRM_GRACE_S = 15
 _NETWORK1_PROBE_TIMEOUT_S  = 15
 _NETWORK1_PROBE_INTERVAL_S = 0.5
 
-# D-Bus agent registration path and capability for BR/EDR SSP pairing.
-# DisplayYesNo: Pi has a display and can confirm passkeys — BlueZ calls
-# RequestConfirmation(), which our agent auto-accepts without any user action.
-_AGENT_PATH       = "/welkin/pairingagent"
+# D-Bus agent paths and capability for BR/EDR SSP pairing.
+# _AGENT_PATH (PAN agent): registered only during the cmd_up pairing window.
+#   DisplayYesNo: Pi has a display and can confirm passkeys — BlueZ calls
+#   RequestConfirmation(), which our agent auto-accepts without any user action.
+#   After the window closes, the CTKD agent (BT_CTKD_AGENT_PATH) is restored
+#   as the default so nRF Connect reconnects silently.
+_AGENT_PATH       = BT_PAN_AGENT_PATH
 _AGENT_CAPABILITY = "DisplayYesNo"
 
 
@@ -218,7 +242,8 @@ def _bt_session(cfg: Config) -> str:
     automatically. We poll bluetoothctl for the new pairing and return the
     real BR/EDR MAC for all subsequent operations.
     """
-    existing = _get_paired_devices(cfg)
+    existing          = _get_paired_devices(cfg)
+    existing_connected = _get_connected_devices(cfg)
 
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SystemBus()
@@ -247,12 +272,30 @@ def _bt_session(cfg: Config) -> str:
         _deadline_extended = False
         new_mac = ""
         while time.monotonic() < deadline:
+            # Case 1: fresh pairing — device appears in the Paired list.
             current = _get_paired_devices(cfg)
             new_devices = current - existing
             if new_devices:
                 new_mac = next(iter(new_devices))
                 logger.info("_bt_session: BR/EDR pairing from %s — continuing", new_mac)
                 break
+
+            # Case 2: CTKD — Android 12+ automatically derives a Classic BT link
+            # key from the BLE pairing when nRF Connect first connected. The device
+            # is already in BlueZ's Paired list (captured in `existing`) before this
+            # function even started, so it will never appear as "new" above.
+            # Detect it instead by watching for a new BR/EDR connection: the user
+            # opens phone Bluetooth Settings and taps WELKIN_XXXXX to connect.
+            current_connected = _get_connected_devices(cfg)
+            new_connected = current_connected - existing_connected
+            if new_connected:
+                new_mac = next(iter(new_connected))
+                logger.info(
+                    "_bt_session: device %s connected (CTKD pre-paired, BR/EDR connected) — continuing",
+                    new_mac,
+                )
+                break
+
             # Passkey confirmed means SSP handshake is in progress — BlueZ still
             # needs a few seconds to finalise pairing and add the device to the
             # paired list. Extend the deadline once so we don't expire mid-handshake.
@@ -296,6 +339,12 @@ def _bt_session(cfg: Config) -> str:
     finally:
         try:
             mgr.UnregisterAgent(_AGENT_PATH)
+            # Restore ble-gatt-service's CTKD agent as default so future
+            # nRF Connect connections pair silently without a dialog.
+            try:
+                mgr.RequestDefaultAgent(BT_CTKD_AGENT_PATH)
+            except Exception:
+                pass
         except Exception:
             pass
         mainloop.quit()
