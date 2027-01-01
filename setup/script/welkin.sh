@@ -12,7 +12,9 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-_UNIT="welkin-ble"
+_RUNTIME_CFG="/opt/welkin/runtime/config.json"
+_UNIT="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['ble_service'])" \
+    "${_RUNTIME_CFG}" 2>/dev/null || echo "welkin-ble")"
 _STATUS_LINES=20
 
 _print_state() {

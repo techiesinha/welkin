@@ -797,18 +797,18 @@
           d /run/sudo    0711 root root -
           d /run/sudo/ts 0700 root root -
 
-    - name: Install welkin-ble management command
+    - name: Install {{ app_name | lower }}-ble management command
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../script/welkin.sh"
-        dest: /usr/local/bin/welkin-ble
+        dest: "/usr/local/bin/{{ app_name | lower }}-ble"
         owner: root
         group: root
         mode: "0755"
 
-    - name: Install welkin CLI
+    - name: Install {{ app_name | lower }} CLI
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../../welkin"
-        dest: /usr/local/bin/welkin
+        dest: "/usr/local/bin/{{ app_name | lower }}"
         owner: root
         group: root
         mode: "0755"

@@ -65,6 +65,12 @@ fi
 _SECURITY_LOG="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['security_log'])" "${_RUNTIME_CFG}" 2>/dev/null || echo '/var/log/welkin/runtime-security.log')"
 _AUDIT_LOG="/var/log/welkin/setup-audit.log"
 
+# Service names derived from runtime config (SSOT: ble_service in runtime/config.json).
+# Fallback uses app_name lowercased so a missing config still produces a sensible default.
+_BLE_SERVICE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['ble_service'])" \
+    "${_RUNTIME_CFG}" 2>/dev/null || echo "${_APP_NAME,,}-ble")"
+_BRIDGE_SERVICE="${_APP_NAME,,}-bridge"
+
 if [[ -d "/opt/welkin/runtime" ]]; then
     _HEALTH_TOOL="/opt/welkin/runtime/app/tools/health_report.py"
 else
@@ -111,7 +117,7 @@ _usage() {
 case "${1:-}" in
     setup)
         if [[ -f "/opt/welkin/.setup-done" ]]; then
-            echo "welkin: device is already provisioned — run 'sudo apt install ./welkin_<version>_all.deb' to upgrade"
+            echo "${_APP_NAME,,}: device is already provisioned — run 'sudo apt install ./${_APP_NAME,,}_<version>_all.deb' to upgrade"
             exit 0
         fi
         exec "${_SETUP_SCRIPT}" "${@:2}"
@@ -125,16 +131,16 @@ case "${1:-}" in
                 exec tail -f "${_SECURITY_LOG}"
                 ;;
             service)
-                exec journalctl -u welkin-ble -f
+                exec journalctl -u "${_BLE_SERVICE}" -f
                 ;;
             bridge)
-                exec journalctl -u welkin-bridge -f
+                exec journalctl -u "${_BRIDGE_SERVICE}" -f
                 ;;
             *)
-                echo "welkin logs: unknown log '${2}'" >&2
-                echo "  welkin logs            Security log (default)" >&2
-                echo "  welkin logs service    BLE service journal" >&2
-                echo "  welkin logs bridge     Bridge service journal" >&2
+                echo "${_APP_NAME,,} logs: unknown log '${2}'" >&2
+                echo "  ${_APP_NAME,,} logs            Security log (default)" >&2
+                echo "  ${_APP_NAME,,} logs service    BLE service journal" >&2
+                echo "  ${_APP_NAME,,} logs bridge     Bridge service journal" >&2
                 exit 1
                 ;;
         esac
@@ -143,14 +149,14 @@ case "${1:-}" in
         exec python3 "${_HEALTH_TOOL}"
         ;;
     restart)
-        echo "welkin: use 'welkin-ble restart' to restart the BLE service" >&2
+        echo "${_APP_NAME,,}: use '${_APP_NAME,,}-ble restart' to restart the BLE service" >&2
         exit 1
         ;;
     status)
         echo "${_APP_NAME} v${_VERSION}"
         echo ""
-        _ble="$(systemctl is-active welkin-ble 2>/dev/null || true)"; _ble="${_ble:-unknown}"
-        _bridge="$(systemctl is-active welkin-bridge 2>/dev/null || true)"; _bridge="${_bridge:-unknown}"
+        _ble="$(systemctl is-active "${_BLE_SERVICE}" 2>/dev/null || true)"; _ble="${_ble:-unknown}"
+        _bridge="$(systemctl is-active "${_BRIDGE_SERVICE}" 2>/dev/null || true)"; _bridge="${_bridge:-unknown}"
         _active="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1])).get('active_decoder_type','unknown'))" "${_DECODERS_CFG}" 2>/dev/null || echo 'unknown')"
         echo "  BLE service:  ${_ble}"
         echo "  Bridge:       ${_bridge} (${_active})"
@@ -161,11 +167,11 @@ case "${1:-}" in
         [[ -z "${2:-}" ]] && echo "welkin set-ssh-admin: account name required" >&2 && exit 1
         [[ "$EUID" -ne 0 ]] && echo "welkin set-ssh-admin: requires sudo" >&2 && exit 1
         if ! [[ "${2}" =~ $_ACCOUNT_RE ]]; then
-            echo "welkin set-ssh-admin: invalid account name '${2}'" >&2
+            echo "${_APP_NAME,,} set-ssh-admin: invalid account name '${2}'" >&2
             exit 1
         fi
         if ! grep -q "^AllowUsers " /etc/ssh/sshd_config; then
-            echo "welkin set-ssh-admin: 'AllowUsers' line not found in sshd_config — cannot update" >&2
+            echo "${_APP_NAME,,} set-ssh-admin: 'AllowUsers' line not found in sshd_config — cannot update" >&2
             exit 1
         fi
         sed -i "s/^AllowUsers .*/AllowUsers ${2}/" /etc/ssh/sshd_config
