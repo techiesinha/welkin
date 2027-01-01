@@ -1013,12 +1013,12 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # so both BLE scanners and Bluetooth Settings show the same WELKIN_XXXXX name.
     adapters[0].alias = local_name
 
-    # Disable Classic BR/EDR at the adapter level while the BLE GATT service runs.
-    # Android 12+ triggers CTKD (automatic Classic BT pairing) whenever it sees a
-    # dual-mode device via BLE, showing a dialog that blocks the BLE connection.
-    # With BR/EDR off the Pi is genuinely BLE-only — no dual-mode, no CTKD, no
-    # dialog. BR/EDR is re-enabled in bt_pan.py cmd_up before the pairing window.
-    subprocess.run(["btmgmt", "bredr", "off"], capture_output=True)
+    # Disable Classic BR/EDR while the BLE GATT service runs so Android 12+ does
+    # not trigger CTKD (automatic Classic BT pairing dialog) on BLE connect.
+    # btmgmt requires the adapter to be powered off before the setting can change.
+    subprocess.run(["bluetoothctl", "power", "off"], capture_output=True)
+    subprocess.run(["btmgmt", "bredr", "off"], capture_output=True, timeout=5)
+    subprocess.run(["bluetoothctl", "power", "on"], capture_output=True)
     subprocess.run(["bluetoothctl", "pairable", "no"], capture_output=True)
 
     global _ble_peripheral, _health_worker
