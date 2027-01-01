@@ -702,6 +702,10 @@
           ExecStartPre=+/usr/sbin/rfkill unblock bluetooth
           ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ app_name | lower }}-ble
           ExecStartPre=/usr/bin/sudo {{ install_dir }}/runtime/app/os/bt_pan.py logout
+          ExecStartPre=-+/usr/bin/timeout 5 /usr/bin/btmgmt power off
+          ExecStartPre=+/bin/sleep 1
+          ExecStartPre=-+/usr/bin/timeout 5 /usr/bin/btmgmt bredr off
+          ExecStartPre=-+/usr/bin/timeout 5 /usr/bin/btmgmt power on
           ExecStart=/usr/bin/python3 {{ install_dir }}/runtime/app/service/ble-gatt-service.py
           Restart=on-failure
           RestartSec={{ ble_service_restart_sec }}

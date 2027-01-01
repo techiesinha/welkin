@@ -1013,23 +1013,6 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # so both BLE scanners and Bluetooth Settings show the same WELKIN_XXXXX name.
     adapters[0].alias = local_name
 
-    # Disable Classic BR/EDR while the BLE GATT service runs so Android 12+ does
-    # not trigger CTKD (automatic Classic BT pairing dialog) on BLE connect.
-    # btmgmt needs root (kernel management socket) — run via sudo.
-    # The adapter must be powered off before btmgmt bredr off will accept the change.
-    subprocess.run(["sudo", "btmgmt", "power", "off"], capture_output=True)
-    time.sleep(1)  # wait for adapter to fully power off before btmgmt accepts the change
-    proc = subprocess.Popen(["sudo", "btmgmt", "bredr", "off"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    try:
-        proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        logger.warning("btmgmt bredr off timed out — Classic BT may still be active; CTKD dialog may appear")
-    subprocess.run(["sudo", "btmgmt", "power", "on"], capture_output=True)
-    subprocess.run(["bluetoothctl", "pairable", "no"], capture_output=True)
-
     global _ble_peripheral, _health_worker
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
 
