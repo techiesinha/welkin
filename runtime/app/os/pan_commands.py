@@ -552,12 +552,6 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
     try:
         _bt(cfg, "power", "on")
-        # Re-enable Classic BR/EDR — disabled by ble-gatt-service.py at startup
-        # to suppress Android's automatic CTKD pairing dialog during BLE auth.
-        # bt_pan.py runs as root via sudo so no extra privilege needed here.
-        run(["btmgmt", "bredr", "on"],
-            timeout=cfg.bt_cmd_timeout, check=False,
-            stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
         if not _bt(cfg, "discoverable-timeout", str(cfg.bt_discoverable_timeout),
                    ignore_errors=True):
             logger.warning(
