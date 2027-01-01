@@ -25,3 +25,6 @@ id_rsa*
 # Local design rules — never committed, stays on this machine only.
 CLAUDE.md
 RULES.md
+
+# Claude Code session data — tool permissions, local settings. Never committed.
+.claude/
