@@ -144,7 +144,7 @@ _PAIRING_CONFIRM_GRACE_S = 15
 # How long to wait for BlueZ to register org.bluez.Network1 on the device object
 # after pairing. BlueZ processes SDP records asynchronously; Network1 (provided
 # by the network plugin via network_probe()) appears only after that completes.
-_NETWORK1_PROBE_TIMEOUT_S  = 15
+_NETWORK1_PROBE_TIMEOUT_S  = 20
 _NETWORK1_PROBE_INTERVAL_S = 0.5
 
 # D-Bus agent paths and capability for BR/EDR SSP pairing.
@@ -499,6 +499,12 @@ def _wait_for_network1(bt_mac: str) -> bool:
     BlueZ registers Network1 (via network_probe()) asynchronously after pairing,
     once it finishes reading the device's SDP records. Calling Network1.Connect
     before this completes gets UnknownObject/UnknownMethod. Poll until it appears.
+
+    Two false-positive cases that must keep polling rather than returning True:
+    - GetAll returns {} (empty dict): BlueZ accepted the interface name but
+      network_probe() hasn't run yet — not ready.
+    - GetAll throws InvalidArgs: interface unknown to Properties at this moment —
+      same state as UnknownInterface, must retry.
     """
     device_path = "/org/bluez/hci0/dev_" + bt_mac.replace(_MAC_SEP, "_")
     deadline = time.monotonic() + _NETWORK1_PROBE_TIMEOUT_S
@@ -509,15 +515,32 @@ def _wait_for_network1(bt_mac: str) -> bool:
                 bus.get_object("org.bluez", device_path),
                 "org.freedesktop.DBus.Properties",
             )
-            props.GetAll("org.bluez.Network1")
-            return True
+            result = props.GetAll("org.bluez.Network1")
+            if result:
+                logger.debug("_wait_for_network1: Network1 ready on %s — %s", bt_mac, dict(result))
+                return True
+            # Empty dict: interface name accepted but Network1 not yet probed.
+            logger.debug("_wait_for_network1: %s — GetAll returned empty, retrying", bt_mac)
         except dbus.DBusException as exc:
-            if any(x in str(exc) for x in ("UnknownObject", "UnknownInterface", "UnknownMethod", "DoesNotExist")):
+            dbus_name = exc.get_dbus_name() if hasattr(exc, "get_dbus_name") else ""
+            if any(x in str(exc) for x in ("UnknownObject", "UnknownInterface", "UnknownMethod",
+                                            "DoesNotExist", "InvalidArgs")):
+                logger.debug("_wait_for_network1: %s — %s, retrying", bt_mac, dbus_name or exc)
                 time.sleep(_NETWORK1_PROBE_INTERVAL_S)
                 continue
-            return True  # object/interface exists; GetAll failed for another reason — proceed
+            logger.warning(
+                "_wait_for_network1: unexpected D-Bus error for %s (%s) — proceeding anyway",
+                bt_mac, exc,
+            )
+            return True
         except Exception:
             break
+        time.sleep(_NETWORK1_PROBE_INTERVAL_S)
+    logger.warning(
+        "_wait_for_network1: timed out after %ds waiting for Network1 on %s — "
+        "ensure BT tethering is active on phone before pairing",
+        _NETWORK1_PROBE_TIMEOUT_S, bt_mac,
+    )
     return False
 
 
@@ -569,6 +592,18 @@ def cmd_up(cfg: Config, addr: str) -> None:
         _bt(cfg, "pairable",     "off")
 
         _reject_unexpected_pairings(cfg, bt_mac)
+
+        # Explicitly connect the BR/EDR link so BlueZ runs SDP discovery.
+        # Pairing alone (SSP handshake) does not leave an active ACL connection —
+        # the phone may drop the link immediately after key exchange. Without an
+        # active connection, network_probe() cannot read SDP records and
+        # org.bluez.Network1 never gets registered on the device object.
+        logger.info("up: connecting BR/EDR link to %s to trigger SDP discovery", bt_mac)
+        if not _bt(cfg, "connect", bt_mac, ignore_errors=True):
+            logger.warning(
+                "up: bluetoothctl connect %s failed — Network1 registration may take longer",
+                bt_mac,
+            )
 
         # Wait for BlueZ to register org.bluez.Network1 on the device object.
         # BlueZ processes SDP records asynchronously after pairing; Network1 only
