@@ -81,6 +81,8 @@ else
     _RADIO_TOOL="${_SCRIPT_DIR}/runtime/app/tools/radio_report.py"
 fi
 
+_UPGRADE_SCRIPT="${_BASE}/upgrade/upgrade.sh"
+
 # Account name validation — same rule as setup.sh (_ACCOUNT_RE) and manage-users.sh (NAME_RE).
 # All three must be updated together if the naming rules change.
 _ACCOUNT_RE='^[a-z][a-z0-9_-]{0,31}$'
@@ -169,6 +171,42 @@ print(datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).strftime
         printf '%s | INFO | set-ssh-admin: SSH AllowUsers updated to %s\n' \
             "${_LOG_TS}" "${2}" >> "${_AUDIT_LOG}"
         echo "SSH admin updated to '${2}'."
+        ;;
+    upgrade)
+        exec "${_UPGRADE_SCRIPT}" upgrade
+        ;;
+    install)
+        if [[ -z "${2:-}" ]]; then
+            echo "welkin install: version required (e.g. welkin install 1.2.0)" >&2
+            exit 1
+        fi
+        exec "${_UPGRADE_SCRIPT}" install "${2}"
+        ;;
+    clean)
+        case "${2:-}" in
+            upgrade)
+                exec "${_UPGRADE_SCRIPT}" --clean upgrade
+                ;;
+            install)
+                if [[ -z "${3:-}" ]]; then
+                    echo "welkin clean install: version required (e.g. welkin clean install 1.2.0)" >&2
+                    exit 1
+                fi
+                exec "${_UPGRADE_SCRIPT}" --clean install "${3}"
+                ;;
+            "")
+                echo "welkin clean: subcommand required" >&2
+                echo "  welkin clean upgrade" >&2
+                echo "  welkin clean install <version>" >&2
+                exit 1
+                ;;
+            *)
+                echo "welkin clean: unknown subcommand '${2}'" >&2
+                echo "  welkin clean upgrade" >&2
+                echo "  welkin clean install <version>" >&2
+                exit 1
+                ;;
+        esac
         ;;
     "")
         _usage

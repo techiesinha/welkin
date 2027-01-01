@@ -36,6 +36,15 @@
             ]
         },
         {
+            "group": "Upgrades (require sudo and internet via BT tethering)",
+            "items": [
+                {"name": "upgrade",                  "description": "Install the latest release from GitHub"},
+                {"name": "install <version>",        "description": "Install a specific version (e.g. 1.2.0) — downgrades allowed"},
+                {"name": "clean upgrade",            "description": "Wipe all config and reinstall latest from scratch"},
+                {"name": "clean install <version>",  "description": "Wipe all config and reinstall a specific version from scratch"}
+            ]
+        },
+        {
             "group": "Other",
             "items": [
                 {"name": "status",    "description": "Overall system status"},
