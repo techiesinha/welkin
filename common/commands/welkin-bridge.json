@@ -4,7 +4,7 @@
         {
             "group": null,
             "items": [
-                {"name": "list",           "description": "List available bridges"},
+                {"name": "list",           "description": "List available decoders"},
                 {"name": "status",         "description": "Show active bridge and current payload"},
                 {"name": "select <name>",  "description": "Select the active bridge (requires sudo)"},
                 {"name": "enable",         "description": "Enable and start the bridge service (requires sudo)"},

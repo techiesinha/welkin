@@ -4,7 +4,7 @@
 # welkin-bridge — bridge management entry point.
 #
 # Usage:
-#   welkin-bridge list              List available bridges
+#   welkin-bridge list              List available decoders
 #   welkin-bridge status            Show active bridge and current payload
 #   welkin-bridge select <name>     Select the active bridge (requires sudo)
 #   welkin-bridge enable            Enable and start the bridge service (requires sudo)
@@ -32,26 +32,47 @@ _BRIDGE_RUNNER="${_BRIDGE_BASE}/run.py"
 
 case "${1:-}" in
     list)
-        python3 - "${_BRIDGE_BASE}" "${_DECODERS_CFG}" << 'PYEOF'
+        python3 - "${_BRIDGE_BASE}" "${_COMMON_BASE}/decoders" "${_DECODERS_CFG}" << 'PYEOF'
 import json, sys
 from pathlib import Path
-base     = Path(sys.argv[1])
-cfg_path = Path(sys.argv[2])
-active   = json.loads(cfg_path.read_text()).get("active_decoder_type", "")
-print("Available bridges:")
-found = False
-for d in sorted(d for d in base.iterdir() if d.is_dir()):
+
+bridge_base   = Path(sys.argv[1])
+decoders_base = Path(sys.argv[2])
+cfg_path      = Path(sys.argv[3])
+active        = json.loads(cfg_path.read_text()).get("active_decoder_type", "")
+
+# Decoder types: subdirs of common/decoders/ that contain at least one .json file
+decoder_types = {
+    d.name
+    for d in decoders_base.iterdir()
+    if d.is_dir() and any(d.glob("*.json"))
+}
+
+# Bridge types: subdirs of bridge/ that have a config.json with a name field
+bridge_types = {}
+for d in bridge_base.iterdir():
+    if not d.is_dir():
+        continue
     bcfg = d / "config.json"
     if not bcfg.exists():
         continue
-    cfg   = json.loads(bcfg.read_text())
-    name  = cfg.get("name", "")
-    label = cfg.get("label", "")
-    marker = "  [active]" if name == active else ""
-    print(f"  {name:<14} {label}{marker}")
-    found = True
-if not found:
+    cfg  = json.loads(bcfg.read_text())
+    name = cfg.get("name", "")
+    if name:
+        bridge_types[name] = cfg.get("label", "")
+
+all_types = sorted(decoder_types | set(bridge_types.keys()))
+if not all_types:
     print("  (none found)")
+    sys.exit(0)
+
+print("Available decoders:")
+for t in all_types:
+    label       = bridge_types.get(t, "")
+    supported   = (t in decoder_types) and (t in bridge_types)
+    active_mark = "  [active]" if t == active else ""
+    supp_mark   = "" if supported else "  (unsupported)"
+    print(f"  {t:<14} {label}{active_mark}{supp_mark}")
 PYEOF
         ;;
     status)
