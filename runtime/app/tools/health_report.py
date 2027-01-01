@@ -108,7 +108,8 @@ def main() -> None:
     alert_str = VAL_FAULT if snap.alert == constants.ALERT_FAULT else VAL_OK
     radio_str = VAL_UP    if snap.radio    == constants.RADIO_UP    else VAL_DOWN
     sw_str    = VAL_UP    if snap.software == constants.SOFTWARE_UP else VAL_DOWN
-    gps_str   = VAL_LOCKED if snap.gps    == constants.GPS_LOCKED  else VAL_NO_FIX
+    _gps_base = VAL_LOCKED if snap.gps == constants.GPS_LOCKED else VAL_NO_FIX
+    gps_str   = f"{_gps_base}({snap.gps_satellites})" if snap.gps_satellites is not None else _gps_base
 
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     print(f"\n{cfg.app_name} Health  —  {now}\n")

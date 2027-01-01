@@ -22,13 +22,14 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class HealthSnapshot:
-    radio:        constants.RadioCode
-    software:     constants.SoftwareCode
-    decoder_name: str | None          # process name from decoder config; None when software is down
-    gps:          constants.GpsCode
-    battery:      constants.BatteryCode
-    cpu:          constants.CpuCode
-    uptime:       str   # 3-char string e.g. '36h'; no Literal (variable value)
+    radio:          constants.RadioCode
+    software:       constants.SoftwareCode
+    decoder_name:   str | None          # process name from decoder config; None when software is down
+    gps:            constants.GpsCode
+    gps_satellites: int | None          # satellite count from GPGGA; None if no data
+    battery:        constants.BatteryCode
+    cpu:            constants.CpuCode
+    uptime:         str   # 3-char string e.g. '36h'; no Literal (variable value)
     alert:    constants.AlertCode
 
 
@@ -97,8 +98,10 @@ def _check_software(active: dict | None, max_age: int) -> constants.SoftwareCode
     return constants.SOFTWARE_UP
 
 
-def _check_gps(device: Path) -> constants.GpsCode:
-    return constants.GPS_LOCKED if sensors.read_gps_fix(device) else constants.GPS_NO_FIX
+def _check_gps(device: Path) -> tuple[constants.GpsCode, int | None]:
+    data = sensors.read_gps_data(device)
+    code = constants.GPS_LOCKED if data.fix_quality > 0 and not data.no_device else constants.GPS_NO_FIX
+    return code, data.satellites
 
 
 def _read_cpu_temp() -> constants.CpuCode:
@@ -150,17 +153,18 @@ def _compute_alert(
 
 
 def snapshot(cfg: Config) -> HealthSnapshot:
-    active       = _detector.detect_running()
-    radio        = _check_radio(cfg.sdr_usb_id)
-    software     = _check_software(active, cfg.decoder_status_max_age)
-    decoder_name = active.get("running_name") if active else None
-    gps          = _check_gps(cfg.gps_device)
-    battery      = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
-    cpu          = _read_cpu_temp()
-    uptime       = _read_uptime()
-    alert        = _compute_alert(radio, software, gps, battery, cpu)
+    active         = _detector.detect_running()
+    radio          = _check_radio(cfg.sdr_usb_id)
+    software       = _check_software(active, cfg.decoder_status_max_age)
+    decoder_name   = active.get("running_name") if active else None
+    gps, gps_sats  = _check_gps(cfg.gps_device)
+    battery        = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
+    cpu            = _read_cpu_temp()
+    uptime         = _read_uptime()
+    alert          = _compute_alert(radio, software, gps, battery, cpu)
 
     return HealthSnapshot(
         radio=radio, software=software, decoder_name=decoder_name,
-        gps=gps, battery=battery, cpu=cpu, uptime=uptime, alert=alert,
+        gps=gps, gps_satellites=gps_sats,
+        battery=battery, cpu=cpu, uptime=uptime, alert=alert,
     )
