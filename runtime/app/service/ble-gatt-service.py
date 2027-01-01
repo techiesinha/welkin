@@ -32,9 +32,9 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 
 # Allow `from app.*` and `from common.*` imports when invoked by systemd,
@@ -47,13 +47,15 @@ from app.constants import (                                   # noqa: E402
     APP_VERSION,
     TEXT_ENCODING, MAC_RE,
     HASH_ROUNDS, SUFFIX_LENGTH,
-    SERVICE_UUID, AUTH_CHAR, DATA_PULL_CHAR, BT_NETWORK_CHAR,
+    SERVICE_UUID, AUTH_CHAR, BT_NETWORK_CHAR,
     USER_DESC_UUID, PACKET_ERROR, PACKET_LENGTH,
     BT_PAN_CMD_UP, BT_PAN_CMD_LOGOUT,
     BT_NETWORK_ENABLE_VALUE, BLE_WRITE_MAX,
     GROUP_ADMIN,
 )
-from common.locale.locale_en import AUTH_OK, AUTH_OK_ADMIN, AUTH_FAIL, AUTH_HINT  # noqa: E402
+from common.locale.locale_en import (                         # noqa: E402
+    CHAR1_NOT_AUTH, CHAR2_NOT_AUTH, CHAR2_HINT, CHAR2_SSH_UP,
+)
 from app.readers.config import Config, load as load_config  # noqa: E402
 from app.logic import reader                                # noqa: E402
 from app.security.auth import authenticate, get_role, check_role_groups_exist  # noqa: E402
@@ -99,23 +101,33 @@ _security_logger.setLevel(logging.INFO)
 
 MAX_BLE_CONNECTIONS = _cfg.max_ble_connections
 
-# Auth-read response size guard: the longest possible auth-read response is
-# AUTH_OK_ADMIN with the longest valid IPv4 address (15 chars: "255.255.255.255").
-# This must fit within PACKET_LENGTH (the ATT payload ceiling for this hardware).
-# Asserted here so a locale change that breaks the size contract is caught at
-# startup, not silently truncated by the BLE stack at runtime.
+# Char read response size guards: all characteristic read strings must fit within
+# PACKET_LENGTH (ATT payload ceiling for Pi 3B+ BCM43438 hardware). Checked at
+# startup so a locale change that breaks the constraint is caught immediately.
 _AUTH_READ_MAX_IP_LEN = 15   # maximum IPv4 address length in ASCII
-_AUTH_READ_MAX_LEN = len(AUTH_OK_ADMIN.format(ip="x" * _AUTH_READ_MAX_IP_LEN).encode(TEXT_ENCODING))
-if _AUTH_READ_MAX_LEN > PACKET_LENGTH:
-    raise ValueError(
-        f"AUTH_OK_ADMIN response can be {_AUTH_READ_MAX_LEN} bytes but PACKET_LENGTH is {PACKET_LENGTH} — "
-        "shorten AUTH_OK_ADMIN in locale_en.py"
-    )
-if len(AUTH_HINT.encode(TEXT_ENCODING)) > PACKET_LENGTH:
-    raise ValueError(
-        f"AUTH_HINT is {len(AUTH_HINT.encode(TEXT_ENCODING))} bytes but PACKET_LENGTH is {PACKET_LENGTH} — "
-        "shorten AUTH_HINT in locale_en.py"
-    )
+for _s, _name in (
+    (CHAR1_NOT_AUTH,                                              "CHAR1_NOT_AUTH"),
+    (CHAR2_NOT_AUTH,                                              "CHAR2_NOT_AUTH"),
+    (CHAR2_HINT,                                                  "CHAR2_HINT"),
+    (CHAR2_SSH_UP.format(ip="x" * _AUTH_READ_MAX_IP_LEN),        "CHAR2_SSH_UP (max IP)"),
+):
+    _l = len(_s.encode(TEXT_ENCODING))
+    if _l > PACKET_LENGTH:
+        raise ValueError(f"{_name} is {_l} bytes but PACKET_LENGTH is {PACKET_LENGTH} — shorten it in locale_en.py")
+del _s, _name, _l
+
+# Unauthenticated idle timeout — a phone that connects but never authenticates
+# holds a session slot indefinitely. Disconnect it after this many seconds so
+# capacity is not silently consumed by idle or mis-targeted scanners.
+_UNAUTHENTICATED_TIMEOUT_S: float = 300.0   # 5 minutes (user requirement)
+_UNAUTHENTICATED_SWEEP_S:   int   = 30      # how often the sweep runs
+
+# Set in main() once hardware and GLib/D-Bus are available.
+# None until those imports succeed — all callers guard against None before use.
+_glib_idle_add:      Optional[Callable] = None   # GLib.idle_add; cross-thread-safe
+_dbus_bus:           Optional[Any]      = None   # dbus.SystemBus()
+_dbus_module:        Optional[Any]      = None   # dbus module (for dbus.Interface)
+_adapter_dbus_path:  Optional[str]      = None   # e.g. "/org/bluez/hci0"
 
 # Subprocess timeout that covers the full bt_pan.py up/down sequence.
 # Counts reflect how many slots of each timeout appear on each code path.
@@ -174,11 +186,10 @@ _SUDO = "/usr/bin/sudo"
 
 # bluezero internal service, characteristic, and descriptor IDs — bookkeeping
 # values used by the library to track objects; not GATT protocol handle numbers.
-_BLE_SVC_ID       = 1  # only one service
-_CHR_AUTH_ID      = 1  # auth characteristic
-_CHR_DATA_PULL_ID = 2  # data-pull characteristic
-_CHR_BT_NET_ID    = 3  # enable-bt-network characteristic
-_DSC_USER_DESC_ID = 1  # each characteristic has one User Description descriptor
+_BLE_SVC_ID        = 1  # only one service
+_CHR_LOGIN_DATA_ID = 1  # Login+Data: write credentials, read health (or "Login required!")
+_CHR_SSH_ID        = 2  # SSH: write connect, read status ("BLE Login needed!" / "SSH: ip")
+_DSC_USER_DESC_ID  = 1  # each characteristic has one User Description descriptor
 
 # HASH_ROUNDS, SUFFIX_LENGTH, and all GATT constants are imported from constants.py.
 
@@ -226,6 +237,7 @@ class Session:
     role: Optional[str] = None
     username: Optional[str] = None
     bt_network_up: bool = False
+    connected_at: float = field(default_factory=time.monotonic)
 
 
 class SessionStore:
@@ -327,6 +339,36 @@ class SessionStore:
             if session is None or session.role is None:
                 return None
             return (session.role, session.username or "")
+
+    def get_ssh_status(self, device_addr: str) -> tuple[Optional[str], bool]:
+        """Atomically return (role, bt_network_up) for device_addr.
+
+        Returns (None, False) when the session does not exist or has no role.
+        Used by the SSH characteristic read to determine which status string to return.
+        """
+        with self._lock:
+            session = self._sessions.get(device_addr)
+            if session is None or session.role is None:
+                return (None, False)
+            return (session.role, session.bt_network_up)
+
+    def any_authenticated(self) -> bool:
+        """True if at least one session has an active role (i.e. has authenticated)."""
+        with self._lock:
+            return any(s.role is not None for s in self._sessions.values())
+
+    def get_unauthenticated_overdue(self, timeout_s: float) -> list[str]:
+        """Return MACs of sessions that have no role and connected longer than timeout_s ago.
+
+        Used by the idle sweep to disconnect phones that connected but never authenticated,
+        freeing the session slot they are holding.
+        """
+        now = time.monotonic()
+        with self._lock:
+            return [
+                addr for addr, s in self._sessions.items()
+                if s.role is None and (now - s.connected_at) > timeout_s
+            ]
 
     def check_admin_for_bt_up(self, device_addr: str) -> tuple[str, str]:
         """Atomically verify device_addr is an authenticated admin with BT not yet up.
@@ -473,13 +515,14 @@ class _HealthWorker(threading.Thread):
     """
     REFRESH_INTERVAL_S: float = 10.0
 
-    def __init__(self, cfg: Config) -> None:
+    def __init__(self, cfg: Config, notify_fn: Optional[Callable[[bytes], None]] = None) -> None:
         super().__init__(daemon=True, name="health-worker")
         self._cfg = cfg
         self._lock = threading.Lock()
         self._packet: bytes = PACKET_ERROR
         self._stop = threading.Event()
         self._ready = threading.Event()
+        self._notify_fn = notify_fn
 
     def latest(self) -> bytes:
         with self._lock:
@@ -497,6 +540,11 @@ class _HealthWorker(threading.Thread):
                     packet = reader.read(self._cfg)
                     with self._lock:
                         self._packet = packet
+                    if self._notify_fn is not None:
+                        try:
+                            self._notify_fn(packet)
+                        except Exception:
+                            logger.warning("health worker: notify push failed", exc_info=True)
                 except Exception:
                     logger.warning("health worker: read failed", exc_info=True)
                 finally:
@@ -735,6 +783,72 @@ def handle_disconnect(device_addr: str) -> None:
 
 
 # --------------------------------------------------------------------
+# Helpers — cross-thread notify push and unauthenticated idle sweep
+# --------------------------------------------------------------------
+
+def _pad_to_packet(s: str) -> bytes:
+    """Encode s as UTF-8 and pad with spaces (or truncate) to exactly PACKET_LENGTH bytes."""
+    b = s.encode(TEXT_ENCODING)
+    return b.ljust(PACKET_LENGTH)[:PACKET_LENGTH]
+
+
+def _schedule_notify_push(packet: bytes) -> None:
+    """Called by the health worker thread after each 10-second refresh.
+
+    Schedules update_value() on the GLib main-loop thread via idle_add.
+    idle_add is the only GLib call that is safe to invoke from a non-main thread;
+    the actual update_value() runs on the main loop, keeping GATT operations
+    single-threaded and consistent with BlueZ's dispatch model.
+    No-op if GLib or the peripheral is not yet available.
+    """
+    if _glib_idle_add is None or _ble_peripheral is None:
+        return
+
+    def _push() -> bool:
+        # Only push if at least one session is authenticated — update_value()
+        # broadcasts to every subscriber and we must not send health data to
+        # a device that has not passed authentication.
+        if _ble_peripheral is not None and sessions.any_authenticated():
+            try:
+                _ble_peripheral.update_value(_BLE_SVC_ID, _CHR_LOGIN_DATA_ID, list(packet))
+            except Exception:
+                logger.warning("periodic notify: update_value failed", exc_info=True)
+        return False  # GLib.SOURCE_REMOVE — fire once, do not reschedule
+
+    _glib_idle_add(_push)
+
+
+def _force_disconnect_device(mac: str) -> None:
+    """Disconnect a BLE device by MAC via BlueZ D-Bus Device1.Disconnect()."""
+    if _dbus_bus is None or _dbus_module is None or _adapter_dbus_path is None:
+        logger.warning("idle timeout: cannot disconnect device=%s — D-Bus not available", mac)
+        return
+    dbus_path = f"{_adapter_dbus_path}/dev_{mac.upper().replace(':', '_')}"
+    try:
+        device_obj   = _dbus_bus.get_object("org.bluez", dbus_path)
+        device_iface = _dbus_module.Interface(device_obj, _DBUS_BLUEZ_DEVICE_IFACE)
+        device_iface.Disconnect()
+        logger.info("idle timeout: disconnected unauthenticated device=%s", mac)
+        _security_logger.info(
+            "idle timeout: unauthenticated device=%s disconnected after %.0fs",
+            mac, _UNAUTHENTICATED_TIMEOUT_S,
+        )
+    except Exception:
+        logger.warning("idle timeout: failed to disconnect device=%s", mac, exc_info=True)
+
+
+def _sweep_unauthenticated() -> bool:
+    """GLib timeout callback — disconnect connections that never authenticated.
+
+    Runs every _UNAUTHENTICATED_SWEEP_S seconds on the GLib main loop.
+    Returns True (GLib.SOURCE_CONTINUE) to keep the timeout repeating.
+    """
+    for mac in sessions.get_unauthenticated_overdue(_UNAUTHENTICATED_TIMEOUT_S):
+        _force_disconnect_device(mac)
+    return True  # GLib.SOURCE_CONTINUE
+
+
+# --------------------------------------------------------------------
 # BLUEZ / GATT SERVER WIRING
 # Unverified without a real BlueZ daemon + BT hardware. Written against
 # bluezero's documented API — test end-to-end on real hardware before relying on it.
@@ -840,14 +954,10 @@ def _gatt_auth_write(value: list, options: dict) -> None:
         logger.error("auth write callback raised for device=%s", device_addr, exc_info=True)
         return
 
-    # On success, immediately push the current status packet as a notification so
-    # the client sees data without needing a separate read (requires the client to
-    # have subscribed to notifications on the Status characteristic beforehand).
-    # NOTE: update_value() pushes to ALL currently-subscribed clients, not only
-    # the one that just authenticated. This is an intentional trade-off: the data
-    # packet is not secret (it's available to any authenticated client on a
-    # separate read), so a redundant push to other subscribed clients is harmless,
-    # and the complexity of routing per-device pushes is not worth the cost.
+    # On success, push the current health packet as a notification on char 1 so
+    # the client sees data immediately without a separate read (requires the client
+    # to have subscribed to notifications beforehand). update_value() pushes to ALL
+    # subscribed clients — harmless since the health packet is not secret.
     if success and _ble_peripheral is not None:
         try:
             if _health_worker is None:
@@ -855,7 +965,7 @@ def _gatt_auth_write(value: list, options: dict) -> None:
                 packet = reader.read(_cfg)
             else:
                 packet = _health_worker.latest()
-            _ble_peripheral.update_value(_BLE_SVC_ID, _CHR_DATA_PULL_ID, list(packet))
+            _ble_peripheral.update_value(_BLE_SVC_ID, _CHR_LOGIN_DATA_ID, list(packet))
         except Exception:
             logger.warning(
                 "auto-push after auth failed for device=%s — client can still read manually",
@@ -863,40 +973,51 @@ def _gatt_auth_write(value: list, options: dict) -> None:
             )
 
 
-def _gatt_auth_read(options: dict) -> list:
-    """Return auth status as plain text: "OK <ip>" for admin, "OK" for viewer, "FAIL" otherwise.
+def _gatt_login_data_read(options: dict) -> list:
+    """Read callback for the combined Login+Data characteristic (char 1).
 
-    Admin gets the SSH IP appended so they know where to connect immediately,
-    without looking it up. Viewer gets a plain OK — they have no SSH path.
+    Returns the 20-byte health packet if authenticated, or a padded
+    'Login required!' string if not — so nRF Connect shows something
+    meaningful in both states rather than a raw error packet.
     """
     device_addr = normalize_device_identifier(options.get("device", ""))
     if not MAC_RE.match(device_addr):
         _security_logger.warning(
-            "auth read: unidentifiable device (raw=%s) — returning FAIL", options.get("device", "")
-        )
-        return list(AUTH_FAIL.encode(TEXT_ENCODING))
-    role_info = sessions.get_role_info(device_addr)
-    if role_info is None:
-        return list(AUTH_HINT.encode(TEXT_ENCODING))
-    role, _ = role_info
-    if role == GROUP_ADMIN:
-        ip = str(ipaddress.IPv4Interface(_cfg.pan_static_ip).ip)
-        return list(AUTH_OK_ADMIN.format(ip=ip).encode(TEXT_ENCODING))
-    return list(AUTH_OK.encode(TEXT_ENCODING))
-
-
-def _gatt_data_pull_read(options: dict) -> list:
-    device_addr = normalize_device_identifier(options.get("device", ""))
-    if not MAC_RE.match(device_addr):
-        _security_logger.warning(
-            "data-pull read: unidentifiable device (raw=%s) — returning error packet", options.get("device", "")
+            "login-data read: unidentifiable device (raw=%s) — returning error packet",
+            options.get("device", ""),
         )
         return list(PACKET_ERROR)
+    role_info = sessions.get_role_info(device_addr)
+    if role_info is None:
+        return list(_pad_to_packet(CHAR1_NOT_AUTH))
+    role, username = role_info
+    logger.info("login-data read: user='%s' role=%s device=%s", username, role, device_addr)
     try:
         return list(handle_data_pull_read(device_addr) or PACKET_ERROR)
     except Exception:
-        logger.error("data-pull read callback raised for device=%s", device_addr, exc_info=True)
+        logger.error("login-data read callback raised for device=%s", device_addr, exc_info=True)
         return list(PACKET_ERROR)
+
+
+def _gatt_ssh_read(options: dict) -> list:
+    """Read callback for the SSH characteristic (char 2).
+
+    Returns a 20-byte status string so the operator knows what state the
+    SSH session is in — and gets the IP address without a separate lookup:
+      Not authenticated or not admin  -> 'BLE Login needed!'
+      Admin auth'd, BT not up         -> 'write: connect'   (pre-fill hint)
+      Admin auth'd, BT network up     -> 'SSH: <ip>'
+    """
+    device_addr = normalize_device_identifier(options.get("device", ""))
+    if not MAC_RE.match(device_addr):
+        return list(_pad_to_packet(CHAR2_NOT_AUTH))
+    role, bt_up = sessions.get_ssh_status(device_addr)
+    if role != GROUP_ADMIN:
+        return list(_pad_to_packet(CHAR2_NOT_AUTH))
+    if bt_up:
+        ip = str(ipaddress.IPv4Interface(_cfg.pan_static_ip).ip)
+        return list(_pad_to_packet(CHAR2_SSH_UP.format(ip=ip)))
+    return list(_pad_to_packet(CHAR2_HINT))
 
 
 def _on_device_properties_changed(
@@ -1013,74 +1134,92 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # so both BLE scanners and Bluetooth Settings show the same WELKIN_XXXXX name.
     adapters[0].alias = local_name
 
-    global _ble_peripheral, _health_worker
+    global _ble_peripheral, _health_worker, _adapter_dbus_path
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
 
-    _health_worker = _HealthWorker(_cfg)
+    # Derive the adapter's D-Bus object path for idle disconnect support.
+    # bluezero does not expose this in its public API; try two common internal
+    # attribute names, fall back to the canonical single-adapter path on Pi.
+    _adapter_dbus_path = (
+        getattr(adapters[0], "adapter_path", None)
+        or getattr(adapters[0], "path", None)
+        or "/org/bluez/hci0"
+    )
+
+    _health_worker = _HealthWorker(_cfg, notify_fn=_schedule_notify_push)
     _health_worker.start()
     _health_worker.wait_initial(timeout=float(_health_worker.REFRESH_INTERVAL_S) * 2)
 
-    # Wire BLE disconnect handler via D-Bus PropertiesChanged signal.
-    # Must happen before publish() starts the GLib main loop.
-    # dbus-python shares the same GLib event loop as bluezero, so signal
-    # delivery is single-threaded and consistent with GATT callbacks.
+    # Wire D-Bus (disconnect watcher + idle disconnect support) and GLib (periodic
+    # notify push + unauthenticated sweep timer). Both must be registered before
+    # publish() starts the GLib main loop — timeouts queued before the loop starts
+    # fire once it is running. dbus-python shares the same GLib event loop as
+    # bluezero, so signal delivery is single-threaded and consistent with GATT callbacks.
+    global _dbus_bus, _dbus_module, _glib_idle_add
     try:
-        import dbus  # type: ignore
-        _dbus_bus = dbus.SystemBus()
+        import dbus as _dbus_import  # type: ignore
+        _dbus_module = _dbus_import
+        _dbus_bus = _dbus_module.SystemBus()
         _setup_disconnect_watcher(_dbus_bus)
     except ImportError:
         logger.error(
-            "dbus module not available — BLE disconnect watcher cannot be registered; "
+            "dbus module not available — BLE disconnect watcher and idle disconnect disabled; "
             "teardown relies on PAM session-close hook and NM dispatcher fallbacks only"
         )
     except Exception:
         logger.error(
-            "D-Bus system bus unavailable — BLE disconnect watcher cannot be registered; "
+            "D-Bus system bus unavailable — BLE disconnect watcher and idle disconnect disabled; "
             "teardown relies on PAM session-close hook and NM dispatcher fallbacks only",
             exc_info=True,
         )
 
+    try:
+        from gi.repository import GLib  # type: ignore
+        _glib_idle_add = GLib.idle_add
+        GLib.timeout_add_seconds(_UNAUTHENTICATED_SWEEP_S, _sweep_unauthenticated)
+        logger.info("GLib: periodic notify and unauthenticated sweep (%ds interval) registered", _UNAUTHENTICATED_SWEEP_S)
+    except ImportError:
+        logger.warning(
+            "gi.repository.GLib not available — periodic BLE notifications and "
+            "unauthenticated idle timeout disabled"
+        )
+
     _ble_peripheral.add_service(srv_id=_BLE_SVC_ID, uuid=SERVICE_UUID, primary=True)
 
-    # Login: write username:password to authenticate; read back OK / OK <ip> / FAIL.
+    # Char 1 — Login+Data.
+    # Write: username:password credentials (same as the old auth characteristic).
+    # Read:  health packet if authenticated; padded "Login required!" if not.
+    # Notify: health packet pushed after successful auth, then every 10 s via
+    #         the health worker → GLib.idle_add → update_value() chain.
     # UNVERIFIED: add_descriptor API — verify against installed bluezero on real hardware.
     _ble_peripheral.add_characteristic(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_AUTH_ID, uuid=AUTH_CHAR.uuid,
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_LOGIN_DATA_ID, uuid=AUTH_CHAR.uuid,
         value=[], notifying=False,
-        flags=["write", "read"],
+        flags=["write", "read", "notify"],
         write_callback=_gatt_auth_write,
-        read_callback=_gatt_auth_read,
+        read_callback=_gatt_login_data_read,
     )
     _ble_peripheral.add_descriptor(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_AUTH_ID, dsc_id=_DSC_USER_DESC_ID,
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_LOGIN_DATA_ID, dsc_id=_DSC_USER_DESC_ID,
         uuid=USER_DESC_UUID,
         value=list(AUTH_CHAR.label.encode(TEXT_ENCODING)),
         flags=["read"],
     )
 
-    # Status: read on-demand or receive as a notification pushed after successful auth.
+    # Char 2 — SSH.
+    # Write: "connect" (admin only) to open SSH over classic BT PAN.
+    # Read:  "BLE Login needed!" | "write: connect" (hint) | "SSH: <ip>" (when BT is up).
+    #        Reading before writing "connect" shows the hint value so nRF Connect
+    #        pre-populates the write dialog with the exact string to send.
     _ble_peripheral.add_characteristic(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_DATA_PULL_ID, uuid=DATA_PULL_CHAR.uuid,
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_SSH_ID, uuid=BT_NETWORK_CHAR.uuid,
         value=[], notifying=False,
-        flags=["read", "notify"],
-        read_callback=_gatt_data_pull_read,
-    )
-    _ble_peripheral.add_descriptor(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_DATA_PULL_ID, dsc_id=_DSC_USER_DESC_ID,
-        uuid=USER_DESC_UUID,
-        value=list(DATA_PULL_CHAR.label.encode(TEXT_ENCODING)),
-        flags=["read"],
-    )
-
-    # BT Network: write 'connect' (admin only) to open SSH over classic BT PAN. Value is ignored.
-    _ble_peripheral.add_characteristic(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_BT_NET_ID, uuid=BT_NETWORK_CHAR.uuid,
-        value=[], notifying=False,
-        flags=["write"],
+        flags=["write", "read"],
         write_callback=_gatt_enable_bt_network_write,
+        read_callback=_gatt_ssh_read,
     )
     _ble_peripheral.add_descriptor(
-        srv_id=_BLE_SVC_ID, chr_id=_CHR_BT_NET_ID, dsc_id=_DSC_USER_DESC_ID,
+        srv_id=_BLE_SVC_ID, chr_id=_CHR_SSH_ID, dsc_id=_DSC_USER_DESC_ID,
         uuid=USER_DESC_UUID,
         value=list(BT_NETWORK_CHAR.label.encode(TEXT_ENCODING)),
         flags=["read"],

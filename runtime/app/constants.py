@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Final, Literal, TypeAlias
 
 from common.constants import TEXT_ENCODING, STATUS_LENGTH as _STATUS_LENGTH_CHECK, GROUP_ADMIN, GROUP_VIEWER  # noqa: E402
-from common.locale.locale_en import CHAR_AUTHENTICATE, CHAR_STATION_STATUS, CHAR_ADMIN_SSH  # noqa: E402
+from common.locale.locale_en import CHAR_AUTHENTICATE, CHAR_ADMIN_SSH  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
@@ -345,10 +345,6 @@ class _GattChar:
 AUTH_CHAR:       Final[_GattChar] = _GattChar(
     uuid  = "e70ac142-2c7d-425b-9620-09860829faa7",
     label = CHAR_AUTHENTICATE,
-)
-DATA_PULL_CHAR:  Final[_GattChar] = _GattChar(
-    uuid  = "452788f7-ab8d-42a1-a4be-1a6260f75e4d",
-    label = CHAR_STATION_STATUS,
 )
 BT_NETWORK_CHAR: Final[_GattChar] = _GattChar(
     uuid  = "5635520c-690d-4d88-b787-190567ea9ead",

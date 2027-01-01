@@ -25,20 +25,26 @@ from typing import Dict, Final, List, Tuple
 # the standard 0x2901 User Description descriptor on each characteristic.
 # ---------------------------------------------------------------------------
 
-CHAR_AUTHENTICATE:   Final[str] = "Authenticate: write user:pass, read OK/FAIL"
+CHAR_AUTHENTICATE:   Final[str] = "Login+Status: write user:pass, read health"
 CHAR_STATION_STATUS: Final[str] = "Station Status: read [!]RSG bat cpu uptime aircraft max_km"
-CHAR_ADMIN_SSH:      Final[str] = "Enable SSH: write 'connect' (admin only)"
+CHAR_ADMIN_SSH:      Final[str] = "SSH: read status, write connect (admin)"
 
 # ---------------------------------------------------------------------------
-# Auth characteristic read responses
-# Returned as plain ASCII when the Login characteristic is read after a write.
-# AUTH_OK_ADMIN is a format string; call .format(ip=...) at the call site.
+# Characteristic 1 (Login+Data) read responses
+# Returned as plain ASCII; padded to PACKET_LENGTH at the call site.
 # ---------------------------------------------------------------------------
 
-AUTH_OK:       Final[str] = "OK>2"          # viewer: hint to read characteristic 2 (Station Status)
-AUTH_OK_ADMIN: Final[str] = "OK {ip}>3"   # admin: hint to write 'connect' to characteristic 3 (Enable SSH); .format(ip=...) at call site
-AUTH_FAIL:     Final[str] = "FAIL"
-AUTH_HINT:     Final[str] = "1=Auth 2=Data 3=SSH"  # read before auth
+CHAR1_NOT_AUTH: Final[str] = "Login required!"
+
+# ---------------------------------------------------------------------------
+# Characteristic 2 (SSH) read responses
+# All fit within PACKET_LENGTH when padded; CHAR2_SSH_UP is a format string.
+# Call .format(ip=...) at the call site; max IPv4 is 15 chars, total <= 20.
+# ---------------------------------------------------------------------------
+
+CHAR2_NOT_AUTH: Final[str] = "BLE Login needed!"   # not authenticated or not admin
+CHAR2_HINT:     Final[str] = "write: connect"       # admin authenticated, BT not yet up
+CHAR2_SSH_UP:   Final[str] = "SSH: {ip}"            # admin authenticated, BT network up
 
 # ---------------------------------------------------------------------------
 # bt_pan.py CLI usage messages
