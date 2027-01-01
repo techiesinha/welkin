@@ -1,0 +1,29 @@
+"""
+sensors — raw OS-level reads, split by sensor type.
+
+    sensors/cpu.py     CPU temperature (sysfs thermal zone)
+    sensors/usb.py     USB device presence (sysfs)
+    sensors/system.py  Uptime, file age, process presence (/proc)
+    sensors/gps.py     GPS NMEA serial reader (GPGGA + GPRMC)
+
+Re-exports everything so existing imports need no changes:
+    from app.os import sensors          → sensors.read_cpu_millidegrees() etc.
+    from app.os.sensors import GpsData  → works directly
+"""
+
+from app.os.sensors.cpu    import read_cpu_millidegrees
+from app.os.sensors.usb    import usb_device_present
+from app.os.sensors.system import read_uptime_seconds, process_running, file_age_seconds, FILE_AGE_UNREADABLE
+from app.os.sensors.gps    import GpsData, read_gps_data, read_gps_fix
+
+__all__ = [
+    "read_cpu_millidegrees",
+    "usb_device_present",
+    "read_uptime_seconds",
+    "process_running",
+    "file_age_seconds",
+    "FILE_AGE_UNREADABLE",
+    "GpsData",
+    "read_gps_data",
+    "read_gps_fix",
+]
