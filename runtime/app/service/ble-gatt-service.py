@@ -1017,7 +1017,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # not trigger CTKD (automatic Classic BT pairing dialog) on BLE connect.
     # btmgmt needs root (kernel management socket) — run via sudo.
     # The adapter must be powered off before btmgmt bredr off will accept the change.
-    subprocess.run(["bluetoothctl", "power", "off"], capture_output=True)
+    subprocess.run(["sudo", "btmgmt", "power", "off"], capture_output=True)
     time.sleep(1)  # wait for adapter to fully power off before btmgmt accepts the change
     proc = subprocess.Popen(["sudo", "btmgmt", "bredr", "off"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1027,7 +1027,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         proc.kill()
         proc.wait()
         logger.warning("btmgmt bredr off timed out — Classic BT may still be active; CTKD dialog may appear")
-    subprocess.run(["bluetoothctl", "power", "on"], capture_output=True)
+    subprocess.run(["sudo", "btmgmt", "power", "on"], capture_output=True)
     subprocess.run(["bluetoothctl", "pairable", "no"], capture_output=True)
 
     global _ble_peripheral, _health_worker
