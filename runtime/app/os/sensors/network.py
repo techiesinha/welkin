@@ -47,7 +47,7 @@ def read_network_interfaces() -> list[tuple[str, str]]:
                     ip_bytes = fcntl.ioctl(
                         sock.fileno(),
                         _SIOCGIFADDR,
-                        struct.pack(_IFACE_PACK_SIZE * "s", iface.encode()[:_IFACE_NAME_MAX_LEN]),
+                        struct.pack(f"{_IFACE_PACK_SIZE}s", iface.encode()[:_IFACE_NAME_MAX_LEN]),
                     )[_IFACE_IP_OFFSET : _IFACE_IP_OFFSET + _IFACE_IP_LEN]
                     results.append((iface, socket.inet_ntoa(ip_bytes)))
                 except OSError:

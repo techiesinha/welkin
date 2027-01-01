@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -118,7 +119,7 @@ def main() -> None:
     freq_mhz  = sensors.read_cpu_freq_mhz()
     load_1min = sensors.read_cpu_load_1min()
     throttle  = sensors.read_cpu_throttle()
-    cpu_count = __import__("os").cpu_count()
+    cpu_count = os.cpu_count()
 
     alert_str  = VAL_FAULT  if snap.alert    == constants.ALERT_FAULT  else VAL_OK
     radio_str  = VAL_UP     if snap.radio    == constants.RADIO_UP     else VAL_DOWN
