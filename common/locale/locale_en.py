@@ -84,21 +84,33 @@ LBL_CPU_UNDERVOLTAGE_NOW:  Final[str] = "CPU under-voltage (now):"
 LBL_CPU_UNDERVOLTAGE_BOOT: Final[str] = "CPU under-voltage (this boot):"
 
 # Health report — status values
-VAL_FAULT:  Final[str] = "FAULT"
-VAL_OK:     Final[str] = "OK"
-VAL_UP:     Final[str] = "Up"
-VAL_DOWN:   Final[str] = "Down"
-VAL_LOCKED: Final[str] = "Locked"
-VAL_NO_FIX: Final[str] = "No fix"
-VAL_YES:    Final[str] = "Yes"
-VAL_NO:     Final[str] = "No"
+VAL_FAULT:    Final[str] = "FAULT"
+VAL_OK:       Final[str] = "OK"
+VAL_UP:       Final[str] = "Up"
+VAL_DOWN:     Final[str] = "Down"
+VAL_LOCKED:   Final[str] = "Locked"
+VAL_NO_FIX:   Final[str] = "No fix"
+VAL_YES:      Final[str] = "Yes"
+VAL_NO:       Final[str] = "No"
+VAL_ACTIVE:   Final[str] = "Active"
+VAL_INACTIVE: Final[str] = "Inactive"
+VAL_NONE:     Final[str] = "None"
+
+# Network / connectivity field labels
+LBL_RAM:           Final[str] = "RAM:"
+LBL_STORAGE:       Final[str] = "Storage:"
+LBL_BLE_CONNECTED: Final[str] = "BLE connected:"
+LBL_BT_NETWORK:    Final[str] = "BT network:"
+LBL_INTERNET:      Final[str] = "Internet:"
+LBL_IP_ADDRESS:    Final[str] = "IP address:"
+LBL_MDNS:          Final[str] = "mDNS:"
 
 # Health report — CPU temperature band labels (keyed by constants.CPU_*)
 HEALTH_CPU_LABELS: Final[Dict[str, str]] = {
-    "L": "below 0°C  (SD card / RAM risk)",
-    "N": "0–74°C  (Normal)",
-    "H": "75–79°C  (High — approaching throttle)",
-    "C": "≥80°C  (Critical — throttle active, shutdown risk)",
+    "L": "Low  (SD card / RAM risk)",
+    "N": "Normal",
+    "H": "High  (approaching throttle)",
+    "C": "Critical  (throttle active, shutdown risk)",
 }
 
 # Health report — battery status labels
