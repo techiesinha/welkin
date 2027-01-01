@@ -159,7 +159,14 @@ _SDP_CONNECT_ATTEMPTS = 2
 # NAP service is ready to accept connections, causing "Input/output error" on the
 # first Connect call; a short delay and retry clears this reliably.
 _NETWORK1_CONNECT_RETRIES = 3
-_NETWORK1_CONNECT_RETRY_DELAY_S = 2
+_NETWORK1_CONNECT_RETRY_DELAY_S = 2       # after fast failure (I/O error)
+# D-Bus call timeout for Network1.Connect. Default D-Bus timeout is ~30s, which
+# causes the whole retry budget to be consumed by one hung call. Shorter timeout
+# lets us detect a stuck operation early and reset BlueZ state before retrying.
+_NETWORK1_CONNECT_CALL_TIMEOUT_S = 12.0
+# After NoReply or InProgress, BlueZ has an internal operation still running.
+# Call Disconnect() to cancel it, then wait this long before retrying.
+_NETWORK1_CONNECT_INPROGRESS_DELAY_S = 15
 
 # D-Bus agent paths and capability for BR/EDR SSP pairing.
 # _AGENT_PATH (PAN agent): registered only during the cmd_up pairing window.
@@ -507,6 +514,24 @@ def _bluez_network(bt_mac: str) -> dbus.Interface:
     )
 
 
+def _network1_connect(bt_mac: str) -> str:
+    """Call Network1.Connect("nap") with a bounded timeout, return bnep interface name.
+
+    Uses call_blocking directly so we can cap the D-Bus call at
+    _NETWORK1_CONNECT_CALL_TIMEOUT_S instead of the default ~30s.
+    A 30s hung call exhausts the entire retry budget in one attempt.
+    """
+    device_path = "/org/bluez/hci0/dev_" + bt_mac.replace(_MAC_SEP, "_")
+    bus = dbus.SystemBus()
+    result = bus.call_blocking(
+        "org.bluez", device_path,
+        "org.bluez.Network1", "Connect",
+        "s", ("nap",),
+        timeout=_NETWORK1_CONNECT_CALL_TIMEOUT_S,
+    )
+    return str(result)
+
+
 def _wait_for_network1(bt_mac: str) -> bool:
     """Poll until org.bluez.Network1 appears on the device object, or timeout.
 
@@ -649,23 +674,33 @@ def cmd_up(cfg: Config, addr: str) -> None:
         # Connect to phone's BT tethering NAP using the BlueZ Network1 D-Bus API.
         # Network1.Connect("nap") initiates a PANU session to the phone's NAP and
         # returns the bnep interface name BlueZ created (e.g. "bnep0").
-        # Retry up to _NETWORK1_CONNECT_RETRIES times: Android registers NAP in SDP
-        # before the NAP service is ready to accept connections — the first Connect
-        # call may return "Input/output error" even though Network1 is present.
+        # Retry up to _NETWORK1_CONNECT_RETRIES times. Two distinct failure modes:
+        #   - Fast failure (I/O error): NAP ready in SDP but not accepting yet → 2s delay
+        #   - Stuck call (NoReply/InProgress): BlueZ internal op still running from a
+        #     previous hung attempt → Disconnect() to cancel it, then 15s delay to settle
         _last_connect_exc: Exception | None = None
         for _connect_attempt in range(1, _NETWORK1_CONNECT_RETRIES + 1):
             try:
-                _iface = str(_bluez_network(bt_mac).Connect("nap"))
+                _iface = _network1_connect(bt_mac)
                 _last_connect_exc = None
                 break
             except dbus.DBusException as exc:
                 _last_connect_exc = exc
+                _exc_name = exc.get_dbus_name() if hasattr(exc, "get_dbus_name") else ""
                 logger.warning(
                     "up: Network1.Connect(nap) failed for %s (attempt %d/%d): %s",
                     bt_mac, _connect_attempt, _NETWORK1_CONNECT_RETRIES, exc,
                 )
                 if _connect_attempt < _NETWORK1_CONNECT_RETRIES:
-                    time.sleep(_NETWORK1_CONNECT_RETRY_DELAY_S)
+                    _stuck = "InProgress" in _exc_name or "NoReply" in _exc_name
+                    if _stuck:
+                        try:
+                            _bluez_network(bt_mac).Disconnect()
+                        except Exception:
+                            pass
+                        time.sleep(_NETWORK1_CONNECT_INPROGRESS_DELAY_S)
+                    else:
+                        time.sleep(_NETWORK1_CONNECT_RETRY_DELAY_S)
         if _last_connect_exc is not None:
             raise RuntimeError(
                 f"up: BlueZ Network1.Connect(nap) failed for {bt_mac} "
