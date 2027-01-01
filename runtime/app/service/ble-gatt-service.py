@@ -1013,24 +1013,16 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # so both BLE scanners and Bluetooth Settings show the same WELKIN_XXXXX name.
     adapters[0].alias = local_name
 
-    # Reject unsolicited Classic BT pairing attempts during the BLE GATT phase.
-    # Android CTKD is suppressed by the 'le-only' advertisement flag below, so
-    # there is no legitimate reason for a Classic BT pairing request to arrive
-    # while the GATT service is running.
+    # Disable Classic BR/EDR at the adapter level while the BLE GATT service runs.
+    # Android 12+ triggers CTKD (automatic Classic BT pairing) whenever it sees a
+    # dual-mode device via BLE, showing a dialog that blocks the BLE connection.
+    # With BR/EDR off the Pi is genuinely BLE-only — no dual-mode, no CTKD, no
+    # dialog. BR/EDR is re-enabled in bt_pan.py cmd_up before the pairing window.
+    subprocess.run(["btmgmt", "bredr", "off"], capture_output=True)
     subprocess.run(["bluetoothctl", "pairable", "no"], capture_output=True)
 
     global _ble_peripheral, _health_worker
     _ble_peripheral = peripheral.Peripheral(adapters[0].address, local_name=local_name)
-
-    # Advertise as LE-only so Android 12+ does not try CTKD (Cross-Transport
-    # Key Derivation) when nRF Connect connects. Without this flag Android sees
-    # the Pi as dual-mode and automatically initiates Classic BT pairing, showing
-    # a dialog and blocking the BLE connection if the pairing fails.
-    # 'le-only' sets the BR/EDR-Not-Supported bit (0x04) in the Flags AD type.
-    # This only affects the advertisement packet — it does not disable Classic BT
-    # on the adapter. cmd_up still enables Classic BT normally for PAN.
-    _ble_peripheral.advert.props['org.bluez.LEAdvertisement1']['Flags'] = \
-        ['general-discoverable', 'le-only']
 
     _health_worker = _HealthWorker(_cfg)
     _health_worker.start()
