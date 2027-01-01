@@ -176,4 +176,10 @@ echo
 echo "=== Done ==="
 echo "BLE account ${BLE_ACCOUNT} is set up. SSH access is configured for ${SSH_ACCOUNT}. The ordinary network is now disabled."
 echo "From here on, this device is reachable only over Bluetooth."
-echo "The repo checkout in your home directory is no longer needed: rm -rf ~/welkin"
+_repo_dir="${HOME}/welkin"
+if [[ -n "${SUDO_USER:-}" ]]; then
+    _repo_dir="$(getent passwd "$SUDO_USER" | cut -d: -f6)/welkin"
+fi
+if [[ -d "$_repo_dir" ]]; then
+    echo "The repo checkout is no longer needed: rm -rf ${_repo_dir}"
+fi
