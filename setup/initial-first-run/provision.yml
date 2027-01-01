@@ -552,10 +552,14 @@
         group: root
         mode: "0644"
         content: |
-          {{ app_name }} - reminder: this SSH session has no internet access
-          unless Bluetooth tethering is also enabled on your phone.
-          It tears down when this SSH session ends or the Bluetooth
-          link drops - not on a timer.
+          {{ app_name }} — no internet access unless BT tethering is enabled on your phone.
+          Session tears down when this SSH session ends or the BT link drops — not on a timer.
+
+          Quick reference:
+            sudo systemctl restart welkin-ble                              restart BLE
+            sudo tail -20 /var/log/welkin/runtime-security.log            recent auth/PAN events
+            sudo journalctl -u welkin-ble -n 30                           BLE service logs
+            sudo {{ install_dir }}/runtime/app/os/bt_pan.py logout        manual PAN teardown
 
     # ------------------------------------------------------------------
     # Logging and audit (Rule 14) - standard subsystems only
