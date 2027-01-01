@@ -19,10 +19,13 @@ export LC_ALL=C.UTF-8
 
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-_COMMON_CFG="/opt/welkin/common/config.json"
-if [[ ! -f "${_COMMON_CFG}" ]]; then
-    _COMMON_CFG="${_SCRIPT_DIR}/common/config.json"
+# Resolve common/ — works both from the repo root and when installed to /usr/local/bin.
+if [[ -d "/opt/welkin/common" ]]; then
+    _COMMON_BASE="/opt/welkin/common"
+else
+    _COMMON_BASE="${_SCRIPT_DIR}/common"
 fi
+_COMMON_CFG="${_COMMON_BASE}/config.json"
 
 # --version must work even if other paths are unavailable; check before loading
 # the remaining config so a missing runtime/ does not block the version print.
@@ -51,11 +54,6 @@ else
     _BRIDGE_BASE="${_SCRIPT_DIR}/bridge"
 fi
 
-if [[ -d "/opt/welkin/common" ]]; then
-    _COMMON_BASE="/opt/welkin/common"
-else
-    _COMMON_BASE="${_SCRIPT_DIR}/common"
-fi
 _DECODERS_CFG="${_COMMON_BASE}/decoders/config.json"
 
 _RUNTIME_CFG="/opt/welkin/runtime/config.json"
