@@ -63,7 +63,7 @@ if [[ ! -f "${_RUNTIME_CFG}" ]]; then
     _RUNTIME_CFG="${_SCRIPT_DIR}/runtime/config.json"
 fi
 _SECURITY_LOG="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['security_log'])" "${_RUNTIME_CFG}" 2>/dev/null || echo '/var/log/welkin/runtime-security.log')"
-_AUDIT_LOG="/var/log/welkin/setup-audit.log"
+_AUDIT_LOG="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['setup_audit_log'])" "${_COMMON_CFG}" 2>/dev/null || echo '/var/log/welkin/setup-audit.log')"
 
 # Service names derived from runtime config (SSOT: ble_service in runtime/config.json).
 # Fallback uses app_name lowercased so a missing config still produces a sensible default.

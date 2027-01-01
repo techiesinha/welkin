@@ -42,6 +42,7 @@ from app.constants import (                                  # noqa: E402
 )
 from common.locale.locale_en import (                       # noqa: E402
     BT_PAN_USAGE, BT_PAN_USAGE_UP, BT_PAN_USAGE_DOWN, BT_PAN_USAGE_LOGOUT,
+    ERR_ROOT_REQUIRED, ERR_INVALID_ADDRESS,
 )
 from app.os.pan_commands import (                           # noqa: E402
     cmd_up, cmd_down, cmd_logout, _die, logger,
@@ -72,12 +73,12 @@ def _setup_logging(cfg: Config) -> None:
 
 def _require_root() -> None:
     if os.getuid() != 0:
-        _die("must be run as root")
+        _die(ERR_ROOT_REQUIRED)
 
 
 def _validate_mac(addr: str) -> None:
     if not MAC_RE.match(addr):
-        _die(f"invalid address '{addr}' (expected AA:BB:CC:DD:EE:FF)")
+        _die(ERR_INVALID_ADDRESS.format(addr=addr))
 
 
 def main() -> None:

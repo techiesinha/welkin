@@ -48,3 +48,15 @@ BT_PAN_USAGE:        Final[str] = "usage: {up <addr>|down <addr>|logout}"
 BT_PAN_USAGE_UP:     Final[str] = "usage: up <phone-bt-address>"
 BT_PAN_USAGE_DOWN:   Final[str] = "usage: down <phone-bt-address>"
 BT_PAN_USAGE_LOGOUT: Final[str] = "usage: logout"
+
+# ---------------------------------------------------------------------------
+# Error messages
+# Shown to the operator when a command fails a precondition check.
+# Shell scripts carry equivalent strings inline (they cannot import Python).
+# Format strings use .format(**kwargs) at the call site.
+# ---------------------------------------------------------------------------
+
+ERR_ROOT_REQUIRED:       Final[str] = "must be run as root"
+ERR_SUDO_REQUIRED:       Final[str] = "requires sudo"
+ERR_INVALID_ADDRESS:     Final[str] = "invalid address '{addr}' (expected AA:BB:CC:DD:EE:FF)"
+ERR_INVALID_ACCOUNT_NAME: Final[str] = "invalid account name '{name}' — a-z/0-9/_/- only, starts with a letter, max {max} chars"

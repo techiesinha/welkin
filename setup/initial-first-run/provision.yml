@@ -56,7 +56,7 @@
   vars_files:
     - ../../common/config.json
     - ../config.yml
-    - ../labels.yml
+    - ../../common/constants.yml
   vars:
     # Computed from the playbook path - cannot live in config.yml.
     repo_setup_dir: "{{ playbook_dir }}/.."
@@ -346,10 +346,10 @@
         group: root
         mode: "0644"
 
-    - name: Deploy setup labels alongside playbook
+    - name: Deploy common constants alongside playbook
       ansible.builtin.copy:
-        src: "{{ repo_setup_dir }}/labels.yml"
-        dest: "{{ install_dir }}/setup/labels.yml"
+        src: "{{ playbook_dir }}/../../../common/constants.yml"
+        dest: "{{ install_dir }}/common/constants.yml"
         owner: root
         group: root
         mode: "0644"

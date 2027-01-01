@@ -53,7 +53,7 @@ GROUP_VIEWER="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))[
 # as _ACCOUNT_MAX_LEN / _ACCOUNT_RE. Both must be updated together if the naming rules change.
 NAME_MAX_LEN=7
 NAME_RE="^[a-z][a-z0-9_-]{0,$(( NAME_MAX_LEN - 1 ))}$"
-LOG_FILE="/var/log/welkin/setup-audit.log"
+LOG_FILE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['setup_audit_log'])" "${_COMMON_CONFIG}" 2>/dev/null || echo '/var/log/welkin/setup-audit.log')"
 
 # Read log_timestamp_fmt from common/config.json — the single source for all log
 # consumers. Falls back to the default if python3 or the config is unavailable.
