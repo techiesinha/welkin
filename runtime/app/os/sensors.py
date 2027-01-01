@@ -165,7 +165,7 @@ def read_gps_fix(device: Path) -> bool:
     try:
         fd = os.open(str(device), os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY)
     except FileNotFoundError:
-        logger.debug("read_gps_fix: GPS device %s not found — no module connected", device)
+        logger.warning("read_gps_fix: GPS device %s not found — no module connected", device)
         return False
     except OSError:
         logger.warning("read_gps_fix: cannot open GPS device %s", device, exc_info=True)
