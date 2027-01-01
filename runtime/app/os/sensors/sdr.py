@@ -1,8 +1,9 @@
 """
-usb.py — USB device presence detection.
+sdr.py — SDR dongle presence detection.
 
-Scans sysfs directly — no udev, no lsusb subprocess.
-Returns raw presence boolean — no interpretation or formatting.
+Checks whether the configured RTL-SDR USB dongle is physically connected
+by scanning sysfs for the exact VID:PID. No udev, no lsusb subprocess.
+Returns raw boolean — no interpretation or formatting.
 """
 
 from __future__ import annotations
@@ -17,11 +18,11 @@ logger = logging.getLogger(__name__)
 _USB_DEVICES_PATH = Path("/sys/bus/usb/devices")
 
 
-def usb_device_present(usb_id: str) -> bool:
-    """Check for a USB device by VID:PID by scanning sysfs directly."""
+def sdr_connected(usb_id: str) -> bool:
+    """Return True if the SDR dongle with the given VID:PID is present in sysfs."""
     vendor_id, _, product_id = usb_id.partition(":")
     if not vendor_id or not product_id:
-        logger.warning("usb_device_present: malformed usb_id=%s (expected VID:PID)", usb_id)
+        logger.warning("sdr_connected: malformed usb_id=%s (expected VID:PID)", usb_id)
         return False
     try:
         for device_dir in _USB_DEVICES_PATH.iterdir():
@@ -34,5 +35,5 @@ def usb_device_present(usb_id: str) -> bool:
                 pass
         return False
     except Exception:
-        logger.warning("usb_device_present: sysfs scan failed for id=%s", usb_id, exc_info=True)
+        logger.warning("sdr_connected: sysfs scan failed for id=%s", usb_id, exc_info=True)
         return False

@@ -60,7 +60,7 @@ if len(_UPTIME_FALLBACK) != _UPTIME_FIELD_LEN:
 
 
 def _check_radio(usb_id: str) -> constants.RadioCode:
-    return constants.RADIO_UP if sensors.usb_device_present(usb_id) else constants.RADIO_DOWN
+    return constants.RADIO_UP if sensors.sdr_connected(usb_id) else constants.RADIO_DOWN
 
 
 def _check_software(max_age: int) -> constants.SoftwareCode:
