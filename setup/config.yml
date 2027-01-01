@@ -6,20 +6,9 @@
 # Runtime behaviour (BT timeouts, BLE settings) lives in runtime/config.json.
 
 # ----- application identity -----
+# Derived command names and internal asset names live in constants.yml —
+# not here, because they are naming conventions, not operator settings.
 app_name: Welkin
-# Derived command names — single source of truth for all installed binaries
-# and service/PAM/sudoers names. Change app_name above and these update
-# automatically everywhere in the playbook.
-cmd_main:   "{{ app_name | lower }}"
-cmd_ble:    "{{ app_name | lower }}-ble"
-cmd_bridge: "{{ app_name | lower }}-bridge"
-# Internal asset names — all derived from cmd_main so a rename stays consistent
-logrotate_runtime_conf: "{{ cmd_main }}-runtime"
-logrotate_setup_conf:   "{{ cmd_main }}-setup"
-audit_key_identity:     "{{ cmd_main }}-identity"
-audit_key_scripts:      "{{ cmd_main }}-scripts"
-tmpfiles_faillock_conf: "{{ cmd_main }}-faillock"
-nm_pan_dispatcher:      "90-{{ cmd_main }}-pan-down"
 
 # ----- deployment -----
 install_dir: /opt/welkin
