@@ -31,6 +31,11 @@ override_dh_install:
 	install -d $(PKG)/opt/welkin/common/decoders/adsb
 	install -m 0644 common/decoders/adsb/dump1090-fa.json  $(PKG)/opt/welkin/common/decoders/adsb/
 	install -m 0644 common/decoders/adsb/readsb.json       $(PKG)/opt/welkin/common/decoders/adsb/
+	install -d $(PKG)/opt/welkin/common/commands
+	install -m 0644 common/commands/show_usage.py     $(PKG)/opt/welkin/common/commands/
+	install -m 0644 common/commands/welkin.json        $(PKG)/opt/welkin/common/commands/
+	install -m 0644 common/commands/welkin-ble.json    $(PKG)/opt/welkin/common/commands/
+	install -m 0644 common/commands/welkin-bridge.json $(PKG)/opt/welkin/common/commands/
 	# Config files installed as .dist — postinst merges new keys into the live
 	# file, preserving any operator-set values (Rule 9 upgrade path).
 	install -m 0644 common/config.json           $(PKG)/opt/welkin/common/config.json.dist
@@ -47,10 +52,17 @@ override_dh_install:
 	install -m 0644 runtime/app/service/__init__.py          $(PKG)/opt/welkin/runtime/app/service/
 	install -m 0755 runtime/app/service/ble-gatt-service.py  $(PKG)/opt/welkin/runtime/app/service/
 	install -d $(PKG)/opt/welkin/runtime/app/os
-	install -m 0644 runtime/app/os/__init__.py    $(PKG)/opt/welkin/runtime/app/os/
-	install -m 0755 runtime/app/os/bt_pan.py      $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0644 runtime/app/os/__init__.py     $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0755 runtime/app/os/bt_pan.py       $(PKG)/opt/welkin/runtime/app/os/
 	install -m 0644 runtime/app/os/pan_commands.py $(PKG)/opt/welkin/runtime/app/os/
-	install -m 0644 runtime/app/os/sensors.py     $(PKG)/opt/welkin/runtime/app/os/
+	install -d $(PKG)/opt/welkin/runtime/app/os/sensors
+	install -m 0644 runtime/app/os/sensors/__init__.py  $(PKG)/opt/welkin/runtime/app/os/sensors/
+	install -m 0644 runtime/app/os/sensors/cpu.py       $(PKG)/opt/welkin/runtime/app/os/sensors/
+	install -m 0644 runtime/app/os/sensors/gps.py       $(PKG)/opt/welkin/runtime/app/os/sensors/
+	install -m 0644 runtime/app/os/sensors/network.py   $(PKG)/opt/welkin/runtime/app/os/sensors/
+	install -m 0644 runtime/app/os/sensors/sdr.py       $(PKG)/opt/welkin/runtime/app/os/sensors/
+	install -m 0644 runtime/app/os/sensors/services.py  $(PKG)/opt/welkin/runtime/app/os/sensors/
+	install -m 0644 runtime/app/os/sensors/system.py    $(PKG)/opt/welkin/runtime/app/os/sensors/
 	install -d $(PKG)/opt/welkin/runtime/app/security
 	install -m 0644 runtime/app/security/__init__.py     $(PKG)/opt/welkin/runtime/app/security/
 	install -m 0644 runtime/app/security/auth.py         $(PKG)/opt/welkin/runtime/app/security/
@@ -63,6 +75,11 @@ override_dh_install:
 	install -m 0644 runtime/app/readers/config.py    $(PKG)/opt/welkin/runtime/app/readers/
 	install -m 0644 runtime/app/readers/health.py    $(PKG)/opt/welkin/runtime/app/readers/
 	install -m 0644 runtime/app/readers/status.py    $(PKG)/opt/welkin/runtime/app/readers/
+	install -d $(PKG)/opt/welkin/runtime/app/tools
+	install -m 0644 runtime/app/tools/__init__.py        $(PKG)/opt/welkin/runtime/app/tools/
+	install -m 0644 runtime/app/tools/gps_report.py      $(PKG)/opt/welkin/runtime/app/tools/
+	install -m 0644 runtime/app/tools/health_report.py   $(PKG)/opt/welkin/runtime/app/tools/
+	install -m 0644 runtime/app/tools/radio_report.py    $(PKG)/opt/welkin/runtime/app/tools/
 
 	# --- bridge ---
 	install -d $(PKG)/opt/welkin/bridge
