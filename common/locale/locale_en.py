@@ -68,12 +68,13 @@ ERR_INVALID_ACCOUNT_NAME: Final[str] = "invalid account name '{name}' — a-z/0-
 # Health report — field labels
 # ---------------------------------------------------------------------------
 
-LBL_HEALTH_ALERT:    Final[str] = "Alert:"
-LBL_HEALTH_RADIO:    Final[str] = "Radio:"
-LBL_HEALTH_SOFTWARE: Final[str] = "Software:"
-LBL_HEALTH_GPS:      Final[str] = "GPS:"
-LBL_HEALTH_BATTERY:  Final[str] = "Battery:"
-LBL_HEALTH_UPTIME:   Final[str] = "Uptime:"
+LBL_HEALTH_ALERT:        Final[str] = "Alert:"
+LBL_HEALTH_RADIO:        Final[str] = "Radio:"
+LBL_HEALTH_SOFTWARE:     Final[str] = "Software:"
+LBL_HEALTH_SOFTWARE_NAME: Final[str] = "Software name:"
+LBL_HEALTH_GPS:          Final[str] = "GPS:"
+LBL_HEALTH_BATTERY:      Final[str] = "Battery:"
+LBL_HEALTH_UPTIME:       Final[str] = "Uptime:"
 
 # CPU field labels (used in health report)
 LBL_CPU_TEMPERATURE:       Final[str] = "CPU temperature:"

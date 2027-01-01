@@ -22,12 +22,13 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class HealthSnapshot:
-    radio:    constants.RadioCode
-    software: constants.SoftwareCode
-    gps:      constants.GpsCode
-    battery:  constants.BatteryCode
-    cpu:      constants.CpuCode
-    uptime:   str   # 3-char string e.g. '36h'; no Literal (variable value)
+    radio:        constants.RadioCode
+    software:     constants.SoftwareCode
+    decoder_name: str | None          # process name from decoder config; None when software is down
+    gps:          constants.GpsCode
+    battery:      constants.BatteryCode
+    cpu:          constants.CpuCode
+    uptime:       str   # 3-char string e.g. '36h'; no Literal (variable value)
     alert:    constants.AlertCode
 
 
@@ -63,8 +64,7 @@ def _check_radio(usb_id: str) -> constants.RadioCode:
     return constants.RADIO_UP if sensors.sdr_connected(usb_id) else constants.RADIO_DOWN
 
 
-def _check_software(max_age: int) -> constants.SoftwareCode:
-    active = _detector.detect_running()
+def _check_software(active: dict | None, max_age: int) -> constants.SoftwareCode:
     if active is None:
         return constants.SOFTWARE_DOWN
     # detect_running() confirmed the process is alive; now check stats file freshness.
@@ -150,15 +150,17 @@ def _compute_alert(
 
 
 def snapshot(cfg: Config) -> HealthSnapshot:
-    radio    = _check_radio(cfg.sdr_usb_id)
-    software = _check_software(cfg.decoder_status_max_age)
-    gps      = _check_gps(cfg.gps_device)
-    battery  = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
-    cpu      = _read_cpu_temp()
-    uptime   = _read_uptime()
-    alert    = _compute_alert(radio, software, gps, battery, cpu)
+    active       = _detector.detect_running()
+    radio        = _check_radio(cfg.sdr_usb_id)
+    software     = _check_software(active, cfg.decoder_status_max_age)
+    decoder_name = active.get("name") if active else None
+    gps          = _check_gps(cfg.gps_device)
+    battery      = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
+    cpu          = _read_cpu_temp()
+    uptime       = _read_uptime()
+    alert        = _compute_alert(radio, software, gps, battery, cpu)
 
     return HealthSnapshot(
-        radio=radio, software=software, gps=gps,
-        battery=battery, cpu=cpu, uptime=uptime, alert=alert,
+        radio=radio, software=software, decoder_name=decoder_name,
+        gps=gps, battery=battery, cpu=cpu, uptime=uptime, alert=alert,
     )

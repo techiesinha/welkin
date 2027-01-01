@@ -34,6 +34,7 @@ from common.locale.locale_en import (           # noqa: E402
     LBL_HEALTH_ALERT,
     LBL_HEALTH_RADIO,
     LBL_HEALTH_SOFTWARE,
+    LBL_HEALTH_SOFTWARE_NAME,
     LBL_HEALTH_GPS,
     LBL_HEALTH_BATTERY,
     LBL_HEALTH_UPTIME,
@@ -114,6 +115,8 @@ def main() -> None:
     print(_row(LBL_HEALTH_ALERT,   alert_str))
     print(_row(LBL_HEALTH_RADIO,   radio_str))
     print(_row(LBL_HEALTH_SOFTWARE, sw_str))
+    if snap.decoder_name:
+        print(_row(LBL_HEALTH_SOFTWARE_NAME, snap.decoder_name))
     print(_row(LBL_HEALTH_GPS,     gps_str))
     print(_row(LBL_HEALTH_BATTERY, _battery_label(snap.battery)))
     print()
