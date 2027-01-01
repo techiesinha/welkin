@@ -116,11 +116,6 @@
           - iptables-persistent
         state: present
 
-    # avahi-daemon advertises the device's hostname and services via
-    # mDNS on every active network interface.
-    # It is reconnaissance surface: on any briefly-active network it
-    # announces the device's presence. Removed entirely - nothing here
-    # depends on mDNS discovery.
     # AutoEnable=true tells bluetoothd to power on the adapter automatically
     # on every boot, clearing any rfkill soft-block. Without this the adapter
     # starts powered off and ble-gatt-service.py fails with "Not Powered".
@@ -131,11 +126,20 @@
         line: 'AutoEnable=true'
         state: present
 
-    - name: Remove avahi-daemon
+    # avahi-daemon lets the admin SSH to welkin.local over BT PAN without
+    # needing to look up the DHCP-assigned IP each time. The BT PAN is a
+    # point-to-point link to the admin's phone only — not a shared network —
+    # so mDNS advertisement here is not meaningful reconnaissance surface.
+    - name: Install and enable avahi-daemon
       ansible.builtin.apt:
         name: avahi-daemon
-        state: absent
-        purge: true
+        state: present
+
+    - name: Enable and start avahi-daemon
+      ansible.builtin.systemd:
+        name: avahi-daemon
+        enabled: true
+        state: started
 
     - name: Install Python packages not available as apt packages
       # runtime/requirements.txt is the single source of truth for Python deps.
