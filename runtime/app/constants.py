@@ -422,12 +422,6 @@ BT_PAN_CMD_LOGOUT: Final[str] = "logout"
 
 # D-Bus object paths for BlueZ pairing agents.
 # Two agents exist with non-overlapping lifetimes:
-#   CTKD agent — registered by ble-gatt-service.py for the life of the BLE service.
-#                Silently accepts Classic BT CTKD pairing that Android 12+ initiates
-#                when connecting via BLE to a dual-mode device.
-#   PAN agent  — registered by bt_pan.py during the cmd_up pairing window only.
-#                Uses DisplayYesNo to auto-confirm SSP numeric comparison for PAN.
-#                Overrides CTKD agent as default during pairing; ble-gatt-service.py
-#                restores CTKD agent as default after the PAN pairing window closes.
-BT_CTKD_AGENT_PATH: Final[str] = "/welkin/ctkdagent"
-BT_PAN_AGENT_PATH:  Final[str] = "/welkin/panagent"
+# PAN agent — registered by bt_pan.py during the cmd_up pairing window only.
+#             Uses DisplayYesNo to auto-confirm SSP numeric comparison for PAN.
+BT_PAN_AGENT_PATH: Final[str] = "/welkin/panagent"
