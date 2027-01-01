@@ -86,6 +86,19 @@ nmcli -t -f TYPE,NAME connection show \
         nmcli connection delete -- "$name" 2>/dev/null || true
     done
 
+# Remove netplan WiFi configs — on newer Raspberry Pi OS, netplan regenerates
+# NM connection profiles from its own YAML files on every boot, which would
+# re-create the WiFi profile and re-enable the radio even after the steps above.
+# Deleting the netplan YAMLs that define WiFi prevents this. NM keeps its own
+# connection store (/etc/NetworkManager/system-connections/) and does not need
+# netplan after initial setup is done.
+find /etc/netplan/ \( -name "*.yaml" -o -name "*.yml" \) -print0 \
+    | xargs -0 grep -l "wifis:" 2>/dev/null \
+    | while IFS= read -r f; do
+        rm -f "$f"
+    done
+netplan apply 2>/dev/null || true
+
 # Ethernet: delete every connection profile (not just active ones — inactive
 # profiles reconnect on the next reboot if only downed). TYPE is listed first
 # so grep can anchor on it without being confused by colons that may appear in
