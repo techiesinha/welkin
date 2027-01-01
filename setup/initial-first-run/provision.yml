@@ -214,7 +214,7 @@
 
     - name: Ensure the bridge service group exists
       ansible.builtin.group:
-        name: welkin-bridge
+        name: {{ cmd_bridge }}
         state: present
 
     # ------------------------------------------------------------------
@@ -243,7 +243,7 @@
         path: "{{ install_dir }}/data"
         state: directory
         owner: root
-        group: "welkin-bridge"
+        group: "{{ cmd_bridge }}"
         mode: "0775"
 
     # Pre-create the status file so any bridge process can overwrite it without
@@ -430,9 +430,9 @@
     # (the first hand-written attempt had a jump-count bug that failed
     # even correct passwords; this is the corrected, tested version).
     # ------------------------------------------------------------------
-    - name: Write dedicated {{ app_name | lower }}-ble PAM service
+    - name: Write dedicated {{ cmd_ble }} PAM service
       ansible.builtin.copy:
-        dest: /etc/pam.d/{{ app_name | lower }}-ble
+        dest: /etc/pam.d/{{ cmd_ble }}
         owner: root
         group: root
         mode: "0644"
@@ -555,11 +555,11 @@
           {{ app_name }} — no internet access unless BT tethering is enabled on your phone.
           Session tears down when this SSH session ends or the BT link drops — not on a timer.
 
-            {{ app_name | lower }} health        full system health — sensors, aircraft, uptime
-            {{ app_name | lower }} logs          security log — auth and PAN events
-            {{ app_name | lower }}               account management and full command list
-            {{ app_name | lower }}-ble status    BLE service state
-            {{ app_name | lower }}-ble           BLE service control (start / stop / restart / logs)
+            {{ cmd_main }} health        full system health — sensors, aircraft, uptime
+            {{ cmd_main }} logs          security log — auth and PAN events
+            {{ cmd_main }}               account management and full command list
+            {{ cmd_ble }} status    BLE service state
+            {{ cmd_ble }}           BLE service control (start / stop / restart / logs)
             exit                     close session and tear down Bluetooth
 
     # ------------------------------------------------------------------
@@ -594,7 +594,7 @@
     # package available), so this config's syntax hasn't been checked
     # with a real `logrotate -d` dry run - only written carefully
     # against logrotate(8)'s documented format. Verify with
-    # `logrotate -d /etc/logrotate.d/{{ app_name | lower }}` on real hardware before
+    # `logrotate -d /etc/logrotate.d/{{ cmd_main }}` on real hardware before
     # trusting it unattended.
     # ble-gatt-service.py holds its log files open for the lifetime of
     # the systemd service - copytruncate is required so logrotate
@@ -603,7 +603,7 @@
     # service to keep writing into the now-invisible renamed copy).
     - name: Configure log rotation for runtime logs
       ansible.builtin.copy:
-        dest: /etc/logrotate.d/{{ app_name | lower }}-runtime
+        dest: /etc/logrotate.d/{{ cmd_main }}-runtime
         owner: root
         group: root
         mode: "0644"
@@ -620,7 +620,7 @@
 
     - name: Configure log rotation for setup logs
       ansible.builtin.copy:
-        dest: /etc/logrotate.d/{{ app_name | lower }}-setup
+        dest: /etc/logrotate.d/{{ cmd_main }}-setup
         owner: root
         group: root
         mode: "0644"
@@ -637,19 +637,19 @@
 
     - name: Write auditd watch rules for tamper-sensitive files
       ansible.builtin.copy:
-        dest: /etc/audit/rules.d/{{ app_name | lower }}.rules
+        dest: /etc/audit/rules.d/{{ cmd_main }}.rules
         owner: root
         group: root
         mode: "0640"
         content: |
-          -w /etc/shadow -p wa -k {{ app_name | lower }}-identity
-          -w /etc/passwd -p wa -k {{ app_name | lower }}-identity
-          -w /etc/group -p wa -k {{ app_name | lower }}-identity
-          -w /etc/sudoers -p wa -k {{ app_name | lower }}-identity
-          -w /etc/sudoers.d/ -p wa -k {{ app_name | lower }}-identity
-          -w /etc/pam.d/ -p wa -k {{ app_name | lower }}-identity
-          -w {{ install_dir }}/setup/script/ -p wa -k {{ app_name | lower }}-scripts
-          -w {{ install_dir }}/runtime/app/ -p wa -k {{ app_name | lower }}-scripts
+          -w /etc/shadow -p wa -k {{ cmd_main }}-identity
+          -w /etc/passwd -p wa -k {{ cmd_main }}-identity
+          -w /etc/group -p wa -k {{ cmd_main }}-identity
+          -w /etc/sudoers -p wa -k {{ cmd_main }}-identity
+          -w /etc/sudoers.d/ -p wa -k {{ cmd_main }}-identity
+          -w /etc/pam.d/ -p wa -k {{ cmd_main }}-identity
+          -w {{ install_dir }}/setup/script/ -p wa -k {{ cmd_main }}-scripts
+          -w {{ install_dir }}/runtime/app/ -p wa -k {{ cmd_main }}-scripts
       notify: reload auditd rules
 
     - name: Ensure auditd is enabled and running
@@ -679,7 +679,7 @@
     # task loudly and never leaves a broken file in /etc/sudoers.d/.
     - name: Grant the BLE service account sudo rights to bt_pan.py ONLY
       ansible.builtin.copy:
-        dest: /etc/sudoers.d/{{ app_name | lower }}-ble
+        dest: /etc/sudoers.d/{{ cmd_ble }}
         owner: root
         group: root
         mode: "0440"
@@ -692,9 +692,9 @@
           Defaults!{{ install_dir }}/runtime/app/os/bt_pan.py !requiretty
           {{ ble_service_user }} ALL=(root) NOPASSWD: {{ install_dir }}/runtime/app/os/bt_pan.py up *, {{ install_dir }}/runtime/app/os/bt_pan.py down *, {{ install_dir }}/runtime/app/os/bt_pan.py logout
 
-    - name: Install {{ app_name | lower }}-ble systemd unit
+    - name: Install {{ cmd_ble }} systemd unit
       ansible.builtin.copy:
-        dest: /etc/systemd/system/{{ app_name | lower }}-ble.service
+        dest: /etc/systemd/system/{{ cmd_ble }}.service
         owner: root
         group: root
         mode: "0644"
@@ -709,7 +709,7 @@
           User={{ ble_service_user }}
           Group={{ ble_service_user }}
           ExecStartPre=+/usr/sbin/rfkill unblock bluetooth
-          ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ app_name | lower }}-ble
+          ExecStartPre=/usr/bin/test -f /etc/pam.d/{{ cmd_ble }}
           ExecStartPre=/usr/bin/sudo {{ install_dir }}/runtime/app/os/bt_pan.py logout
           ExecStart=/usr/bin/python3 {{ install_dir }}/runtime/app/service/ble-gatt-service.py
           Restart=on-failure
@@ -720,7 +720,7 @@
           # systemd stops restarting and the unit enters 'failed' state.
           # BLE is dead, ordinary network is gone - the only recovery is a
           # physical power-cycle, which resets the start-limit counter.
-          # Operator can also run: systemctl reset-failed welkin-ble && systemctl start welkin-ble
+          # Operator can also run: systemctl reset-failed {{ cmd_ble }} && systemctl start {{ cmd_ble }}
           # over serial console if one is available (normal console is masked by this playbook).
 
           # Sandbox: limit blast radius if ble-gatt-service.py is ever exploited.
@@ -785,7 +785,7 @@
 
     - name: Persist /run/faillock across reboots via tmpfiles.d
       ansible.builtin.copy:
-        dest: /etc/tmpfiles.d/{{ app_name | lower }}-faillock.conf
+        dest: /etc/tmpfiles.d/{{ cmd_main }}-faillock.conf
         owner: root
         group: root
         mode: "0644"
@@ -797,25 +797,25 @@
           d /run/sudo    0711 root root -
           d /run/sudo/ts 0700 root root -
 
-    - name: Install {{ app_name | lower }}-ble management command
+    - name: Install {{ cmd_ble }} management command
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../script/welkin.sh"
-        dest: "/usr/local/bin/{{ app_name | lower }}-ble"
+        dest: "/usr/local/bin/{{ cmd_ble }}"
         owner: root
         group: root
         mode: "0755"
 
-    - name: Install {{ app_name | lower }} CLI
+    - name: Install {{ cmd_main }} CLI
       ansible.builtin.copy:
         src: "{{ playbook_dir }}/../../welkin"
-        dest: "/usr/local/bin/{{ app_name | lower }}"
+        dest: "/usr/local/bin/{{ cmd_main }}"
         owner: root
         group: root
         mode: "0755"
 
-    - name: Enable and start {{ app_name | lower }}-ble service
+    - name: Enable and start {{ cmd_ble }} service
       ansible.builtin.systemd:
-        name: "{{ app_name | lower }}-ble"
+        name: "{{ cmd_ble }}"
         enabled: true
         state: started
         daemon_reload: true
@@ -834,7 +834,7 @@
     # names the connection that just went down.
     - name: Install NetworkManager dispatcher hook for classic-BT disconnects
       ansible.builtin.copy:
-        dest: /etc/NetworkManager/dispatcher.d/90-{{ app_name | lower }}-pan-down
+        dest: /etc/NetworkManager/dispatcher.d/90-{{ cmd_main }}-pan-down
         owner: root
         group: root
         mode: "0755"

@@ -7,6 +7,12 @@
 
 # ----- application identity -----
 app_name: Welkin
+# Derived command names — single source of truth for all installed binaries
+# and service/PAM/sudoers names. Change app_name above and these update
+# automatically everywhere in the playbook.
+cmd_main:   "{{ app_name | lower }}"
+cmd_ble:    "{{ app_name | lower }}-ble"
+cmd_bridge: "{{ app_name | lower }}-bridge"
 
 # ----- deployment -----
 install_dir: /opt/welkin
