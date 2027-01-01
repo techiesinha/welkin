@@ -34,7 +34,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 
 # Allow `from app.*` and `from common.*` imports when invoked by systemd,
@@ -122,9 +122,8 @@ del _s, _name, _l
 _UNAUTHENTICATED_TIMEOUT_S: float = 300.0   # 5 minutes (user requirement)
 _UNAUTHENTICATED_SWEEP_S:   int   = 30      # how often the sweep runs
 
-# Set in main() once hardware and GLib/D-Bus are available.
+# Set in main() once hardware and D-Bus are available.
 # None until those imports succeed — all callers guard against None before use.
-_glib_idle_add:      Optional[Callable] = None   # GLib.idle_add; cross-thread-safe
 _dbus_bus:           Optional[Any]      = None   # dbus.SystemBus()
 _dbus_module:        Optional[Any]      = None   # dbus module (for dbus.Interface)
 _adapter_dbus_path:  Optional[str]      = None   # e.g. "/org/bluez/hci0"
@@ -352,11 +351,6 @@ class SessionStore:
                 return (None, False)
             return (session.role, session.bt_network_up)
 
-    def any_authenticated(self) -> bool:
-        """True if at least one session has an active role (i.e. has authenticated)."""
-        with self._lock:
-            return any(s.role is not None for s in self._sessions.values())
-
     def get_unauthenticated_overdue(self, timeout_s: float) -> list[str]:
         """Return MACs of sessions that have no role and connected longer than timeout_s ago.
 
@@ -515,14 +509,13 @@ class _HealthWorker(threading.Thread):
     """
     REFRESH_INTERVAL_S: float = 10.0
 
-    def __init__(self, cfg: Config, notify_fn: Optional[Callable[[bytes], None]] = None) -> None:
+    def __init__(self, cfg: Config) -> None:
         super().__init__(daemon=True, name="health-worker")
         self._cfg = cfg
         self._lock = threading.Lock()
         self._packet: bytes = PACKET_ERROR
         self._stop = threading.Event()
         self._ready = threading.Event()
-        self._notify_fn = notify_fn
 
     def latest(self) -> bytes:
         with self._lock:
@@ -540,11 +533,6 @@ class _HealthWorker(threading.Thread):
                     packet = reader.read(self._cfg)
                     with self._lock:
                         self._packet = packet
-                    if self._notify_fn is not None:
-                        try:
-                            self._notify_fn(packet)
-                        except Exception:
-                            logger.warning("health worker: notify push failed", exc_info=True)
                 except Exception:
                     logger.warning("health worker: read failed", exc_info=True)
                 finally:
@@ -792,32 +780,6 @@ def _pad_to_packet(s: str) -> bytes:
     return b.ljust(PACKET_LENGTH)[:PACKET_LENGTH]
 
 
-def _schedule_notify_push(packet: bytes) -> None:
-    """Called by the health worker thread after each 10-second refresh.
-
-    Schedules update_value() on the GLib main-loop thread via idle_add.
-    idle_add is the only GLib call that is safe to invoke from a non-main thread;
-    the actual update_value() runs on the main loop, keeping GATT operations
-    single-threaded and consistent with BlueZ's dispatch model.
-    No-op if GLib or the peripheral is not yet available.
-    """
-    if _glib_idle_add is None or _ble_peripheral is None:
-        return
-
-    def _push() -> bool:
-        # Only push if at least one session is authenticated — update_value()
-        # broadcasts to every subscriber and we must not send health data to
-        # a device that has not passed authentication.
-        if _ble_peripheral is not None and sessions.any_authenticated():
-            try:
-                _ble_peripheral.update_value(_BLE_SVC_ID, _CHR_LOGIN_DATA_ID, list(packet))
-            except Exception:
-                logger.warning("periodic notify: update_value failed", exc_info=True)
-        return False  # GLib.SOURCE_REMOVE — fire once, do not reschedule
-
-    _glib_idle_add(_push)
-
-
 def _force_disconnect_device(mac: str) -> None:
     """Disconnect a BLE device by MAC via BlueZ D-Bus Device1.Disconnect()."""
     if _dbus_bus is None or _dbus_module is None or _adapter_dbus_path is None:
@@ -954,23 +916,6 @@ def _gatt_auth_write(value: list, options: dict) -> None:
         logger.error("auth write callback raised for device=%s", device_addr, exc_info=True)
         return
 
-    # On success, push the current health packet as a notification on char 1 so
-    # the client sees data immediately without a separate read (requires the client
-    # to have subscribed to notifications beforehand). update_value() pushes to ALL
-    # subscribed clients — harmless since the health packet is not secret.
-    if success and _ble_peripheral is not None:
-        try:
-            if _health_worker is None:
-                logger.warning("auto-push after auth: health worker not running — synchronous read will block GLib event loop")
-                packet = reader.read(_cfg)
-            else:
-                packet = _health_worker.latest()
-            _ble_peripheral.update_value(_BLE_SVC_ID, _CHR_LOGIN_DATA_ID, list(packet))
-        except Exception:
-            logger.warning(
-                "auto-push after auth failed for device=%s — client can still read manually",
-                device_addr, exc_info=True,
-            )
 
 
 def _gatt_login_data_read(options: dict) -> list:
@@ -1146,7 +1091,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
         or "/org/bluez/hci0"
     )
 
-    _health_worker = _HealthWorker(_cfg, notify_fn=_schedule_notify_push)
+    _health_worker = _HealthWorker(_cfg)
     _health_worker.start()
     _health_worker.wait_initial(timeout=float(_health_worker.REFRESH_INTERVAL_S) * 2)
 
@@ -1155,7 +1100,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     # publish() starts the GLib main loop — timeouts queued before the loop starts
     # fire once it is running. dbus-python shares the same GLib event loop as
     # bluezero, so signal delivery is single-threaded and consistent with GATT callbacks.
-    global _dbus_bus, _dbus_module, _glib_idle_add
+    global _dbus_bus, _dbus_module
     try:
         import dbus as _dbus_import  # type: ignore
         _dbus_module = _dbus_import
@@ -1175,13 +1120,11 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
 
     try:
         from gi.repository import GLib  # type: ignore
-        _glib_idle_add = GLib.idle_add
         GLib.timeout_add_seconds(_UNAUTHENTICATED_SWEEP_S, _sweep_unauthenticated)
-        logger.info("GLib: periodic notify and unauthenticated sweep (%ds interval) registered", _UNAUTHENTICATED_SWEEP_S)
+        logger.info("GLib: unauthenticated sweep (%ds interval) registered", _UNAUTHENTICATED_SWEEP_S)
     except ImportError:
         logger.warning(
-            "gi.repository.GLib not available — periodic BLE notifications and "
-            "unauthenticated idle timeout disabled"
+            "gi.repository.GLib not available — unauthenticated idle timeout disabled"
         )
 
     _ble_peripheral.add_service(srv_id=_BLE_SVC_ID, uuid=SERVICE_UUID, primary=True)
@@ -1195,7 +1138,7 @@ def main() -> None:  # pragma: no cover — requires real BlueZ/hardware
     _ble_peripheral.add_characteristic(
         srv_id=_BLE_SVC_ID, chr_id=_CHR_LOGIN_DATA_ID, uuid=AUTH_CHAR.uuid,
         value=[], notifying=False,
-        flags=["write", "read", "notify"],
+        flags=["write", "read"],
         write_callback=_gatt_auth_write,
         read_callback=_gatt_login_data_read,
     )
