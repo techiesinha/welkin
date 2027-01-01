@@ -61,6 +61,11 @@ _MAC_SEP = ":"   # standard MAC octet separator
 # ip addr/link operate on the kernel's network stack — no network round-trip.
 _IP_CMD_TIMEOUT = 5
 
+# ---- DHCP ----
+# dhcpcd -1: one-shot mode — configure interface and exit (no daemon).
+# Default dhcpcd lease-wait is 30s; pad subprocess timeout to cover that plus overhead.
+_DHCPCD_CMD_TIMEOUT = 40
+
 # ---- bluetoothctl 'devices Paired' output format ----
 # Expected: "Device AA:BB:CC:DD:EE:FF Name" per line (BlueZ 5.x).
 # Field 0 = "Device", field 1 = MAC address, fields 2+ = device name.
@@ -570,6 +575,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
     _iptables_ssh_rule_added     = False
     _iptables_decoder_rule_added = False
     _iface: str                  = ""
+    _assigned_ip: str            = ""
     _explicit_teardown           = False
     _ble_stopped                 = False
 
@@ -629,12 +635,23 @@ def cmd_up(cfg: Config, addr: str) -> None:
                 f"up: BlueZ Network1.Connect(nap) failed for {bt_mac}: {exc}"
             ) from exc
         _pan_connected = True
-        logger.info("up: BT PAN connected on %s — configuring IP %s", _iface, cfg.pan_static_ip)
+        logger.info("up: BT PAN connected on %s — requesting DHCP lease from phone", _iface)
 
-        run(["ip", "addr", "add", cfg.pan_static_ip, "dev", _iface],
-            check=True, timeout=_IP_CMD_TIMEOUT, stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
         run(["ip", "link", "set", _iface, "up"],
             check=True, timeout=_IP_CMD_TIMEOUT, stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
+        # dhcpcd -1: one-shot DHCP — triggers Android to initialise its own BT-PAN
+        # IP (192.168.44.1) and assigns the Pi an address in the same subnet.
+        # Without this exchange the phone never sets up its side and ARP fails.
+        run(["dhcpcd", "-1", _iface],
+            check=True, timeout=_DHCPCD_CMD_TIMEOUT, stdout=DEVNULL, stderr=DEVNULL, env=_LC_ENV)
+        _ip_result = run(["ip", "-4", "addr", "show", _iface],
+                         capture_output=True, text=True, encoding=TEXT_ENCODING,
+                         timeout=_IP_CMD_TIMEOUT, env=_LC_ENV)
+        _assigned_ip = ""
+        for _line in _ip_result.stdout.splitlines():
+            if _line.strip().startswith("inet "):
+                _assigned_ip = _line.strip().split()[1]
+                break
 
         if not _iptables_open(_iface, cfg.ssh_port):
             logger.error(
@@ -677,7 +694,7 @@ def cmd_up(cfg: Config, addr: str) -> None:
 
         logger.info(
             "up: PAN connected to %s (ble_addr=%s, iface '%s', ip %s) — SSH opened on %s, BLE stopped",
-            bt_mac, addr, _iface, cfg.pan_static_ip, _iface,
+            bt_mac, addr, _iface, _assigned_ip or "(dhcp-unknown)", _iface,
         )
 
     except BaseException:
