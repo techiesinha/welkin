@@ -41,6 +41,12 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 # ============================================================
+# Privilege check — before self-copy so a non-root user fails
+# immediately without touching /tmp.
+# ============================================================
+[[ "$EUID" -eq 0 ]] || { echo "welkin uninstall: requires sudo" >&2; exit 1; }
+
+# ============================================================
 # Self-copy to /tmp so deletion of /opt/welkin/ during cleanup
 # does not interrupt execution. bash reads scripts line-by-line;
 # without this, any line after the rm -rf would never be reached.
@@ -54,11 +60,6 @@ if [[ "${_WELKIN_UNINSTALL_TMPEXEC:-0}" != "1" ]]; then
              bash "$_tmp" "$@"
 fi
 trap '[[ -n "${_WELKIN_UNINSTALL_TMPFILE:-}" ]] && rm -f "${_WELKIN_UNINSTALL_TMPFILE}"' EXIT
-
-# ============================================================
-# Privilege check
-# ============================================================
-[[ "$EUID" -eq 0 ]] || { echo "welkin uninstall: requires sudo" >&2; exit 1; }
 
 # ============================================================
 # INSTALLED PATHS — single source of truth for every file,
