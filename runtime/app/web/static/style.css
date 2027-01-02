@@ -32,6 +32,24 @@ header .role-badge {
 
 main { flex: 1; padding: 2rem 1.5rem; max-width: 640px; margin: 0 auto; width: 100%; }
 
+/* When the decoder iframe is active, main expands full-width and stretches to fill
+   the remaining viewport height so the iframe fills the screen below the header. */
+main.with-frame {
+    max-width: none;
+    padding: 0.75rem 1.5rem 0;
+    display: flex;
+    flex-direction: column;
+}
+main.with-frame h1 { margin-bottom: 0.5rem; }
+
+.decoder-frame {
+    flex: 1;
+    min-height: 0;   /* prevents flex child from overflowing its container */
+    width: 100%;
+    border: none;
+    display: block;
+}
+
 h1 { font-size: 1.1rem; font-weight: 600; margin-bottom: 1.5rem; color: #3f3f46; }
 
 .card {

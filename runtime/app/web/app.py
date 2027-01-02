@@ -248,9 +248,10 @@ def _get_decoder_for_user(username: str, role: str) -> _DecoderInfo | None:
 
 @app.after_request
 def _add_security_headers(response):
+    decoder_origin = f"http://welkin.local:{_cfg.decoder_web_port}"
     response.headers["X-Frame-Options"]           = "DENY"
     response.headers["X-Content-Type-Options"]    = "nosniff"
-    response.headers["Content-Security-Policy"]   = "default-src 'self'"
+    response.headers["Content-Security-Policy"]   = f"default-src 'self'; frame-src {decoder_origin}"
     response.headers["Referrer-Policy"]           = "no-referrer"
     response.headers["Cache-Control"]             = "no-store"
     response.headers["Server"]                    = ""

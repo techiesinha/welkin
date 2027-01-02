@@ -13,7 +13,7 @@
   </span>
 </header>
 
-<main>
+<main{% if decoder and decoder.running %} class="with-frame"{% endif %}>
   <h1>{{ locale.section_active_decoder }}</h1>
 
   {% if error %}
@@ -21,16 +21,14 @@
   {% endif %}
 
   {% if decoder %}
-  <div class="card">
-    <div class="decoder-name">{{ decoder.name }}</div>
     {% if decoder.running %}
-    <a class="decoder-link" href="{{ decoder.url }}" target="_blank" rel="noopener noreferrer">
-      {{ locale.decoder_open }}
-    </a>
+    <iframe class="decoder-frame" src="{{ decoder.url }}" title="{{ decoder.name }}"></iframe>
     {% else %}
-    <div class="decoder-offline">{{ locale.decoder_offline }}</div>
+    <div class="card">
+      <div class="decoder-name">{{ decoder.name }}</div>
+      <div class="decoder-offline">{{ locale.decoder_offline }}</div>
+    </div>
     {% endif %}
-  </div>
   {% else %}
   <div class="card">
     <div class="no-access">{{ locale.no_decoder }}</div>

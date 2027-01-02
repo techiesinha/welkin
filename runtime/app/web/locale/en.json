@@ -7,7 +7,6 @@
   "login_submit":           "Sign in",
   "logout_btn":             "Logout",
   "section_active_decoder": "Active decoder",
-  "decoder_open":           "Open →",
   "decoder_offline":        "Decoder not running",
   "no_decoder":             "No decoder is currently accessible.",
   "footer":                 "Welkin",
