@@ -9,6 +9,7 @@
 #   welkin disable     <account>        Temporarily lock an account
 #   welkin enable      <account>        Unlock a disabled account
 #   welkin reset-password <account>     Reset an account password
+#   welkin uninstall                    Remove Welkin and all provisioning changes (requires sudo)
 #   welkin-ble restart|start|stop|status|logs  — BLE service control
 #   welkin --version                    Print version and exit
 
@@ -167,6 +168,9 @@ print(datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).strftime
         printf '%s | INFO | set-ssh-admin: SSH AllowUsers updated to %s\n' \
             "${_LOG_TS}" "${2}" >> "${_AUDIT_LOG}"
         echo "SSH admin updated to '${2}'."
+        ;;
+    uninstall)
+        exec "${_BASE}/upgrade/uninstall.sh"
         ;;
     upgrade)
         exec "${_UPGRADE_SCRIPT}" upgrade

@@ -200,6 +200,22 @@ After a clean install, check your runtime configuration (`/opt/welkin/runtime/ru
 
 ---
 
+## Uninstalling
+
+Use this to completely remove Welkin and every system change provisioning made -- PAM policy, SSH config, systemd units, sudoers rules, auditd rules, log files, and the service user.
+
+> **This is destructive and irreversible.** WiFi client profiles deleted at provisioning time cannot be restored. After uninstalling, the only way to reach the Pi is via a physical keyboard/monitor or by mounting the SD card on another machine -- plan accordingly before running this.
+
+```bash
+sudo welkin uninstall
+```
+
+The command requires you to type `CONFIRM UNINSTALL` at the prompt and counts down 5 seconds before proceeding. At the end it offers to optionally reset iptables policies back to ACCEPT and re-manage Ethernet interfaces via NetworkManager, which is useful if you want to re-provision from scratch over a wired connection.
+
+What is **not** removed: the admin SSH account, any viewer accounts, `/etc/shadow` entries, and `getty` masking. Re-flash the SD card if you want a completely clean slate.
+
+---
+
 ## Health and diagnostics
 
 ### Full health report

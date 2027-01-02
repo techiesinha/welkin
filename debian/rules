@@ -108,6 +108,7 @@ override_dh_install:
 	install -m 0755 setup/upgrade/postinst.sh      $(PKG)/opt/welkin/setup/upgrade/
 	install -m 0755 setup/upgrade/merge-config.py  $(PKG)/opt/welkin/setup/upgrade/
 	install -m 0755 setup/upgrade/upgrade.sh       $(PKG)/opt/welkin/setup/upgrade/
+	install -m 0755 setup/upgrade/uninstall.sh     $(PKG)/opt/welkin/setup/upgrade/
 
 	# --- setup/config.yml — replaced entirely on upgrade (not merged) ---
 	install -m 0644 setup/config.yml  $(PKG)/opt/welkin/setup/config.yml.dist

@@ -43,6 +43,12 @@
             ]
         },
         {
+            "group": "Uninstall (requires sudo)",
+            "items": [
+                {"name": "uninstall", "description": "Remove Welkin and all provisioning changes — irreversible"}
+            ]
+        },
+        {
             "group": "Other",
             "items": [
                 {"name": "status",    "description": "Overall system status"},
