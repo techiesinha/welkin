@@ -62,10 +62,11 @@ account_exists() {
 
 is_admin_account() {
     # The admin account is the one listed in sshd_config's AllowUsers — set once
-    # during provisioning and never changed (Rule 7).
-    local account="$1" ssh_admin=""
-    ssh_admin="$(grep '^AllowUsers ' /etc/ssh/sshd_config 2>/dev/null | awk '{print $2}')"
-    [[ -n "$ssh_admin" && "$account" == "$ssh_admin" ]]
+    # during provisioning and never changed (Rule 7). Check all tokens after
+    # 'AllowUsers' so the guard holds even if the line has been manually edited.
+    local account="$1"
+    grep '^AllowUsers ' /etc/ssh/sshd_config 2>/dev/null \
+        | tr ' ' '\n' | grep -qx "$account"
 }
 
 set_password_interactive() {

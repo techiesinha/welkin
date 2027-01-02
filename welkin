@@ -163,7 +163,7 @@ case "${1:-}" in
 import json, sys, datetime
 c = json.load(open(sys.argv[1]))
 fmt = c.get('logging', {}).get('timestamp_fmt', '%Y-%m-%dT%H:%M:%S')
-print(datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).strftime(fmt))
+print(datetime.datetime.utcnow().strftime(fmt))
 " "${_COMMON_CFG}" 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%S')"
         printf '%s | INFO | set-ssh-admin: SSH AllowUsers updated to %s\n' \
             "${_LOG_TS}" "${2}" >> "${_AUDIT_LOG}"

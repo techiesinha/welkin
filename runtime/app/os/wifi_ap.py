@@ -104,18 +104,21 @@ def _derive_ssid(app_name: str) -> str:
     return f"{app_name.upper()}_{suffix}"
 
 
-def _nmcli(args: list[str], *, timeout: int, ignore_errors: bool = False) -> subprocess.CompletedProcess[str]:
+def _nmcli(args: list[str], *, timeout: int, ignore_errors: bool = False, sensitive: bool = False) -> subprocess.CompletedProcess[str]:
     result = subprocess.run(
         ["nmcli"] + args,
         capture_output=True, text=True, timeout=timeout,
     )
     if result.returncode != 0 and not ignore_errors:
-        logger.error("nmcli %s failed (rc=%d): %s", " ".join(args), result.returncode, result.stderr.strip())
+        display = "<args redacted>" if sensitive else " ".join(args)
+        logger.error("nmcli %s failed (rc=%d): %s", display, result.returncode, result.stderr.strip())
     return result
 
 
+_IPTABLES_TIMEOUT_S: int = 5
+
 def _iptables(args: list[str], *, ignore_errors: bool = False) -> None:
-    result = subprocess.run(["iptables"] + args, capture_output=True, text=True)
+    result = subprocess.run(["iptables"] + args, capture_output=True, text=True, timeout=_IPTABLES_TIMEOUT_S)
     if result.returncode != 0 and not ignore_errors:
         logger.warning("iptables %s failed: %s", " ".join(args), result.stderr.strip())
 
@@ -156,6 +159,9 @@ def _iptables_close(cfg: Config) -> None:
                "-j", "ACCEPT"], ignore_errors=True)
 
 
+_IW_TIMEOUT_S: int = 5
+
+
 def _set_tx_power(cfg: Config) -> None:
     """Set WiFi TX power via iw after the AP is up.
 
@@ -167,7 +173,7 @@ def _set_tx_power(cfg: Config) -> None:
     try:
         result = subprocess.run(
             ["iw", "dev", cfg.wifi_ap_interface, "set", "txpower", "fixed", str(mbm)],
-            capture_output=True, text=True,
+            capture_output=True, text=True, timeout=_IW_TIMEOUT_S,
         )
     except FileNotFoundError:
         logger.warning(
@@ -221,6 +227,7 @@ def cmd_up(cfg: Config) -> None:
          "password", cfg.wifi_ap_psk,
          "con-name", cfg.wifi_ap_conn_name],
         timeout=cfg.wifi_ap_up_timeout,
+        sensitive=True,
     )
     if result.returncode != 0:
         logger.error("wifi-ap up: nmcli hotspot failed: %s", result.stderr.strip())

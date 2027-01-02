@@ -20,7 +20,7 @@ if str(_INSTALL_DIR) not in sys.path:
 
 logging.disable(logging.CRITICAL)
 
-from app.readers.config import Config               # noqa: E402
+from app.readers.config import Config, load as load_config  # noqa: E402
 from app.os.sensors.sdr import read_sdr_info        # noqa: E402
 from app.os.sensors.system import file_age_seconds, FILE_AGE_UNREADABLE  # noqa: E402
 from common.decoders import detector as _detector   # noqa: E402
@@ -61,7 +61,7 @@ def _fmt_firmware(raw: str) -> str:
 
 
 def main() -> None:
-    cfg  = Config.load()
+    cfg  = load_config()
     info = read_sdr_info(cfg.sdr_usb_id)
 
     print(f"\n{cfg.app_name} Radio  —  SDR Dongle\n")

@@ -213,9 +213,9 @@ _DEB_FILE="${_TMP_DIR}/welkin.deb"
 echo "welkin: downloading..."
 
 if command -v wget &>/dev/null; then
-    wget -q --show-progress -O "$_DEB_FILE" "$_DEB_URL"
+    wget -q --show-progress --timeout=60 -O "$_DEB_FILE" "$_DEB_URL"
 elif command -v curl &>/dev/null; then
-    curl -fL --progress-bar -o "$_DEB_FILE" "$_DEB_URL"
+    curl -fL --progress-bar --max-time 60 -o "$_DEB_FILE" "$_DEB_URL"
 else
     # Fallback: Python urllib (always available; no progress display)
     WELKIN_DEB_URL="$_DEB_URL" WELKIN_DEB_DEST="$_DEB_FILE" python3 -c "
@@ -223,7 +223,7 @@ import os, urllib.request
 url  = os.environ['WELKIN_DEB_URL']
 dest = os.environ['WELKIN_DEB_DEST']
 req  = urllib.request.Request(url, headers={'User-Agent': 'welkin-upgrade/1'})
-with urllib.request.urlopen(req) as r, open(dest, 'wb') as f:
+with urllib.request.urlopen(req, timeout=60) as r, open(dest, 'wb') as f:
     while chunk := r.read(65536):
         f.write(chunk)
 "

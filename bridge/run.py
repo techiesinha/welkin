@@ -16,7 +16,7 @@ _WELKIN_DIR = _BRIDGE_DIR.parent
 _CFG        = _WELKIN_DIR / "common" / "decoders" / "decoder-config.json"
 
 try:
-    active = json.loads(_CFG.read_text())["active_decoder_type"]
+    active = json.loads(_CFG.read_text(encoding="utf-8"))["active_decoder_type"]
 except Exception as exc:
     sys.exit(f"welkin-bridge: cannot read active bridge from {_CFG}: {exc}")
 
@@ -28,7 +28,7 @@ for _d in _BRIDGE_DIR.iterdir():
     if not _bcfg.exists():
         continue
     try:
-        if json.loads(_bcfg.read_text()).get("name") == active:
+        if json.loads(_bcfg.read_text(encoding="utf-8")).get("name") == active:
             script = _d / "bridge.py"
             break
     except Exception:

@@ -20,7 +20,7 @@ if str(_INSTALL_DIR) not in sys.path:
 
 logging.disable(logging.CRITICAL)
 
-from app.readers.config import Config           # noqa: E402
+from app.readers.config import Config, load as load_config  # noqa: E402
 from app.os.sensors import read_gps_data        # noqa: E402
 from common.locale.locale_en import (           # noqa: E402
     GPS_FIX_LABELS,
@@ -76,7 +76,7 @@ def _row(label: str, value: str) -> str:
 
 
 def main() -> None:
-    cfg  = Config.load()
+    cfg  = load_config()
     data = read_gps_data(cfg.gps_device)
 
     print(f"\n{cfg.app_name} GPS  —  {cfg.gps_device}\n")

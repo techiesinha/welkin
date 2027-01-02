@@ -23,7 +23,7 @@ if str(_INSTALL_DIR) not in sys.path:
 
 logging.disable(logging.CRITICAL)
 
-from app.readers.config import Config           # noqa: E402
+from app.readers.config import Config, load as load_config  # noqa: E402
 from app.readers import health as _health       # noqa: E402
 from app.os import sensors                      # noqa: E402
 from app import constants                       # noqa: E402
@@ -108,7 +108,7 @@ def _row(label: str, value: str) -> str:
 
 
 def main() -> None:
-    cfg  = Config.load()
+    cfg  = load_config()
     snap = _health.snapshot(cfg)
 
     millideg   = sensors.read_cpu_millidegrees()

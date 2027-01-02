@@ -62,7 +62,7 @@ __all__ = [
     "read_gps_data",
     "read_gps_fix",
     "read_network_interfaces",
-    "read_pan_ip",
+    "read_wifi_ap_ip",
     "check_internet_reachable",
     "read_mdns_name",
     "read_ble_connected_devices",

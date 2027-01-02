@@ -36,5 +36,5 @@ _LOGOUT_TIMEOUT=$(( _WIFI_DOWN_TIMEOUT + _WIFI_DOWN_OVERHEAD ))
     exit 0
 }
 
-timeout "$_LOGOUT_TIMEOUT" /usr/bin/python3 "${_WIFI_AP}" logout \
+timeout --kill-after=5 "$_LOGOUT_TIMEOUT" /usr/bin/python3 "${_WIFI_AP}" logout \
     || logger -t "welkin-teardown" -p user.err "wifi_ap.py logout failed or timed out — WiFi AP may still be active"

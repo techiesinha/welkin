@@ -109,7 +109,7 @@ def _read_cpu_temp() -> constants.CpuCode:
     if millideg is None:
         logger.warning("CPU temperature sensor unreadable — reporting %s (conservative failure direction triggers alert)", constants.CPU_CRITICAL)
         return constants.CPU_CRITICAL
-    return constants.cpu_code_for_temp(millideg // _MILLIDEGREES_PER_DEGREE)
+    return constants.cpu_code_for_temp(int(millideg / _MILLIDEGREES_PER_DEGREE))
 
 
 def _read_uptime() -> str:
