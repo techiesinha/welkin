@@ -17,7 +17,7 @@ Nothing reaches SSH without first triggering the WiFi AP over BLE.
 - Cuts WiFi client and Ethernet permanently at provisioning time (WiFi radio stays on for the AP)
 - Runs a BLE GATT server that acts as a simple switch
 - Writing `connect` to the WiFi characteristic brings up a WPA2 WiFi access point
-- Tears down the WiFi AP immediately on BLE disconnect or SSH logout
+- Tears down the WiFi AP on SSH logout (BLE disconnect does **not** tear it down — walk away and keep your session)
 - Returns a 20-byte health status string over BLE on demand (`data-pull`)
 - Manages the admin account via `welkin <command>`
 
@@ -196,7 +196,7 @@ sudo welkin clean install 1.2.0       # wipe configs, then install a specific ve
 
 You will be asked to type `YES` to confirm before anything is deleted.
 
-After a clean install, check your runtime configuration (`/opt/welkin/runtime/config.json`) -- values like `sdr_usb_id`, `gps_device`, and `wifi_ap_psk` are reset to defaults and may need to be updated for your hardware.
+After a clean install, check your runtime configuration (`/opt/welkin/runtime/runtime-config.json`) -- values like `hardware.sdr_usb_id`, `hardware.gps_device`, and `wifi.access_point.psk` are reset to defaults and may need to be updated for your hardware.
 
 ---
 
@@ -234,14 +234,28 @@ Shows the SDR dongle's USB hardware info (manufacturer, product name, serial num
 
 1. Open **nRF Connect** on your phone, connect to **WELKIN_XXXXX**, find the characteristic labelled **`WiFi AP: write connect to enable`**, and write `connect` (UTF-8). The Pi brings up its WiFi access point.
 
-2. Open phone **Settings → WiFi** and join **WELKIN_XXXXX**. The default password is `12345678` (change it after first login with `sudo nmcli connection modify welkin-ap wifi-sec.psk <new-password>`).
+2. Open phone **Settings → WiFi** and join **WELKIN_XXXXX**. The default password is `12345678` (change it after first login with `sudo welkin-wifi change password`).
 
 3. Read the WiFi AP characteristic -- it now shows `WiFi: <ip>`. Use that IP to SSH in:
    ```bash
    ssh <your-username>@<ip>
    ```
 
-4. Session ends on BLE disconnect or SSH `logout`. The WiFi AP is torn down automatically -- any connected clients lose the network.
+4. Session ends when you SSH `logout`. The WiFi AP is torn down automatically on logout. BLE disconnect does **not** tear it down -- you can walk away from BLE range and keep your SSH session open. Rejoin BLE to check the WiFi IP if needed.
+
+---
+
+## Managing WiFi AP
+
+```bash
+sudo welkin-wifi change password   # change the WiFi AP password (WPA2 PSK, min 8 chars)
+sudo welkin-wifi change ssid <name> # change the WiFi AP SSID (max 32 bytes)
+sudo welkin-wifi up                 # bring up the WiFi AP manually
+sudo welkin-wifi down               # tear down the WiFi AP manually
+     welkin-wifi status             # show current state and IP
+```
+
+Password and SSID changes take effect on the next `welkin-wifi up` or immediately if the AP is already active (the AP restarts automatically).
 
 ---
 
@@ -334,10 +348,10 @@ Go to **GitHub -> Actions -> Release -> Run workflow**, select the version bump 
 
 | What | Path |
 |---|---|
-| Runtime config | `/opt/welkin/runtime/config.json` |
-| Common config | `/opt/welkin/common/config.json` |
-| Bridge config | `/opt/welkin/bridge/adsb/config.json` |
-| Decoder config | `/opt/welkin/common/decoders/config.json` |
+| Runtime config | `/opt/welkin/runtime/runtime-config.json` |
+| Common config | `/opt/welkin/common/common-config.json` |
+| ADS-B bridge config | `/opt/welkin/bridge/adsb/adsb-config.json` |
+| Active decoder config | `/opt/welkin/common/decoders/decoder-config.json` |
 | Security log | `/var/log/welkin/runtime-security.log` |
 | Crash log | `/var/log/welkin/runtime-crash.log` |
 | Account audit log | `/var/log/welkin/setup-audit.log` |
