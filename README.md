@@ -398,21 +398,7 @@ Traffic is plain HTTP. The WiFi AP uses WPA2, which encrypts all wireless traffi
 
 ### Configuring decoder access
 
-The super admin edits `/opt/welkin/common/portal/access.json` over SSH to control who can see what. The portal reloads this file on every request — no restart needed.
-
-```json
-{
-  "roles": {
-    "admin":  ["adsb"],
-    "viewer": ["adsb"]
-  },
-  "users": {
-    "john": ["adsb"]
-  }
-}
-```
-
-Per-user entries override the role default for that user.
+The super admin edits a config file on the device over SSH to control which decoders each role and each individual account can see. The portal picks up changes immediately — no service restart needed.
 
 ---
 
