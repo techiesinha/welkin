@@ -1,0 +1,34 @@
+title = "Welkin — gitleaks secret scanning configuration"
+
+# Extend the gitleaks built-in ruleset.
+# The built-in rules cover: RSA/EC/DSA private keys, AWS/GCP/Azure credentials,
+# GitHub/GitLab tokens, JWT, Stripe/Twilio/SendGrid API keys, generic high-entropy
+# strings, database connection strings, and many more.
+[extend]
+useDefault = true
+
+# -----------------------------------------------------------------------
+# Project-specific allowlist — confirmed non-secrets only.
+# Add entries here only when gitleaks flags a value you have verified is
+# not a real secret (e.g. a placeholder, an example in documentation, or
+# a test fixture). Each entry requires a comment explaining why it is safe.
+# -----------------------------------------------------------------------
+[allowlist]
+description = "Confirmed non-secrets — false positive suppression"
+
+regexes = [
+    # Default WiFi AP PSK shipped in runtime-config.json.
+    # This is an obvious placeholder; operators replace it on first boot.
+    # A real operator-set PSK is never committed to the repo.
+    '''(?i)"psk"\s*:\s*"12345678"''',
+
+    # Example PSK value shown in README and setup documentation.
+    # Only appears in Markdown prose, never in executable config.
+    '''12345678''',
+]
+
+paths = [
+    # Markdown documentation — contains example values and command-line snippets
+    # that are illustrative, not operative.
+    '''(?i)^.*\.md$''',
+]

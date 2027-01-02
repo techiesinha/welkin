@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# hooks/pre-push — blocks pushes that contain secrets, keys, or credentials.
+#
+# Uses gitleaks (https://github.com/gitleaks/gitleaks).
+# Scans only the commits being pushed, not the full history.
+# Secrets are REDACTED in output so they are not echoed to the terminal.
+#
+# -----------------------------------------------------------------------
+# One-time developer setup (run once after cloning):
+#
+#   git config core.hooksPath hooks
+#
+# Install gitleaks:
+#   Linux/macOS : brew install gitleaks
+#   Windows     : winget install gitleaks  OR  choco install gitleaks
+#   Manual      : https://github.com/gitleaks/gitleaks/releases
+# -----------------------------------------------------------------------
+
+set -euo pipefail
+
+_ZERO="0000000000000000000000000000000000000000"
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "" >&2
+    echo "PUSH BLOCKED: gitleaks is not installed." >&2
+    echo "  Install it to enable secret scanning, then retry:" >&2
+    echo "    Linux/macOS : brew install gitleaks" >&2
+    echo "    Windows     : winget install gitleaks  OR  choco install gitleaks" >&2
+    echo "    Manual      : https://github.com/gitleaks/gitleaks/releases" >&2
+    echo "" >&2
+    exit 1
+fi
+
+_found_secrets=0
+
+while IFS=' ' read -r _local_ref _local_sha _remote_ref _remote_sha; do
+    # Deleted branch push — nothing to scan.
+    [[ "$_local_sha" == "$_ZERO" ]] && continue
+
+    if [[ "$_remote_sha" == "$_ZERO" ]]; then
+        # New branch — scan all commits reachable from the tip.
+        _log_opts="$_local_sha"
+    else
+        # Existing branch — scan only the commits not yet on the remote.
+        _log_opts="${_remote_sha}..${_local_sha}"
+    fi
+
+    if ! gitleaks detect \
+            --source=. \
+            --log-opts="$_log_opts" \
+            --no-banner \
+            --redact \
+            --config=.gitleaks.toml \
+            2>&1; then
+        _found_secrets=1
+    fi
+done
+
+if [[ "$_found_secrets" -ne 0 ]]; then
+    echo "" >&2
+    echo "PUSH BLOCKED: gitleaks found potential secrets in the commits above." >&2
+    echo "" >&2
+    echo "  1. Remove the secret from the file." >&2
+    echo "  2. Rewrite the commit:  git rebase -i <parent-sha>" >&2
+    echo "  3. Force-push after cleanup:  git push --force-with-lease" >&2
+    echo "" >&2
+    echo "  If this is a confirmed false positive, add an allowlist entry" >&2
+    echo "  to .gitleaks.toml and commit that change first." >&2
+    echo "" >&2
+    exit 1
+fi

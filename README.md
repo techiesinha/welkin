@@ -426,6 +426,42 @@ Per-user entries override the role default for that user.
 
 ---
 
+## Developer setup
+
+Run these once after cloning, before making any commits.
+
+### Secret scanning hook
+
+A `pre-push` git hook blocks any push that contains passwords, private keys, API keys, or other credentials. It uses [gitleaks](https://github.com/gitleaks/gitleaks).
+
+**1. Install gitleaks** on your development machine:
+
+```bash
+# macOS / Linux
+brew install gitleaks
+
+# Windows (pick one)
+winget install gitleaks
+choco install gitleaks
+
+# Manual — download the binary for your platform:
+# https://github.com/gitleaks/gitleaks/releases
+```
+
+**2. Activate the hook** (one command, once per clone):
+
+```bash
+git config core.hooksPath hooks
+```
+
+That's it. Every subsequent `git push` automatically scans the commits being pushed. If a secret is found, the push is blocked with a clear message. Secrets are **redacted** in the output so they are not echoed to the terminal.
+
+**If a detection is a false positive** — verify it is not a real secret, then add an allowlist entry to `.gitleaks.toml` with a comment explaining why, and commit that change first.
+
+**If gitleaks is not installed**, the push is also blocked — the hook cannot confirm the commits are clean without the scanner.
+
+---
+
 ## Releasing a new version
 
 Go to **GitHub -> Actions -> Release -> Run workflow**, select the version bump type, enter release notes, and click **Run workflow**. GitHub builds the `.deb` and publishes the release automatically.
