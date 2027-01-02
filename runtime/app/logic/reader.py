@@ -16,8 +16,8 @@ Packet layout (all positions fixed, 1-indexed):
   9       space
   10-12   uptime      e.g. '36h' (always 3 chars)
   13      space
-  14      under-voltage  'V' none / 'v' active or this-boot / '?' unavailable
-  15-20   reserved    spaces
+  14-15   under-voltage  'NV' normal / 'LV' low (active or this-boot) / 'NA' unavailable
+  16-20   reserved    spaces
 
 Bytes 14-20 are held as space-padded reserved bytes. The BLE beacon is
 readable by any device without authentication — no usage or operational data
@@ -40,11 +40,11 @@ from app.readers import health
 
 logger = logging.getLogger(__name__)
 
-# Bytes 15-20: reserved space. The BLE data-pull characteristic is unauthenticated —
+# Bytes 16-20: reserved space. The BLE data-pull characteristic is unauthenticated —
 # any scanner can read it. Usage data (client counts, storage, device identities)
 # must not appear here.
-_HEALTH_BYTES: int   = 14   # bytes 1-14, including under-voltage at byte 14
-_RESERVED_BYTES: int = PACKET_LENGTH - _HEALTH_BYTES   # 6 bytes (positions 15-20)
+_HEALTH_BYTES: int   = 15   # bytes 1-15, including 2-char under-voltage at bytes 14-15
+_RESERVED_BYTES: int = PACKET_LENGTH - _HEALTH_BYTES   # 5 bytes (positions 16-20)
 _RESERVED_PAD: str   = PACKET_FIELD_SEP * _RESERVED_BYTES
 
 _last_snapshot: health.HealthSnapshot | None = None
@@ -107,8 +107,8 @@ def read(cfg: Config) -> bytes:
         f"{h.battery}{PACKET_FIELD_SEP}"                               # bytes 6-7
         f"{h.cpu}{PACKET_FIELD_SEP}"                                   # bytes 8-9
         f"{h.uptime}{PACKET_FIELD_SEP}"                               # bytes 10-13
-        f"{h.uvolt}"                                                   # byte 14
-        f"{_RESERVED_PAD}"                                             # bytes 15-20
+        f"{h.uvolt}"                                                   # bytes 14-15
+        f"{_RESERVED_PAD}"                                             # bytes 16-20
     )
 
     packet = packet_str.encode(TEXT_ENCODING)

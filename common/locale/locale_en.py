@@ -25,7 +25,7 @@ from typing import Dict, Final, List, Tuple
 # the standard 0x2901 User Description descriptor on each characteristic.
 # ---------------------------------------------------------------------------
 
-CHAR_STATION_STATUS: Final[str] = "Station Status: read [!]RSG bat cpu uptime uvolt"
+CHAR_STATION_STATUS: Final[str] = "Station Status: read [!]RSG bat cpu uptime NV/LV"
 CHAR_WIFI_CONTROL:   Final[str] = "WiFi AP: write connect to enable"
 
 # ---------------------------------------------------------------------------
