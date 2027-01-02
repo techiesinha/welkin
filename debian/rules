@@ -15,9 +15,9 @@ override_dh_auto_install:
 override_dh_install:
 	# --- Executables (/usr/bin) ---
 	install -d $(PKG)/usr/bin
-	install -m 0755 welkin         $(PKG)/usr/bin/welkin
-	install -m 0755 welkin-bridge  $(PKG)/usr/bin/welkin-bridge
-	install -m 0755 welkin-wifi    $(PKG)/usr/bin/welkin-wifi
+	install -m 0755 bin/welkin         $(PKG)/usr/bin/welkin
+	install -m 0755 bin/welkin-bridge  $(PKG)/usr/bin/welkin-bridge
+	install -m 0755 bin/welkin-wifi    $(PKG)/usr/bin/welkin-wifi
 
 	# --- common ---
 	install -d $(PKG)/opt/welkin/common
@@ -54,7 +54,8 @@ override_dh_install:
 	install -m 0755 runtime/app/service/ble-gatt-service.py  $(PKG)/opt/welkin/runtime/app/service/
 	install -d $(PKG)/opt/welkin/runtime/app/os
 	install -m 0644 runtime/app/os/__init__.py  $(PKG)/opt/welkin/runtime/app/os/
-	install -m 0755 runtime/app/os/wifi_ap.py  $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0755 runtime/app/os/wifi_ap.py         $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0755 runtime/app/os/ap_idle_monitor.py $(PKG)/opt/welkin/runtime/app/os/
 	install -d $(PKG)/opt/welkin/runtime/app/os/sensors
 	install -m 0644 runtime/app/os/sensors/__init__.py  $(PKG)/opt/welkin/runtime/app/os/sensors/
 	install -m 0644 runtime/app/os/sensors/cpu.py       $(PKG)/opt/welkin/runtime/app/os/sensors/
@@ -64,8 +65,7 @@ override_dh_install:
 	install -m 0644 runtime/app/os/sensors/services.py  $(PKG)/opt/welkin/runtime/app/os/sensors/
 	install -m 0644 runtime/app/os/sensors/system.py    $(PKG)/opt/welkin/runtime/app/os/sensors/
 	install -d $(PKG)/opt/welkin/runtime/app/security
-	install -m 0644 runtime/app/security/__init__.py          $(PKG)/opt/welkin/runtime/app/security/
-	install -m 0750 runtime/app/security/session-teardown.sh  $(PKG)/opt/welkin/runtime/app/security/
+	install -m 0644 runtime/app/security/__init__.py  $(PKG)/opt/welkin/runtime/app/security/
 	install -d $(PKG)/opt/welkin/runtime/app/logic
 	install -m 0644 runtime/app/logic/__init__.py  $(PKG)/opt/welkin/runtime/app/logic/
 	install -m 0644 runtime/app/logic/reader.py    $(PKG)/opt/welkin/runtime/app/logic/
