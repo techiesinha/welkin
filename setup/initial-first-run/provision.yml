@@ -361,22 +361,19 @@
         mode: "0640"
         directory_mode: "0750"
 
-    # session-teardown.sh is called directly by PAM as root (pam_exec.so without
-    # seteuid) and must be executable. All other runtime files are data/modules
-    # that Python reads - they need no execute bit.
-    - name: Make session-teardown.sh executable by root
-      ansible.builtin.file:
-        path: "{{ install_dir }}/runtime/app/security/session-teardown.sh"
-        owner: root
-        group: root
-        mode: "0750"
-
-    # wifi_ap.py is invoked via sudo using its shebang - the kernel requires at
-    # least one execute bit to honour the shebang line. Without it, sudo returns
-    # ENOEXEC and every wifi-up and logout call fails.
+    # wifi_ap.py and ap_idle_monitor.py are invoked via sudo using their shebangs
+    # - the kernel requires at least one execute bit to honour the shebang line.
+    # Without it, sudo returns ENOEXEC and every wifi-up and logout call fails.
     - name: Make wifi_ap.py executable by root
       ansible.builtin.file:
         path: "{{ install_dir }}/runtime/app/os/wifi_ap.py"
+        owner: root
+        group: "{{ ble_service_user }}"
+        mode: "0750"
+
+    - name: Make ap_idle_monitor.py executable by root
+      ansible.builtin.file:
+        path: "{{ install_dir }}/runtime/app/os/ap_idle_monitor.py"
         owner: root
         group: "{{ ble_service_user }}"
         mode: "0750"
@@ -510,18 +507,6 @@
           value: "hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com"
         - key: "KexAlgorithms"
           value: "curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp521,ecdh-sha2-nistp384"
-      notify: reload sshd
-
-    # Tear down the WiFi AP on SSH logout. pam_exec.so fires
-    # session-teardown.sh when PAM closes the SSH session - whether the
-    # user typed 'logout' or the connection dropped. Runs as root
-    # (sshd's parent process, which calls pam_close_session, is root).
-    - name: Wire session-teardown.sh into PAM sshd session close
-      ansible.builtin.lineinfile:
-        path: /etc/pam.d/sshd
-        regexp: "pam_exec.*session-teardown"
-        line: "session optional pam_exec.so {{ install_dir }}/runtime/app/security/session-teardown.sh"
-        state: present
       notify: reload sshd
 
     - name: Kill all user session processes on logout or disconnect

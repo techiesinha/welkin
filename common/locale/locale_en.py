@@ -43,8 +43,9 @@ CHAR_WIFI_STATUS_UP: Final[str] = "WiFi: {ip}"       # WiFi AP active, IP shown
 # Shown to the operator when the script is called with wrong arguments.
 # ---------------------------------------------------------------------------
 
-WIFI_AP_USAGE:        Final[str] = "usage: {up|logout}"
-WIFI_AP_USAGE_LOGOUT: Final[str] = "usage: logout"
+WIFI_AP_USAGE:           Final[str] = "usage: {up|logout|set-power <dBm>}"
+WIFI_AP_USAGE_LOGOUT:    Final[str] = "usage: logout"
+WIFI_AP_USAGE_SET_POWER: Final[str] = "usage: set-power <dBm>"
 
 # ---------------------------------------------------------------------------
 # Error messages

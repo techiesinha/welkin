@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """
-wifi_ap.py — WiFi access point lifecycle manager (up / logout).
+wifi_ap.py — WiFi access point lifecycle manager (up / logout / set-power).
 
 Sudoers-restricted entry point that brings up and tears down the device's
 WiFi AP using nmcli. The SSID is derived from the hardware serial number
@@ -8,20 +8,26 @@ WiFi AP using nmcli. The SSID is derived from the hardware serial number
 sees the same name in both the BLE scan list and the WiFi network list.
 
 After the AP is brought up, TX power is set via iw to the value in
-wifi.access_point.tx_power_dbm (runtime/runtime-config.json). If the regulatory
-domain caps the value lower, iw applies the cap silently — the AP stays up.
+wifi.access_point.tx_power_dbm (runtime/runtime-config.json) and the
+no-clients idle monitor is started as a transient systemd unit. If the
+regulatory domain caps the TX power lower, iw applies the cap silently —
+the AP stays up.
+
+On logout, the idle monitor is stopped and welkin-web is restarted to
+invalidate all active web sessions (Flask secret key is regenerated on
+restart, making existing signed cookies invalid).
 
 Called by:
-  up     — ble-gatt-service.py (on BLE "connect" write)
-           welkin-wifi up
-  logout — session-teardown.sh (PAM close on SSH logout)
-           welkin-wifi down
+  up        — ble-gatt-service.py (on BLE "connect" write); welkin-wifi up
+  logout    — welkin-wifi down; ap_idle_monitor.py (idle shutdown)
+  set-power — welkin-wifi set power <dBm>
 
 Makes no authentication decision of its own (Rule 2).
 
 Usage (must run as root):
   python3 wifi_ap.py up
   python3 wifi_ap.py logout
+  python3 wifi_ap.py set-power <dBm>
 """
 
 from __future__ import annotations
@@ -43,11 +49,12 @@ sys.path.insert(0, str(_runtime_root.parent))
 from app.readers.config import Config, load as load_config   # noqa: E402
 from app.constants import (                                    # noqa: E402
     TEXT_ENCODING,
-    WIFI_AP_CMD_UP, WIFI_AP_CMD_LOGOUT,
+    WIFI_AP_CMD_UP, WIFI_AP_CMD_LOGOUT, WIFI_AP_CMD_SET_POWER,
+    WIFI_TX_POWER_MIN_DBM, WIFI_TX_POWER_MAX_DBM,
     HASH_ROUNDS, SUFFIX_LENGTH,
 )
 from common.locale.locale_en import (                          # noqa: E402
-    WIFI_AP_USAGE, WIFI_AP_USAGE_LOGOUT,
+    WIFI_AP_USAGE, WIFI_AP_USAGE_LOGOUT, WIFI_AP_USAGE_SET_POWER,
     ERR_ROOT_REQUIRED,
 )
 
@@ -60,6 +67,15 @@ _DNS_PORT:         int = 53   # UDP/TCP — devices resolve hostnames via dnsmas
 
 # Conversion factor: iw uses milli-dBm (mBm); config stores dBm.
 _DBM_TO_MBM: int = 100
+
+# DHCP lease time for clients connected to the WiFi AP.
+_DHCP_LEASE_SECS: int = 86400  # 24 hours
+
+# Transient systemd unit name for the no-clients idle monitor.
+_AP_IDLE_MONITOR_UNIT: str = "welkin-ap-monitor"
+_AP_IDLE_MONITOR_PATH: Path = Path(__file__).resolve().parent / "ap_idle_monitor.py"
+
+_SYSTEMD_TIMEOUT_S: int = 5
 
 logger = logging.getLogger("welkin.wifi_ap")
 
@@ -215,6 +231,53 @@ def _connection_active(conn_name: str) -> bool:
 # Subcommand implementations
 # ---------------------------------------------------------------------------
 
+def _set_dhcp_lease(cfg: Config) -> None:
+    """Set the DHCP lease time on the AP connection profile."""
+    result = _nmcli(
+        ["connection", "modify", cfg.wifi_ap_conn_name,
+         "ipv4.dhcp-lease-time", str(_DHCP_LEASE_SECS)],
+        timeout=5,
+        ignore_errors=True,
+    )
+    if result.returncode != 0:
+        logger.warning("wifi-ap up: could not set DHCP lease time — clients may use default lease")
+    else:
+        logger.info("wifi-ap up: DHCP lease time set to %d s", _DHCP_LEASE_SECS)
+
+
+def _start_idle_monitor(cfg: Config) -> None:
+    """Start the no-clients idle monitor as a transient systemd unit."""
+    try:
+        result = subprocess.run(
+            ["systemd-run",
+             "--unit", _AP_IDLE_MONITOR_UNIT,
+             "--description", "Welkin AP idle monitor",
+             "/usr/bin/python3", str(_AP_IDLE_MONITOR_PATH)],
+            capture_output=True, text=True, timeout=_SYSTEMD_TIMEOUT_S,
+        )
+    except FileNotFoundError:
+        logger.warning("wifi-ap up: systemd-run not found — idle monitor not started")
+        return
+    if result.returncode != 0:
+        logger.warning(
+            "wifi-ap up: idle monitor start failed (rc=%d): %s",
+            result.returncode, result.stderr.strip(),
+        )
+    else:
+        logger.info("wifi-ap up: idle monitor started (unit=%s)", _AP_IDLE_MONITOR_UNIT)
+
+
+def _stop_idle_monitor() -> None:
+    """Stop the idle monitor unit if it is running."""
+    try:
+        subprocess.run(
+            ["systemctl", "stop", _AP_IDLE_MONITOR_UNIT],
+            capture_output=True, timeout=_SYSTEMD_TIMEOUT_S,
+        )
+    except Exception:
+        pass  # not running or systemctl unavailable — ignore
+
+
 def cmd_up(cfg: Config) -> None:
     """Bring up the WiFi AP. Idempotent: activates existing profile if present."""
     ssid = _derive_ssid(cfg.app_name)
@@ -230,8 +293,10 @@ def cmd_up(cfg: Config) -> None:
         )
         if result.returncode == 0:
             logger.info("wifi-ap up: activated existing profile '%s' (ssid=%s)", cfg.wifi_ap_conn_name, ssid)
+            _set_dhcp_lease(cfg)
             _iptables_open(cfg)
             _set_tx_power(cfg)
+            _start_idle_monitor(cfg)
             return
         logger.warning("wifi-ap up: existing profile failed to activate, recreating")
 
@@ -249,12 +314,15 @@ def cmd_up(cfg: Config) -> None:
         sys.exit(1)
 
     logger.info("wifi-ap up: hotspot created (ssid=%s)", ssid)
+    _set_dhcp_lease(cfg)
     _iptables_open(cfg)
     _set_tx_power(cfg)
+    _start_idle_monitor(cfg)
 
 
 def cmd_logout(cfg: Config) -> None:
-    """Tear down the WiFi AP. Idempotent: succeeds even if already down."""
+    """Tear down the WiFi AP and clear web sessions. Idempotent."""
+    _stop_idle_monitor()
     _iptables_close(cfg)
     result = _nmcli(
         ["connection", "down", cfg.wifi_ap_conn_name],
@@ -265,6 +333,55 @@ def cmd_logout(cfg: Config) -> None:
         logger.info("wifi-ap logout: hotspot down")
     else:
         logger.debug("wifi-ap logout: connection already inactive or not found")
+
+    # Restart welkin-web so its secret key is regenerated, invalidating all
+    # active session cookies. Failures are non-fatal — AP is already down.
+    try:
+        restart_result = subprocess.run(
+            ["systemctl", "restart", cfg.web_service],
+            capture_output=True, text=True, timeout=_SYSTEMD_TIMEOUT_S,
+        )
+        if restart_result.returncode != 0:
+            logger.warning(
+                "wifi-ap logout: could not restart %s (rc=%d): %s",
+                cfg.web_service, restart_result.returncode, restart_result.stderr.strip(),
+            )
+        else:
+            logger.info("wifi-ap logout: restarted %s — web sessions cleared", cfg.web_service)
+    except Exception as exc:
+        logger.warning("wifi-ap logout: could not restart %s: %s", cfg.web_service, exc)
+
+
+def cmd_set_power(cfg: Config, dbm_str: str) -> None:
+    """Set WiFi TX power, clamping to [WIFI_TX_POWER_MIN_DBM, WIFI_TX_POWER_MAX_DBM]."""
+    try:
+        dbm = int(dbm_str)
+    except ValueError:
+        _die(WIFI_AP_USAGE_SET_POWER)
+
+    if dbm < WIFI_TX_POWER_MIN_DBM:
+        dbm = WIFI_TX_POWER_MIN_DBM
+        logger.info("set-power: clamped to minimum %d dBm", dbm)
+    elif dbm > WIFI_TX_POWER_MAX_DBM:
+        dbm = WIFI_TX_POWER_MAX_DBM
+        logger.info("set-power: clamped to maximum %d dBm", dbm)
+
+    mbm = dbm * _DBM_TO_MBM
+    try:
+        result = subprocess.run(
+            ["iw", "dev", cfg.wifi_ap_interface, "set", "txpower", "fixed", str(mbm)],
+            capture_output=True, text=True, timeout=_IW_TIMEOUT_S,
+        )
+    except FileNotFoundError:
+        _die("iw not found — install the iw package")
+    if result.returncode != 0:
+        logger.warning(
+            "set-power: iw failed (rc=%d): %s — regulatory cap may be lower than %d dBm",
+            result.returncode, result.stderr.strip(), dbm,
+        )
+        _die(f"set-power: failed — {result.stderr.strip()}")
+    logger.info("set-power: TX power set to %d dBm (%d mBm) on %s", dbm, mbm, cfg.wifi_ap_interface)
+    print(f"TX power set to {dbm} dBm on {cfg.wifi_ap_interface}")
 
 
 # ---------------------------------------------------------------------------
@@ -295,6 +412,11 @@ def main() -> None:
         if len(args) != 1:
             _die(WIFI_AP_USAGE_LOGOUT)
         cmd_logout(cfg)
+
+    elif cmd == WIFI_AP_CMD_SET_POWER:
+        if len(args) != 2:
+            _die(WIFI_AP_USAGE_SET_POWER)
+        cmd_set_power(cfg, args[1])
 
     else:
         _die(WIFI_AP_USAGE)

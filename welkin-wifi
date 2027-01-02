@@ -7,12 +7,13 @@
 # never stores, echoes, or validates the password value itself (Rule 2).
 #
 # Usage:
-#   sudo welkin-wifi change password   — change the WiFi AP PSK via nmcli
+#   sudo welkin-wifi change password    — change the WiFi AP PSK via nmcli
 #   sudo welkin-wifi change ssid <name> — change the WiFi AP SSID
-#   sudo welkin-wifi up                — bring up the WiFi AP
-#   sudo welkin-wifi down              — tear down the WiFi AP
-#        welkin-wifi status            — show current WiFi AP state (no sudo)
-#        welkin-wifi --version         — print version and exit
+#   sudo welkin-wifi up                 — bring up the WiFi AP
+#   sudo welkin-wifi down               — tear down the WiFi AP
+#   sudo welkin-wifi set power <dBm>    — set TX power (1–30 dBm, clamped)
+#        welkin-wifi status             — show current WiFi AP state (no sudo)
+#        welkin-wifi --version          — print version and exit
 
 set -euo pipefail
 export LC_ALL=C.UTF-8
@@ -46,6 +47,17 @@ _require_root() {
         echo "welkin-wifi: this command requires sudo" >&2
         exit 1
     fi
+}
+
+_print_power_reference() {
+    echo ""
+    echo "TX power reference (dBm):"
+    echo "   1 dBm  (  1 mW) — minimum; reaches a few metres"
+    echo "  10 dBm  ( 10 mW) — low power; typical indoor room ~15 m"
+    echo "  15 dBm  ( 32 mW) — medium; comfortable indoor coverage ~25 m"
+    echo "  20 dBm  (100 mW) — standard; full room or short outdoor ~50 m  [hardware default]"
+    echo "  30 dBm  (  1 W)  — maximum allowed; hardware and regulatory cap applies"
+    echo "  Range: 1–30 dBm. Values outside this range are clamped to the nearest limit."
 }
 
 _conn_exists() {
@@ -129,6 +141,27 @@ case "${1:-}" in
         python3 "${_WIFI_AP_SCRIPT}" logout
         ;;
 
+    set)
+        _require_root
+        case "${2:-}" in
+            power)
+                _val="${3:-}"
+                if [[ -z "${_val}" ]]; then
+                    echo "welkin-wifi set power: dBm value required" >&2
+                    _print_power_reference
+                    exit 1
+                fi
+                python3 "${_WIFI_AP_SCRIPT}" set-power "${_val}"
+                _print_power_reference
+                ;;
+            *)
+                echo "welkin-wifi set: unknown property '${2:-}'" >&2
+                echo "  welkin-wifi set power <dBm>" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+
     status)
         if _ap_is_active 2>/dev/null; then
             _ip="$(ip -4 addr show "${_INTERFACE}" 2>/dev/null \
@@ -149,9 +182,10 @@ case "${1:-}" in
         echo "  change ssid <name>     Change the WiFi AP SSID (max 32 bytes)"
         echo "  up                     Bring up the WiFi AP"
         echo "  down                   Tear down the WiFi AP"
+        echo "  set power <dBm>        Set WiFi TX power (1–30 dBm, clamped)"
         echo "  status                 Show current WiFi AP state"
         echo ""
-        echo "change, up, and down require sudo."
+        echo "change, up, down, and set require sudo."
         exit 0
         ;;
 

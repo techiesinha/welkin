@@ -393,8 +393,19 @@ if len(PACKET_ERROR) != PACKET_LENGTH:
 # rather than silently mismatch at runtime.
 # ---------------------------------------------------------------------------
 
-WIFI_AP_CMD_UP:     Final[str] = "up"
-WIFI_AP_CMD_LOGOUT: Final[str] = "logout"
+WIFI_AP_CMD_UP:        Final[str] = "up"
+WIFI_AP_CMD_LOGOUT:    Final[str] = "logout"
+WIFI_AP_CMD_SET_POWER: Final[str] = "set-power"
+
+# TX power range in dBm. Values outside this range are clamped by wifi_ap.py.
+# Defined here (not in config.py) so wifi_ap.py and config.py share one source.
+#   1 dBm (  1 mW) — minimum; reaches a few metres
+#  10 dBm ( 10 mW) — low; typical indoor room ~15 m
+#  15 dBm ( 32 mW) — medium; comfortable indoor coverage ~25 m
+#  20 dBm (100 mW) — standard; full room or short outdoor ~50 m
+#  30 dBm (  1 W)  — maximum allowed; hardware and regulatory cap applies
+WIFI_TX_POWER_MIN_DBM: Final[int] =  1
+WIFI_TX_POWER_MAX_DBM: Final[int] = 30
 
 
 # ---------------------------------------------------------------------------

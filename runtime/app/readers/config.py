@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from app.constants import TEXT_ENCODING
+from app.constants import TEXT_ENCODING, WIFI_TX_POWER_MIN_DBM, WIFI_TX_POWER_MAX_DBM
 from common.constants import LOG_TIMESTAMP_FMT
 
 _CONFIG_FILE = Path(__file__).resolve().parents[2] / "runtime-config.json"
@@ -43,18 +43,21 @@ class Config(NamedTuple):
     wifi_ap_down_timeout:       int
     wifi_ap_max_clients:        int
     wifi_ap_auto_down_sec:      int
+    wifi_ap_idle_down_sec:      int
     web_inactivity_timeout_min: int
     log_timestamp_fmt:          str
 
 
 _USB_ID_RE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')  # VID:PID — 4 hex digits each
 
-_TX_POWER_MIN: int =  1   # dBm — prevents accidental 0 or negative values
-_TX_POWER_MAX: int = 30   # dBm — above regulatory max in most jurisdictions; iw will cap
+_TX_POWER_MIN: int = WIFI_TX_POWER_MIN_DBM
+_TX_POWER_MAX: int = WIFI_TX_POWER_MAX_DBM
 
-_BLE_CONNECTIONS_MAX:       int =   5   # operator policy maximum for simultaneous BLE connections
-_WIFI_CLIENTS_MAX:          int =   5   # operator policy maximum for simultaneous WiFi AP clients
-_WEB_INACTIVITY_TIMEOUT_MAX: int = 480  # minutes — 8 hours; beyond this is a misconfiguration
+_BLE_CONNECTIONS_MAX:        int =    5   # operator policy maximum for simultaneous BLE connections
+_WIFI_CLIENTS_MAX:           int =    5   # operator policy maximum for simultaneous WiFi AP clients
+_WEB_INACTIVITY_TIMEOUT_MAX: int =  480   # minutes — 8 hours; beyond this is a misconfiguration
+_WIFI_AP_IDLE_DOWN_MIN:      int =   30   # seconds — less than this is impractically noisy
+_WIFI_AP_IDLE_DOWN_MAX:      int = 3600   # seconds — 1 hour; beyond this defeats the purpose
 
 _PSK_MIN_LEN: int =  8  # WPA2 minimum
 _PSK_MAX_LEN: int = 24  # operator policy maximum (WPA2 allows up to 63; we cap shorter)
@@ -214,6 +217,7 @@ def load() -> Config:
         wifi_ap_down_timeout       = _require_positive_int(wifi_to,"down",              "wifi.timeouts.down"),
         wifi_ap_max_clients        = _require_int_range(wifi_ap,  "max_clients", 1, _WIFI_CLIENTS_MAX, "wifi.access_point.max_clients"),
         wifi_ap_auto_down_sec      = _require_positive_int(wifi_ap,"auto_down_sec",     "wifi.access_point.auto_down_sec"),
+        wifi_ap_idle_down_sec      = _require_int_range(wifi_ap, "idle_down_sec", _WIFI_AP_IDLE_DOWN_MIN, _WIFI_AP_IDLE_DOWN_MAX, "wifi.access_point.idle_down_sec"),
         web_inactivity_timeout_min = _require_int_range(web, "inactivity_timeout_min", 1, _WEB_INACTIVITY_TIMEOUT_MAX, "web.inactivity_timeout_min"),
         log_timestamp_fmt          = LOG_TIMESTAMP_FMT,
     )
