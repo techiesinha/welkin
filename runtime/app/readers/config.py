@@ -22,25 +22,29 @@ _CONFIG_FILE = Path(__file__).resolve().parents[2] / "runtime-config.json"
 
 
 class Config(NamedTuple):
-    app_name:               str
-    ble_service:            str
-    sdr_usb_id:             str
-    decoder_status_max_age: int
-    gps_device:             Path
-    status_file:            Path
-    security_log:           Path
-    crash_log:              Path
-    run_dir:                Path
-    max_ble_connections:    int
-    ssh_port:               int
-    decoder_web_port:       int
-    wifi_ap_interface:      str
-    wifi_ap_conn_name:      str
-    wifi_ap_psk:            str
-    wifi_ap_tx_power_dbm:   int
-    wifi_ap_up_timeout:     int
-    wifi_ap_down_timeout:   int
-    log_timestamp_fmt:      str
+    app_name:                   str
+    ble_service:                str
+    web_service:                str
+    sdr_usb_id:                 str
+    decoder_status_max_age:     int
+    gps_device:                 Path
+    status_file:                Path
+    security_log:               Path
+    crash_log:                  Path
+    run_dir:                    Path
+    max_ble_connections:        int
+    ssh_port:                   int
+    decoder_web_port:           int
+    wifi_ap_interface:          str
+    wifi_ap_conn_name:          str
+    wifi_ap_psk:                str
+    wifi_ap_tx_power_dbm:       int
+    wifi_ap_up_timeout:         int
+    wifi_ap_down_timeout:       int
+    wifi_ap_max_clients:        int
+    wifi_ap_auto_down_sec:      int
+    web_inactivity_timeout_min: int
+    log_timestamp_fmt:          str
 
 
 _USB_ID_RE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')  # VID:PID — 4 hex digits each
@@ -48,7 +52,9 @@ _USB_ID_RE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')  # VID:PID — 4 hex
 _TX_POWER_MIN: int =  1   # dBm — prevents accidental 0 or negative values
 _TX_POWER_MAX: int = 30   # dBm — above regulatory max in most jurisdictions; iw will cap
 
-_BLE_CONNECTIONS_MAX: int = 5   # operator policy maximum for simultaneous BLE connections
+_BLE_CONNECTIONS_MAX:       int =   5   # operator policy maximum for simultaneous BLE connections
+_WIFI_CLIENTS_MAX:          int =   5   # operator policy maximum for simultaneous WiFi AP clients
+_WEB_INACTIVITY_TIMEOUT_MAX: int = 480  # minutes — 8 hours; beyond this is a misconfiguration
 
 _PSK_MIN_LEN: int =  8  # WPA2 minimum
 _PSK_MAX_LEN: int = 24  # operator policy maximum (WPA2 allows up to 63; we cap shorter)
@@ -184,25 +190,30 @@ def load() -> Config:
     log     = data.get("logging", {})
     paths   = data.get("paths", {})
     dec     = data.get("decoder", {})
+    web     = data.get("web", {})
 
     return Config(
-        app_name               = _require_str(app,            "name",            "app.name"),
-        ble_service            = _require_str(svc,            "ble",             "services.ble"),
-        sdr_usb_id             = _require_usb_id(hw,          "sdr_usb_id",      "hardware.sdr_usb_id"),
-        decoder_status_max_age = _require_positive_int(dec,   "status_max_age",  "decoder.status_max_age"),
-        gps_device             = _require_abspath(hw,         "gps_device",      "hardware.gps_device"),
-        status_file            = _require_abspath(paths,      "status_file",     "paths.status_file"),
-        security_log           = _require_abspath(log,        "security_log",    "logging.security_log"),
-        crash_log              = _require_abspath(log,        "crash_log",       "logging.crash_log"),
-        run_dir                = _require_abspath(paths,      "run_dir",         "paths.run_dir"),
-        max_ble_connections    = _require_int_range(ble, "max_connections", 1, _BLE_CONNECTIONS_MAX, "ble.max_connections"),
-        ssh_port               = _require_port(ssh,           "port",            "ssh.port"),
-        decoder_web_port       = _require_port(net,           "decoder_web_port","network.decoder_web_port"),
-        wifi_ap_interface      = _require_str(wifi_ap,        "interface",       "wifi.access_point.interface"),
-        wifi_ap_conn_name      = _require_str(wifi_ap,        "conn_name",       "wifi.access_point.conn_name"),
-        wifi_ap_psk            = _require_psk(wifi_ap,         "psk",             "wifi.access_point.psk"),
-        wifi_ap_tx_power_dbm   = _require_tx_power(wifi_ap,  "tx_power_dbm",    "wifi.access_point.tx_power_dbm"),
-        wifi_ap_up_timeout     = _require_positive_int(wifi_to,"up",             "wifi.timeouts.up"),
-        wifi_ap_down_timeout   = _require_positive_int(wifi_to,"down",           "wifi.timeouts.down"),
-        log_timestamp_fmt      = LOG_TIMESTAMP_FMT,
+        app_name                   = _require_str(app,            "name",               "app.name"),
+        ble_service                = _require_str(svc,            "ble",                "services.ble"),
+        web_service                = _require_str(svc,            "web",                "services.web"),
+        sdr_usb_id                 = _require_usb_id(hw,          "sdr_usb_id",         "hardware.sdr_usb_id"),
+        decoder_status_max_age     = _require_positive_int(dec,   "status_max_age",     "decoder.status_max_age"),
+        gps_device                 = _require_abspath(hw,         "gps_device",         "hardware.gps_device"),
+        status_file                = _require_abspath(paths,      "status_file",        "paths.status_file"),
+        security_log               = _require_abspath(log,        "security_log",       "logging.security_log"),
+        crash_log                  = _require_abspath(log,        "crash_log",          "logging.crash_log"),
+        run_dir                    = _require_abspath(paths,      "run_dir",            "paths.run_dir"),
+        max_ble_connections        = _require_int_range(ble, "max_connections", 1, _BLE_CONNECTIONS_MAX, "ble.max_connections"),
+        ssh_port                   = _require_port(ssh,           "port",               "ssh.port"),
+        decoder_web_port           = _require_port(net,           "decoder_web_port",   "network.decoder_web_port"),
+        wifi_ap_interface          = _require_str(wifi_ap,        "interface",          "wifi.access_point.interface"),
+        wifi_ap_conn_name          = _require_str(wifi_ap,        "conn_name",          "wifi.access_point.conn_name"),
+        wifi_ap_psk                = _require_psk(wifi_ap,        "psk",                "wifi.access_point.psk"),
+        wifi_ap_tx_power_dbm       = _require_tx_power(wifi_ap,   "tx_power_dbm",       "wifi.access_point.tx_power_dbm"),
+        wifi_ap_up_timeout         = _require_positive_int(wifi_to,"up",                "wifi.timeouts.up"),
+        wifi_ap_down_timeout       = _require_positive_int(wifi_to,"down",              "wifi.timeouts.down"),
+        wifi_ap_max_clients        = _require_int_range(wifi_ap,  "max_clients", 1, _WIFI_CLIENTS_MAX, "wifi.access_point.max_clients"),
+        wifi_ap_auto_down_sec      = _require_positive_int(wifi_ap,"auto_down_sec",     "wifi.access_point.auto_down_sec"),
+        web_inactivity_timeout_min = _require_int_range(web, "inactivity_timeout_min", 1, _WEB_INACTIVITY_TIMEOUT_MAX, "web.inactivity_timeout_min"),
+        log_timestamp_fmt          = LOG_TIMESTAMP_FMT,
     )

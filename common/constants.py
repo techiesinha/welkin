@@ -17,6 +17,21 @@ _cfg = json.loads((Path(__file__).parent / "common-config.json").read_text(encod
 
 LOG_TIMESTAMP_FMT: str = _cfg["logging"]["timestamp_fmt"]
 
+# Authentication mode names — SSOT for all log entries and session markers.
+# Used by: runtime/app/web/app.py, runtime/app/service/ble-gatt-service.py
+AUTH_MODE_BLE: str = "ble"
+AUTH_MODE_SSH: str = "ssh"
+AUTH_MODE_WEB: str = "web"
+
+# Linux group names — SSOT for group-based access checks across all trees.
+# admin/viewer: BLE auth roles mapped to Linux groups.
+# sudo: identifies the super admin (created by Pi Imager, never changed by scripts).
+# welkin-ssh: all accounts permitted to reach SSH and the web portal.
+GROUP_ADMIN:      str = "admin"
+GROUP_VIEWER:     str = "viewer"
+GROUP_SUDO:       str = "sudo"
+GROUP_WELKIN_SSH: str = "welkin-ssh"
+
 # General text encoding: log files, config files, subprocess output, BLE packets.
 TEXT_ENCODING   = "utf-8"
 

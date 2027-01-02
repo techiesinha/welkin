@@ -15,3 +15,10 @@
 # bluezero has had breaking callback-signature changes between minor versions —
 # do not remove the upper bound.
 bluezero~=0.9.0
+
+# Web portal
+flask~=3.1
+flask-login~=0.6
+flask-wtf~=1.2
+gunicorn~=23.0
+python-pam~=2.0

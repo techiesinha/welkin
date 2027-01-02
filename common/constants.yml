@@ -13,6 +13,19 @@
 cmd_main:   "{{ app_name | lower }}"
 cmd_ble:    "{{ app_name | lower }}-ble"
 cmd_bridge: "{{ app_name | lower }}-bridge"
+cmd_web:    "{{ app_name | lower }}-web"
+
+# ----- service account names -----
+ble_service_user: "{{ cmd_main }}-blesvc"
+web_service_user: "{{ cmd_main }}-websvc"
+
+# ----- PAM service names (must match /etc/pam.d/<name>) -----
+ble_pam_service: "{{ cmd_ble }}"
+web_pam_service: "{{ cmd_web }}"
+
+# ----- nginx config names -----
+web_nginx_site:       "{{ cmd_web }}"
+web_nginx_rate_conf:  "{{ cmd_main }}-rate-limit"
 
 # ----- internal asset names -----
 logrotate_runtime_conf: "{{ cmd_main }}-runtime"

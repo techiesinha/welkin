@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Login — Welkin{% endblock %}
+{% block body %}
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="login-title">Welkin</div>
+    <div class="login-sub">Sign in with your Linux account</div>
+
+    {% if error %}
+    <div class="error-msg" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('login') }}" autocomplete="off" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="username">Username</label>
+      <input type="text" id="username" name="username"
+             autocomplete="off" autocapitalize="none" spellcheck="false"
+             maxlength="32" required>
+      <label for="password">Password</label>
+      <input type="password" id="password" name="password"
+             autocomplete="off" maxlength="64" required>
+      <button type="submit">Sign in</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

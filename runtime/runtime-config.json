@@ -3,7 +3,8 @@
         "name": "Welkin"
     },
     "services": {
-        "ble": "welkin-ble"
+        "ble": "welkin-ble",
+        "web": "welkin-web"
     },
     "hardware": {
         "sdr_usb_id": "0bda:2838",
@@ -17,12 +18,17 @@
             "interface": "wlan0",
             "conn_name": "welkin-ap",
             "psk": "12345678",
-            "tx_power_dbm": 20
+            "tx_power_dbm": 20,
+            "max_clients": 5,
+            "auto_down_sec": 86400
         },
         "timeouts": {
             "up": 30,
             "down": 10
         }
+    },
+    "web": {
+        "inactivity_timeout_min": 30
     },
     "ssh": {
         "port": 22

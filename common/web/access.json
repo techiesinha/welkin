@@ -1,0 +1,9 @@
+{
+    "_comment": "Decoder access control for the Welkin web portal. Edit via SSH.",
+    "_note": "Per-user entries override the role default for that user.",
+    "roles": {
+        "admin":  ["adsb"],
+        "viewer": ["adsb"]
+    },
+    "users": {}
+}

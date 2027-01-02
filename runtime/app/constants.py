@@ -395,3 +395,39 @@ if len(PACKET_ERROR) != PACKET_LENGTH:
 
 WIFI_AP_CMD_UP:     Final[str] = "up"
 WIFI_AP_CMD_LOGOUT: Final[str] = "logout"
+
+
+# ---------------------------------------------------------------------------
+# PAM service names — must match /etc/pam.d/<name> deployed by provision.yml.
+# Derived from app_name so a product rename propagates automatically.
+# ---------------------------------------------------------------------------
+
+def _read_app_name() -> str:
+    p = Path(__file__).resolve().parents[2] / "common" / "common-config.json"
+    try:
+        return _json.loads(p.read_text(encoding=TEXT_ENCODING))["app"]["name"].lower()
+    except Exception:
+        return "welkin"
+
+_APP_NAME_LOWER: Final[str] = _read_app_name()
+
+BLE_PAM_SERVICE: Final[str] = f"{_APP_NAME_LOWER}-ble"
+WEB_PAM_SERVICE: Final[str] = f"{_APP_NAME_LOWER}-web"
+
+
+# ---------------------------------------------------------------------------
+# Web portal — session and auth constants.
+# ---------------------------------------------------------------------------
+
+# Session cookie keys — short names reduce signed cookie size.
+WEB_SESSION_KEY_TAG:         Final[str] = "t"   # short correlation tag (8 hex chars)
+WEB_SESSION_KEY_ROLE:        Final[str] = "r"   # "admin" or "viewer"
+WEB_SESSION_KEY_LAST_ACTIVE: Final[str] = "la"  # Unix timestamp of last request
+
+# Auth result values used in security log entries.
+WEB_AUTH_SUCCESS: Final[str] = "success"
+WEB_AUTH_FAILURE: Final[str] = "failure"
+WEB_AUTH_LOGOUT:  Final[str] = "logout"
+WEB_AUTH_DENIED:  Final[str] = "denied"
+
+_SECONDS_PER_MINUTE: Final[int] = 60

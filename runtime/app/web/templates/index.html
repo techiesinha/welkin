@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Welkin{% endblock %}
+{% block body %}
+<header>
+  <span class="brand">WELKIN</span>
+  <span class="user-info">
+    <span>{{ username }}</span>
+    <span class="role-badge">{{ role }}</span>
+    <form class="logout-form" method="post" action="{{ url_for('logout') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="logout-btn" type="submit">Logout</button>
+    </form>
+  </span>
+</header>
+
+<main>
+  <h1>Active decoder</h1>
+
+  {% if error %}
+  <div class="error-msg" role="alert">{{ error }}</div>
+  {% endif %}
+
+  {% if decoder %}
+  <div class="card">
+    <div class="decoder-name">{{ decoder.name }}</div>
+    {% if decoder.running %}
+    <a class="decoder-link" href="{{ url_for('decoder_redirect', decoder_name=decoder.name) }}">
+      Open &rarr;
+    </a>
+    {% else %}
+    <div class="decoder-offline">Decoder not running</div>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="card">
+    <div class="no-access">No decoder available for your account.</div>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}

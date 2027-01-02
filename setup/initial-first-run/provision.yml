@@ -80,11 +80,15 @@
     # when the hostname set in /etc/hostname has no entry in /etc/hosts.
     # Pi Imager writes /etc/hostname but not the matching hosts entry.
     # ------------------------------------------------------------------
+    - name: Set device hostname
+      ansible.builtin.hostname:
+        name: "{{ cmd_main }}"
+
     - name: Ensure hostname resolves locally
       ansible.builtin.lineinfile:
         path: /etc/hosts
         regexp: '^127\.0\.1\.1\s'
-        line: "127.0.1.1 {{ ansible_hostname }}"
+        line: "127.0.1.1 {{ cmd_main }}"
         state: present
 
     # ------------------------------------------------------------------
@@ -110,6 +114,7 @@
           - iptables
           - netfilter-persistent
           - iptables-persistent
+          - nginx
         state: present
 
     # AutoEnable=true tells bluetoothd to power on the adapter automatically
@@ -174,6 +179,18 @@
         # access to manage adapters/GATT applications on Debian-derived
         # systems.
         groups: bluetooth
+        append: true
+
+    - name: Create the web service's unprivileged account
+      ansible.builtin.user:
+        name: "{{ web_service_user }}"
+        system: true
+        create_home: false
+        shell: /usr/sbin/nologin
+        # shadow: lets pam_unix read /etc/shadow directly — same reason as ble_service_user.
+        # ble_service_user group: both services write to the same runtime-security.log
+        #   (owned by ble_service_user group, mode 0660 so group members can write).
+        groups: "shadow,{{ ble_service_user }}"
         append: true
 
     - name: Ensure the bridge service group exists
@@ -262,7 +279,7 @@
         content: ""
         owner: "{{ ble_service_user }}"
         group: "{{ ble_service_user }}"
-        mode: "0640"
+        mode: "0660"
         force: false
       loop:
         - "{{ security_log }}"
@@ -777,6 +794,143 @@
         state: started
         daemon_reload: true
 
+    # ------------------------------------------------------------------
+    # Web service (Rule 13) — PAM-authenticated Flask portal, served by
+    # gunicorn behind nginx. Runs as welkin-websvc (shadow group member
+    # for PAM unix_chkpwd access — same pattern as welkin-blesvc).
+    # nginx is the TLS/rate-limit boundary; gunicorn binds loopback only.
+    # ------------------------------------------------------------------
+
+    - name: Enable and start nginx
+      ansible.builtin.systemd:
+        name: nginx
+        enabled: true
+        state: started
+
+    - name: Write PAM config for {{ web_pam_service }}
+      ansible.builtin.copy:
+        dest: "/etc/pam.d/{{ web_pam_service }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Welkin web portal PAM service — Rule 12.
+          # Lock after 3 failures in 300 s; unlock after 600 s (10 min).
+          # deny=3 is the system gate; nginx /login rate-limit is a second independent layer.
+          auth    required    pam_faillock.so preauth silent deny=3 fail_interval=300 unlock_time=600
+          auth    required    pam_unix.so
+          auth    required    pam_faillock.so authfail deny=3 fail_interval=300 unlock_time=600
+          account required    pam_unix.so
+          account required    pam_faillock.so
+
+    - name: Write nginx login rate-limit zone config
+      ansible.builtin.copy:
+        dest: "/etc/nginx/conf.d/{{ web_nginx_rate_conf }}.conf"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Welkin login rate limit — Rule 12.
+          # 5 r/m per IP = one attempt every 12 s; slows brute-force before pam_faillock triggers.
+          limit_req_zone $binary_remote_addr zone=welkin_login:1m rate=5r/m;
+      notify: reload nginx
+
+    - name: Write nginx site config for welkin-web
+      ansible.builtin.copy:
+        dest: "/etc/nginx/sites-available/{{ web_nginx_site }}"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          server {
+              listen 80 default_server;
+              server_name {{ cmd_main }}.local {{ cmd_main }};
+
+              location / {
+                  proxy_pass         http://127.0.0.1:{{ web_service_port }};
+                  proxy_set_header   Host             $host;
+                  proxy_set_header   X-Real-IP        $remote_addr;
+                  proxy_set_header   X-Forwarded-For  $proxy_add_x_forwarded_for;
+                  proxy_read_timeout 30;
+              }
+
+              # Rate-limited separately — slows credential stuffing before pam_faillock triggers.
+              location /login {
+                  limit_req          zone=welkin_login burst=3 nodelay;
+                  limit_req_status   429;
+                  proxy_pass         http://127.0.0.1:{{ web_service_port }};
+                  proxy_set_header   Host             $host;
+                  proxy_set_header   X-Real-IP        $remote_addr;
+                  proxy_set_header   X-Forwarded-For  $proxy_add_x_forwarded_for;
+                  proxy_read_timeout 30;
+              }
+          }
+      notify: reload nginx
+
+    - name: Enable welkin-web nginx site
+      ansible.builtin.file:
+        src: "/etc/nginx/sites-available/{{ web_nginx_site }}"
+        dest: "/etc/nginx/sites-enabled/{{ web_nginx_site }}"
+        state: link
+      notify: reload nginx
+
+    - name: Remove default nginx site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: reload nginx
+
+    - name: Install {{ cmd_web }} systemd unit
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ cmd_web }}.service"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description={{ app_name }} web service
+          After=network.target nginx.service
+
+          [Service]
+          Type=simple
+          User={{ web_service_user }}
+          Group={{ web_service_user }}
+          WorkingDirectory={{ install_dir }}/runtime
+          ExecStart=/usr/bin/gunicorn --bind 127.0.0.1:{{ web_service_port }} --workers 1 --threads 4 app.web.app:app
+          Restart=on-failure
+          RestartSec={{ ble_service_restart_sec }}
+          StartLimitIntervalSec=120
+          StartLimitBurst=5
+
+          PrivateTmp=true
+          ProtectSystem=strict
+          ReadWritePaths=/var/log/welkin
+          ProtectHome=true
+          NoNewPrivileges=true
+          ProtectKernelTunables=true
+          ProtectKernelModules=true
+          ProtectControlGroups=true
+          RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: reload systemd
+
+    - name: Install {{ cmd_web }} management command
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../script/welkin.sh"
+        dest: "/usr/local/bin/{{ cmd_web }}"
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Enable and start {{ cmd_web }} service
+      ansible.builtin.systemd:
+        name: "{{ cmd_web }}"
+        enabled: true
+        state: started
+        daemon_reload: true
+
   post_tasks:
     - name: Provisioning complete - one manual step remains
       tags: [account-setup]
@@ -814,4 +968,9 @@
     - name: reload systemd
       ansible.builtin.systemd:
         daemon_reload: true
+
+    - name: reload nginx
+      ansible.builtin.systemd:
+        name: nginx
+        state: reloaded
 
