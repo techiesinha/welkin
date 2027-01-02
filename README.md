@@ -19,8 +19,8 @@ Nothing reaches the network without first triggering the WiFi AP. If the AP is a
 - Runs a BLE GATT server that acts as a simple switch
 - Writing `connect` to the WiFi characteristic brings up a WPA2 WiFi access point
 - Serves a web portal at `http://welkin.local` — login with your Linux account, then click through to the active decoder's web interface
-- Tears down the WiFi AP on SSH logout (BLE disconnect does **not** tear it down — walk away and keep your session)
-- Auto-tears down the WiFi AP after a configurable idle period (default 24 hours, counted from first DHCP lease)
+- Tears down the WiFi AP automatically after a configurable idle period with no connected clients (default 5 minutes — BLE disconnect does **not** tear it down)
+- Hard-expires any remaining DHCP leases after 24 hours so forgotten connections do not hold resources indefinitely
 - Returns a 20-byte health status string over BLE on demand (`data-pull`)
 - Manages accounts via `welkin <command>` — one super admin, any number of read-only viewer accounts
 
@@ -155,15 +155,15 @@ In nRF Connect, each characteristic shows its label when you expand it -- look f
 
 | Label | What to do |
 |---|---|
-| `Station Status: read [!]RSG bat cpu uptime aircraft max_km` | Tap Read -- you should see a 20-character health string |
+| `Station Status: read [!]RSG bat cpu uptime NV/LV rst` | Tap Read -- you should see a 20-character health string |
 | `WiFi AP: write connect to enable` | Write `connect` to bring up the WiFi AP |
 
 While `welkin setup` is waiting at the verification prompt:
 
 1. Open **nRF Connect** > Scanner tab > start scanning > look for **WELKIN_XXXXX**
 2. Tap **Connect**
-3. Expand the custom GATT service > find the characteristic labelled **`Station Status: read [!]RSG bat cpu uptime aircraft max_km`**
-4. Tap Read (down arrow) -- you should see a 20-character string, e.g. `!RSg F N 03s 000 000`
+3. Expand the custom GATT service > find the characteristic labelled **`Station Status: read [!]RSG bat cpu uptime NV/LV rst`**
+4. Tap Read (down arrow) -- you should see a 20-character string, e.g. `!RSg ? N 03s NV 00  `
 5. Find the characteristic labelled **`WiFi AP: write connect to enable`**
 6. Tap Write (up arrow) > set the value type to **UTF-8** > enter `connect` > send
 7. Open phone Settings > WiFi > join **WELKIN_XXXXX** using the initial password `12345678`
@@ -277,9 +277,9 @@ If the AP is already up, skip straight to step 2.
    - **Admin** (`sudo` group): full shell and system commands.
    - **Viewers** (`welkin-ssh` group, no `sudo`): shell access for reading logs, running status commands. No system changes.
 
-5. Session ends when you type `logout`. The WiFi AP is torn down automatically after the last SSH session closes. BLE disconnect does **not** tear it down — you can walk away from BLE range and keep your session open.
+5. Session ends when you type `logout`. BLE disconnect does **not** tear down the WiFi AP — you can walk away from BLE range and keep your session open.
 
-> **Auto-timeout**: the WiFi AP also comes down automatically after `wifi.access_point.auto_down_sec` seconds (default 86400 = 24 h), counted from the moment the first device receives a DHCP lease. The timer resets if that device disconnects and reconnects.
+> **Idle shutdown**: the WiFi AP comes down automatically after `wifi.access_point.idle_down_sec` seconds (default 300 s = 5 min) of no connected clients. DHCP leases are hard-expired after 24 hours (`auto_down_sec`) so a forgotten device cannot hold the AP up indefinitely.
 
 ---
 
@@ -325,7 +325,7 @@ The super admin account cannot be removed or disabled via `welkin` — it was cr
 
 ## Bridge
 
-The bridge reads stats from an external data source and writes a 7-byte payload into the last bytes of the `data-pull` characteristic every 60 seconds. It runs as a background service, enabled by default. Only one bridge can be active at a time.
+The bridge reads stats from an external data source and writes a status file every 60 seconds. The web portal reads this file to display decoder data. It runs as a background service, enabled by default. Only one bridge can be active at a time.
 
 ```bash
 welkin-bridge list                     # list known decoder types; active one is marked
@@ -342,31 +342,29 @@ welkin status                          # overall view: BLE service, bridge, payl
 
 ## data-pull status string
 
-Every read returns 20 bytes. Examples:
+Every read returns 20 bytes of hardware health only. The characteristic is publicly readable (no pairing required) so it never carries usage or identity data.
+
+Examples:
 
 ```
- RSG F N 14h 142 287   all good
-!rsg 1 C 03s 000 000   radio down, software down, no GPS, battery critical, CPU critical
+ RSG ? N 14h NV 00     all good, no battery sensor, 0 restarts
+!rSG ? N 02m NV 00     SDR hardware dead, software still running
+!RSG ? H 14d LV 12     overheating, marginal power supply, decoder restarted 12 times
 ```
 
 A `!` in the first position means a fault. Read `RSG` to find which peripheral: uppercase = ok, lowercase = fault.
 
-| Field | What it shows |
-|---|---|
-| `R` / `r` | **Radio** -- SDR USB dongle detected by the OS. `r` = hardware missing or not recognised. |
-| `S` / `s` | **Software** -- decoder process running AND stats file written within the last 90 s. `s` = process dead or stats stale (decoder hung). |
-| `G` / `g` | **GPS** -- GPS module has a valid fix. `g` = no fix (just started, obstructed sky, or module fault). |
-| Battery | `0`-`9` (% decile), `F` full, `?` no sensor |
-| CPU temp | `L` below 0 C / `N` 0-74 C normal / `H` 75-79 C high / `C` 80 C or above critical |
-| Uptime | 3 chars: `36h`, `04d`, `02W`, etc. |
-| Last 7 bytes | Bridge payload -- format depends on the active bridge |
-
-**ADS-B bridge payload** (`NNN NNN`): two numbers, refreshed every 60 seconds.
-- Left `NNN` -- aircraft count, zero-padded to 3 digits. `142` = 142 aircraft tracked.
-- Right `NNN` -- max detection range in **km**, zero-padded to 3 digits. `287` = 287 km.
-- `000 000` -- no ADS-B decoder running, or no data yet.
-
-Both numbers reflect the past 60 minutes by default (configured by `aircraft_field` and `distance_field` in `common/decoders/adsb/*.json`).
+| Field | Position | What it shows |
+|---|---|---|
+| Alert | byte 1 | `!` any fault / ` ` all normal |
+| `R` / `r` | byte 2 | **Radio** -- SDR USB dongle detected. `r` = hardware missing or not recognised. |
+| `S` / `s` | byte 3 | **Software** -- decoder running AND stats file fresh (< 90 s). `s` = crashed or hung. |
+| `G` / `g` | byte 4 | **GPS** -- valid fix. `g` = no fix (starting up, obstructed sky, or module fault). |
+| Battery | byte 6 | `0`-`9` (% decile), `F` full, `?` no sensor fitted |
+| CPU temp | byte 8 | `L` below 0 C / `N` 0-74 C normal / `H` 75-79 C high / `C` ≥80 C critical |
+| Uptime | bytes 10-12 | 3 chars: `36h`, `04d`, `02W`, etc. |
+| Under-voltage | bytes 14-15 | `NV` normal / `LV` power supply fault (check cable/adapter) / `NA` sensor unavailable |
+| Decoder restarts | bytes 17-18 | `00`-`99` restarts since boot / `++` 100+ / `??` unreadable — read with uptime for context |
 
 ---
 

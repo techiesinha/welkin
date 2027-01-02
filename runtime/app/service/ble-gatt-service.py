@@ -13,7 +13,8 @@ proximity switch only — no role system, no PAM, no pairing requirement.
 
 The WiFi AP runs independently once triggered. BLE disconnect does NOT tear down
 the AP — the operator can walk away with BLE dropped and keep their SSH session.
-Teardown happens on SSH logout via PAM session-close hook (session-teardown.sh).
+Teardown happens automatically when no clients have been connected for
+wifi.access_point.idle_down_sec (ap_idle_monitor.py), or explicitly via logout.
 
 BLUEZ/GATT WIRING SECTION below is unverified without real BlueZ hardware.
 """
@@ -298,7 +299,7 @@ def handle_wifi_write(device_addr: str) -> bool:
     """Bring up the WiFi AP in response to a BLE 'connect' write.
 
     Calls wifi_ap.py up via sudo — idempotent if the AP is already active.
-    BLE disconnect does NOT tear down the AP; that is session-teardown.sh's job.
+    BLE disconnect does NOT tear down the AP; idle monitor handles teardown.
     """
     session = sessions.acquire(device_addr)
     if session is None:

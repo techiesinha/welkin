@@ -261,10 +261,10 @@ ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
 
 
 # ---------------------------------------------------------------------------
-# Under-voltage (byte 14) — Pi firmware throttle register bit 0 + bit 16.
-# "V" = no under-voltage. "v" = active or occurred this boot (power supply fault).
-# "?" = firmware sysfs file unavailable — not a fault; do not alert.
-# Triggers ALERT_FAULT when "v" — under-voltage throttles the CPU silently
+# Under-voltage (bytes 14-15) — Pi firmware throttle register bit 0 + bit 16.
+# "NV" = normal. "LV" = low/fault (active or occurred this boot).
+# "NA" = firmware sysfs unavailable — not a fault; do not alert.
+# Triggers ALERT_FAULT when "LV" — under-voltage throttles the CPU silently
 # and risks SD card corruption on an unclean shutdown.
 # ---------------------------------------------------------------------------
 
@@ -276,13 +276,13 @@ ALERT_TRIGGER_UVOLT: Final[frozenset[UvoltCode]] = frozenset({UVOLT_FAULT})
 
 
 # ---------------------------------------------------------------------------
-# Decoder restart count (byte 17) — bridge service restart count since boot.
+# Decoder restart count (bytes 17-18) — bridge service restart count since boot.
 # Read from systemd NRestarts via sensors.read_service_info().
-# "0"–"9" = exact count (0–9 restarts), "+" = 10 or more, "?" = unreadable.
-# Not an alert trigger — interpret alongside uptime (byte 10-12).
+# "00"–"99" = exact count (0–99 restarts), "++" = 100+ (overflow), "??" = unreadable.
+# Not an alert trigger — interpret alongside uptime (bytes 10-12).
 # ---------------------------------------------------------------------------
 
-#: A restart count is a single character: "0"–"9", "+", or "?".
+#: A restart count is always 2 characters: "00"–"99", "++", or "??".
 DecoderRestartCode: TypeAlias = str
 
 DECODER_RESTART_CAP:      Final[int] = 99   # highest count shown as digits; above this shows "++"

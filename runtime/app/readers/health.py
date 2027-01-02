@@ -31,7 +31,7 @@ class HealthSnapshot:
     cpu:              constants.CpuCode
     uptime:           str                 # 3-char string e.g. '36h'; no Literal (variable value)
     uvolt:            constants.UvoltCode
-    decoder_restarts: constants.DecoderRestartCode  # 1-char: '0'-'9', '+', or '?'
+    decoder_restarts: constants.DecoderRestartCode  # 2-char: "00"-"99", "++", or "??"
     alert:            constants.AlertCode
 
 
