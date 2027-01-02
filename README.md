@@ -279,11 +279,16 @@ Password and SSID changes take effect on the next `welkin-wifi up` or immediatel
 
 ### Account model
 
-There is one admin account -- the account you created in Raspberry Pi Imager when flashing the SD card. It is the only account with SSH access and sudo.
+There is exactly **one super admin** -- the account you created in Raspberry Pi Imager when flashing the SD card. Only the super admin has `sudo` and can make system changes. There is no mechanism to create a second super admin.
+
+**Viewer accounts** can SSH in and read decoder data (the web interface on port 8080 and the `data-pull` BLE characteristic) but have no `sudo` and cannot install packages, modify config, or manage users. Any number of viewer accounts can exist.
+
+Both account types use the same BLE → WiFi AP → SSH access chain. Viewers land in a normal shell but cannot escalate.
 
 ### Commands
 
 ```bash
+sudo welkin add-viewer     <account>   # add a viewer (SSH, read-only — no system changes)
 sudo welkin remove         <account>   # permanent removal
 sudo welkin disable        <account>   # temporary lock (account kept, password locked)
 sudo welkin enable         <account>   # unlock a disabled account
@@ -291,6 +296,8 @@ sudo welkin reset-password <account>   # reset password interactively
 ```
 
 Account names: lowercase letters, digits, `_` or `-`, start with a letter, up to 32 characters.
+
+The super admin account cannot be removed or disabled via `welkin` — it was created outside this script and is protected by sudo group membership. To permanently remove it you must re-flash the SD card.
 
 ---
 
@@ -343,7 +350,7 @@ Both numbers reflect the past 60 minutes by default (configured by `aircraft_fie
 
 ## Access control
 
-SSH is restricted to the admin SSH account only. The BLE service and bridge each run as dedicated unprivileged system users with no shell and no sudo access beyond the specific commands they need.
+SSH access is controlled by the `welkin-ssh` group. The super admin and all viewer accounts are members of this group; no other accounts can log in via SSH. Only the super admin has `sudo`. The BLE service and bridge each run as dedicated unprivileged system users with no shell and no sudo access beyond the specific commands they need.
 
 ---
 

@@ -10,7 +10,7 @@
         "gps_device": "/dev/ttyUSB0"
     },
     "ble": {
-        "max_connections": 3
+        "max_connections": 5
     },
     "wifi": {
         "access_point": {

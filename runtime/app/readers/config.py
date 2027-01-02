@@ -48,10 +48,10 @@ _USB_ID_RE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')  # VID:PID — 4 hex
 _TX_POWER_MIN: int =  1   # dBm — prevents accidental 0 or negative values
 _TX_POWER_MAX: int = 30   # dBm — above regulatory max in most jurisdictions; iw will cap
 
-_BLE_CONNECTIONS_MAX: int = 10  # practical ceiling; BlueZ embedded chips rarely support more
+_BLE_CONNECTIONS_MAX: int = 5   # operator policy maximum for simultaneous BLE connections
 
-_PSK_MIN_LEN: int = 8   # WPA2 minimum
-_PSK_MAX_LEN: int = 63  # WPA2 maximum (64-char hex key is the other valid form, not used here)
+_PSK_MIN_LEN: int =  8  # WPA2 minimum
+_PSK_MAX_LEN: int = 24  # operator policy maximum (WPA2 allows up to 63; we cap shorter)
 
 
 def _require_str(data: dict, key: str, display_key: str = "") -> str:

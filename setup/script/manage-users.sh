@@ -3,15 +3,17 @@
 #
 # manage-users.sh
 #
-# Admin account management for Welkin. The admin account is the SSH account
-# created via Raspberry Pi Imager during initial setup. This script handles
-# password resets and optional account disable/enable/removal for accounts
-# provisioned on the device. It makes no authentication decision itself (Rule 2).
+# Account management for Welkin. There is exactly one super admin — the SSH
+# account created via Raspberry Pi Imager at initial setup. Only the super
+# admin (sudo group member) can run this script. Viewer accounts can SSH in
+# and read decoder data but have no sudo and cannot make system changes.
+# This script makes no authentication decision itself (Rule 2).
 #
 # Usage:
-#   manage-users.sh remove        <account>
-#   manage-users.sh disable       <account>
-#   manage-users.sh enable        <account>
+#   manage-users.sh add-viewer     <account>
+#   manage-users.sh remove         <account>
+#   manage-users.sh disable        <account>
+#   manage-users.sh enable         <account>
 #   manage-users.sh reset-password <account>
 #
 # Must be run as root.
@@ -28,6 +30,8 @@ fi
 
 # Root check first so we fail before running any subprocess.
 [[ "$EUID" -eq 0 ]] || { echo "manage-users: must be run as root" >&2; exit 1; }
+
+_WELKIN_SSH_GROUP="welkin-ssh"
 
 NAME_MAX_LEN=32
 NAME_RE="^[a-z][a-z0-9_-]{0,$(( NAME_MAX_LEN - 1 ))}$"
@@ -61,12 +65,10 @@ account_exists() {
 }
 
 is_admin_account() {
-    # The admin account is the one listed in sshd_config's AllowUsers — set once
-    # during provisioning and never changed (Rule 7). Check all tokens after
-    # 'AllowUsers' so the guard holds even if the line has been manually edited.
-    local account="$1"
-    grep '^AllowUsers ' /etc/ssh/sshd_config 2>/dev/null \
-        | tr ' ' '\n' | grep -qx "$account"
+    # The super admin is identified by sudo group membership — set once at
+    # provisioning (Pi Imager) and never changed by this script. Viewers have
+    # welkin-ssh only, no sudo.
+    id -nG -- "$1" 2>/dev/null | tr ' ' '\n' | grep -qx "sudo"
 }
 
 set_password_interactive() {
@@ -75,6 +77,19 @@ set_password_interactive() {
     if ! passwd -- "$account"; then
         die "password not set for '$account' — passwd rejected or interrupted"
     fi
+}
+
+cmd_add_viewer() {
+    local account="$1"
+    validate_account "$account"
+    if account_exists "$account"; then
+        die "account '$account' already exists"
+    fi
+    useradd -m -s /bin/bash -G "${_WELKIN_SSH_GROUP}" -- "$account"
+    set_password_interactive "$account"
+    log_action INFO "add-viewer: created viewer account $account (SSH/read-only, no sudo)"
+    echo "Viewer account '$account' created."
+    echo "They can SSH in and view decoder data but cannot make system changes."
 }
 
 try_remove_one() {
@@ -177,13 +192,15 @@ cmd_reset_password() {
 }
 
 case "${1:-}" in
+    add-viewer)     [[ $# -eq 2 ]] || die "usage: add-viewer <account>"; cmd_add_viewer "$2" ;;
     remove)         [[ $# -eq 2 ]] || die "usage: remove <account>"; cmd_remove "$2" ;;
     disable)        [[ $# -eq 2 ]] || die "usage: disable <account>"; cmd_disable "$2" ;;
     enable)         [[ $# -eq 2 ]] || die "usage: enable <account>"; cmd_enable "$2" ;;
     reset-password) [[ $# -eq 2 ]] || die "usage: reset-password <account>"; cmd_reset_password "$2" ;;
     *)
         echo "Usage: $0 <command> [args]" >&2
-        echo "  Commands: remove <account>" >&2
+        echo "  Commands: add-viewer <account>" >&2
+        echo "            remove <account>" >&2
         echo "            disable <account>" >&2
         echo "            enable <account>" >&2
         echo "            reset-password <account>" >&2

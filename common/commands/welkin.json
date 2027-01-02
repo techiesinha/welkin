@@ -10,11 +10,11 @@
         {
             "group": "Account management (requires sudo)",
             "items": [
+                {"name": "add-viewer  <account>",      "description": "Add a viewer account (SSH, read-only — no system changes)"},
                 {"name": "remove      <account>",      "description": "Remove an account permanently"},
                 {"name": "disable     <account>",      "description": "Temporarily lock an account"},
                 {"name": "enable      <account>",      "description": "Unlock a disabled account"},
-                {"name": "reset-password <account>",   "description": "Reset an account password"},
-                {"name": "set-ssh-admin  <account>",   "description": "Update SSH AllowUsers to this account"}
+                {"name": "reset-password <account>",   "description": "Reset an account password"}
             ]
         },
         {

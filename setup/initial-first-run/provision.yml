@@ -396,14 +396,28 @@
         state: present
 
     # ------------------------------------------------------------------
-    # SSH (Rule 7/8): restrict login to admin_ssh only, idle timeout
+    # SSH access group (Rule 7): one super admin (sudo) + optional
+    # read-only viewers. Both account types must be in welkin-ssh to
+    # reach SSH at all. The admin is identifiable by sudo membership;
+    # viewers have no sudo and therefore cannot make system changes.
     # ------------------------------------------------------------------
-    - name: Restrict SSH to the admin_ssh account only
+    - name: Create welkin-ssh group for SSH access control
+      ansible.builtin.group:
+        name: welkin-ssh
+        state: present
+
+    - name: Add admin SSH account to welkin-ssh group
       tags: [account-setup]
+      ansible.builtin.user:
+        name: "{{ admin_ssh_name }}"
+        groups: welkin-ssh
+        append: true
+
+    - name: Restrict SSH to welkin-ssh group members only
       ansible.builtin.lineinfile:
         path: /etc/ssh/sshd_config
-        regexp: "^#?AllowUsers\\s"
-        line: "AllowUsers {{ admin_ssh_name }}"
+        regexp: "^#?AllowUsers\\s|^#?AllowGroups\\s"
+        line: "AllowGroups welkin-ssh"
       notify: reload sshd
 
     - name: Set SSH idle-session timeout
