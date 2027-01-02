@@ -30,7 +30,7 @@ class HealthSnapshot:
     battery:        constants.BatteryCode
     cpu:            constants.CpuCode
     uptime:         str   # 3-char string e.g. '36h'; no Literal (variable value)
-    alert:    constants.AlertCode
+    alert:          constants.AlertCode
 
 
 # Uptime unit transitions in seconds.

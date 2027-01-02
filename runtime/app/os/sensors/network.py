@@ -31,6 +31,7 @@ _INTERNET_CHECK_PORT    = 53
 _INTERNET_CHECK_TIMEOUT_S = 1            # short timeout — device is normally offline
 
 _BLUETOOTHCTL_TIMEOUT_S = 5
+_IW_TIMEOUT_S           = 5
 
 
 def read_network_interfaces() -> list[tuple[str, str]]:
@@ -88,6 +89,27 @@ def read_mdns_name() -> str:
     except Exception:
         logger.warning("read_mdns_name: failed", exc_info=True)
         return "unknown.local"
+
+
+def read_wifi_client_count(interface: str) -> int:
+    """Return the number of stations currently associated with the WiFi AP.
+
+    Uses `iw dev <interface> station dump`. Returns 0 if the AP is down
+    or iw is unavailable — a down AP has zero clients, so this is correct.
+    """
+    try:
+        result = subprocess.run(
+            ["iw", "dev", interface, "station", "dump"],
+            capture_output=True, text=True, timeout=_IW_TIMEOUT_S,
+        )
+        if result.returncode != 0:
+            return 0
+        return sum(1 for line in result.stdout.splitlines() if line.startswith("Station "))
+    except FileNotFoundError:
+        return 0
+    except Exception:
+        logger.warning("read_wifi_client_count: failed for interface=%s", interface, exc_info=True)
+        return 0
 
 
 def read_ble_connected_devices() -> list[str]:

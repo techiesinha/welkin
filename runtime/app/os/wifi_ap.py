@@ -245,6 +245,24 @@ def _set_dhcp_lease(cfg: Config) -> None:
         logger.info("wifi-ap up: DHCP lease time set to %d s", _DHCP_LEASE_SECS)
 
 
+def _start_web_service(cfg: Config) -> None:
+    """Start welkin-web. The service is not enabled at boot — it only runs while WiFi is up."""
+    try:
+        result = subprocess.run(
+            ["systemctl", "start", cfg.web_service],
+            capture_output=True, text=True, timeout=_SYSTEMD_TIMEOUT_S,
+        )
+        if result.returncode != 0:
+            logger.warning(
+                "wifi-ap up: could not start %s (rc=%d): %s",
+                cfg.web_service, result.returncode, result.stderr.strip(),
+            )
+        else:
+            logger.info("wifi-ap up: started %s", cfg.web_service)
+    except Exception as exc:
+        logger.warning("wifi-ap up: could not start %s: %s", cfg.web_service, exc)
+
+
 def _start_idle_monitor(cfg: Config) -> None:
     """Start the no-clients idle monitor as a transient systemd unit."""
     try:
@@ -296,6 +314,7 @@ def cmd_up(cfg: Config) -> None:
             _set_dhcp_lease(cfg)
             _iptables_open(cfg)
             _set_tx_power(cfg)
+            _start_web_service(cfg)
             _start_idle_monitor(cfg)
             return
         logger.warning("wifi-ap up: existing profile failed to activate, recreating")
@@ -317,6 +336,7 @@ def cmd_up(cfg: Config) -> None:
     _set_dhcp_lease(cfg)
     _iptables_open(cfg)
     _set_tx_power(cfg)
+    _start_web_service(cfg)
     _start_idle_monitor(cfg)
 
 
@@ -334,22 +354,24 @@ def cmd_logout(cfg: Config) -> None:
     else:
         logger.debug("wifi-ap logout: connection already inactive or not found")
 
-    # Restart welkin-web so its secret key is regenerated, invalidating all
-    # active session cookies. Failures are non-fatal — AP is already down.
+    # Stop welkin-web — it only serves over WiFi. Stopping rather than
+    # restarting means the process is idle when the AP is down (no gunicorn
+    # workers running unnecessarily). On the next WiFi up, cmd_up starts it
+    # fresh, which regenerates the Flask secret key and clears all sessions.
     try:
-        restart_result = subprocess.run(
-            ["systemctl", "restart", cfg.web_service],
+        stop_result = subprocess.run(
+            ["systemctl", "stop", cfg.web_service],
             capture_output=True, text=True, timeout=_SYSTEMD_TIMEOUT_S,
         )
-        if restart_result.returncode != 0:
+        if stop_result.returncode != 0:
             logger.warning(
-                "wifi-ap logout: could not restart %s (rc=%d): %s",
-                cfg.web_service, restart_result.returncode, restart_result.stderr.strip(),
+                "wifi-ap logout: could not stop %s (rc=%d): %s",
+                cfg.web_service, stop_result.returncode, stop_result.stderr.strip(),
             )
         else:
-            logger.info("wifi-ap logout: restarted %s — web sessions cleared", cfg.web_service)
+            logger.info("wifi-ap logout: stopped %s", cfg.web_service)
     except Exception as exc:
-        logger.warning("wifi-ap logout: could not restart %s: %s", cfg.web_service, exc)
+        logger.warning("wifi-ap logout: could not stop %s: %s", cfg.web_service, exc)
 
 
 def cmd_set_power(cfg: Config, dbm_str: str) -> None:

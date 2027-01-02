@@ -909,11 +909,15 @@
         group: root
         mode: "0755"
 
-    - name: Enable and start {{ cmd_web }} service
+    # welkin-web is NOT enabled at boot and NOT started now. It is started by
+    # wifi_ap.py cmd_up when the WiFi AP comes up, and stopped by cmd_logout
+    # when it goes down. Running gunicorn workers when no WiFi is active wastes
+    # resources and exposes the service on an interface that is unreachable anyway.
+    - name: Ensure {{ cmd_web }} service is loaded but not enabled or running at boot
       ansible.builtin.systemd:
         name: "{{ cmd_web }}"
-        enabled: true
-        state: started
+        enabled: false
+        state: stopped
         daemon_reload: true
 
   post_tasks:

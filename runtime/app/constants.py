@@ -272,13 +272,15 @@ ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
 BLE_WRITE_MAX: Final[int] = 20   # max bytes in any single ATT Write Request
 
 PACKET_LENGTH: Final[int] = 20   # total bytes in every data-pull response
-HEALTH_LENGTH: Final[int] = 13   # bytes 1-13: Welkin owns entirely
-STATUS_LENGTH: Final[int] = _STATUS_LENGTH_CHECK   # bytes 14-20: STATUS_FILE owns (from common.constants)
-if HEALTH_LENGTH + STATUS_LENGTH != PACKET_LENGTH:
+HEALTH_LENGTH: Final[int] = 20   # all 20 bytes are Welkin health data (bytes 14-20 redesigned)
+if HEALTH_LENGTH != PACKET_LENGTH:
     raise ValueError(
-        f"HEALTH_LENGTH ({HEALTH_LENGTH}) + STATUS_LENGTH ({STATUS_LENGTH}) "
-        f"must equal PACKET_LENGTH ({PACKET_LENGTH})"
+        f"HEALTH_LENGTH ({HEALTH_LENGTH}) must equal PACKET_LENGTH ({PACKET_LENGTH})"
     )
+
+# STATUS_LENGTH is kept for the bridge (common.constants is its source of truth).
+# reader.py no longer reads STATUS_FILE — bytes 14-20 are assembled from health data.
+STATUS_LENGTH: Final[int] = _STATUS_LENGTH_CHECK
 
 # Fixed-position separator byte used between all health fields in the BLE packet
 # (bytes 5, 7, 9, 13 per Rule 17).  Named to prevent bare " " literals in reader.py.

@@ -35,6 +35,7 @@ from app.os.sensors.gps    import GpsData, read_gps_data, read_gps_fix
 from app.os.sensors.network import (
     read_network_interfaces,
     read_wifi_ap_ip,
+    read_wifi_client_count,
     check_internet_reachable,
     read_mdns_name,
     read_ble_connected_devices,
@@ -63,6 +64,7 @@ __all__ = [
     "read_gps_fix",
     "read_network_interfaces",
     "read_wifi_ap_ip",
+    "read_wifi_client_count",
     "check_internet_reachable",
     "read_mdns_name",
     "read_ble_connected_devices",
