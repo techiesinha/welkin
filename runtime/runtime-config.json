@@ -4,7 +4,8 @@
     },
     "services": {
         "ble": "welkin-ble",
-        "web": "welkin-web"
+        "web": "welkin-web",
+        "bridge": "welkin-bridge"
     },
     "hardware": {
         "sdr_usb_id": "0bda:2838",

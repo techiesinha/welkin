@@ -22,16 +22,17 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class HealthSnapshot:
-    radio:          constants.RadioCode
-    software:       constants.SoftwareCode
-    decoder_name:   str | None          # process name from decoder config; None when software is down
-    gps:            constants.GpsCode
-    gps_satellites: int | None          # satellite count from GPGGA; None if no data
-    battery:        constants.BatteryCode
-    cpu:            constants.CpuCode
-    uptime:         str                 # 3-char string e.g. '36h'; no Literal (variable value)
-    uvolt:          constants.UvoltCode
-    alert:          constants.AlertCode
+    radio:            constants.RadioCode
+    software:         constants.SoftwareCode
+    decoder_name:     str | None          # process name from decoder config; None when software is down
+    gps:              constants.GpsCode
+    gps_satellites:   int | None          # satellite count from GPGGA; None if no data
+    battery:          constants.BatteryCode
+    cpu:              constants.CpuCode
+    uptime:           str                 # 3-char string e.g. '36h'; no Literal (variable value)
+    uvolt:            constants.UvoltCode
+    decoder_restarts: constants.DecoderRestartCode  # 1-char: '0'-'9', '+', or '?'
+    alert:            constants.AlertCode
 
 
 # Uptime unit transitions in seconds.
@@ -144,6 +145,18 @@ def _read_uptime() -> str:
     return f"{min(seconds // _YEAR, _MAX_DISPLAY_YEARS):0{w}d}{_UPTIME_UNIT_YEARS}"
 
 
+_RESTART_FIELD_LEN: int = 2   # always exactly 2 chars in the beacon
+
+
+def _check_decoder_restarts(bridge_service: str) -> constants.DecoderRestartCode:
+    info = sensors.read_service_info(bridge_service)
+    if info is None or info.restarts is None:
+        return constants.DECODER_RESTART_UNKNOWN
+    if info.restarts > constants.DECODER_RESTART_CAP:
+        return constants.DECODER_RESTART_OVERFLOW
+    return f"{info.restarts:0{_RESTART_FIELD_LEN}d}"
+
+
 def _compute_alert(
     radio:    constants.RadioCode,
     software: constants.SoftwareCode,
@@ -169,16 +182,17 @@ def snapshot(cfg: Config) -> HealthSnapshot:
     radio          = _check_radio(cfg.sdr_usb_id)
     software       = _check_software(active, cfg.decoder_status_max_age)
     decoder_name   = active.get("running_name") if active else None
-    gps, gps_sats  = _check_gps(cfg.gps_device)
-    battery        = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
-    cpu            = _read_cpu_temp()
-    uptime         = _read_uptime()
-    uvolt          = _check_uvolt()
-    alert          = _compute_alert(radio, software, gps, battery, cpu, uvolt)
+    gps, gps_sats     = _check_gps(cfg.gps_device)
+    battery           = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
+    cpu               = _read_cpu_temp()
+    uptime            = _read_uptime()
+    uvolt             = _check_uvolt()
+    decoder_restarts  = _check_decoder_restarts(cfg.bridge_service)
+    alert             = _compute_alert(radio, software, gps, battery, cpu, uvolt)
 
     return HealthSnapshot(
         radio=radio, software=software, decoder_name=decoder_name,
         gps=gps, gps_satellites=gps_sats,
         battery=battery, cpu=cpu, uptime=uptime,
-        uvolt=uvolt, alert=alert,
+        uvolt=uvolt, decoder_restarts=decoder_restarts, alert=alert,
     )

@@ -25,6 +25,7 @@ class Config(NamedTuple):
     app_name:                   str
     ble_service:                str
     web_service:                str
+    bridge_service:             str
     sdr_usb_id:                 str
     decoder_status_max_age:     int
     gps_device:                 Path
@@ -199,6 +200,7 @@ def load() -> Config:
         app_name                   = _require_str(app,            "name",               "app.name"),
         ble_service                = _require_str(svc,            "ble",                "services.ble"),
         web_service                = _require_str(svc,            "web",                "services.web"),
+        bridge_service             = _require_str(svc,            "bridge",             "services.bridge"),
         sdr_usb_id                 = _require_usb_id(hw,          "sdr_usb_id",         "hardware.sdr_usb_id"),
         decoder_status_max_age     = _require_positive_int(dec,   "status_max_age",     "decoder.status_max_age"),
         gps_device                 = _require_abspath(hw,         "gps_device",         "hardware.gps_device"),

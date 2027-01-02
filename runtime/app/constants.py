@@ -275,6 +275,19 @@ UVOLT_UNKNOWN: Final[UvoltCode] = "NA"  # firmware sysfs unavailable (non-Pi or 
 ALERT_TRIGGER_UVOLT: Final[frozenset[UvoltCode]] = frozenset({UVOLT_FAULT})
 
 
+# ---------------------------------------------------------------------------
+# Decoder restart count (byte 17) — bridge service restart count since boot.
+# Read from systemd NRestarts via sensors.read_service_info().
+# "0"–"9" = exact count (0–9 restarts), "+" = 10 or more, "?" = unreadable.
+# Not an alert trigger — interpret alongside uptime (byte 10-12).
+# ---------------------------------------------------------------------------
+
+#: A restart count is a single character: "0"–"9", "+", or "?".
+DecoderRestartCode: TypeAlias = str
+
+DECODER_RESTART_CAP:      Final[int] = 99   # highest count shown as digits; above this shows "++"
+DECODER_RESTART_OVERFLOW: Final[str] = "++" # displayed when restarts > DECODER_RESTART_CAP (2 chars)
+DECODER_RESTART_UNKNOWN:  Final[str] = "??" # displayed when systemctl read fails (2 chars)
 
 
 # ---------------------------------------------------------------------------
