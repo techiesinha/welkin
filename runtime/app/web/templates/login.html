@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Login — Welkin{% endblock %}
+{% block title %}{{ locale.page_title }}{% endblock %}
 {% block body %}
 <div class="login-wrap">
   <div class="login-card">
-    <div class="login-title">Welkin</div>
-    <div class="login-sub">Sign in with your Linux account</div>
+    <div class="login-title">{{ locale.login_heading }}</div>
+    <div class="login-sub">{{ locale.login_subtitle }}</div>
 
     {% if error %}
     <div class="error-msg" role="alert">{{ error }}</div>
@@ -12,14 +12,14 @@
 
     <form method="post" action="{{ url_for('login') }}" autocomplete="off" novalidate>
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label for="username">Username</label>
+      <label for="username">{{ locale.login_label_username }}</label>
       <input type="text" id="username" name="username"
              autocomplete="off" autocapitalize="none" spellcheck="false"
              maxlength="32" required>
-      <label for="password">Password</label>
+      <label for="password">{{ locale.login_label_password }}</label>
       <input type="password" id="password" name="password"
              autocomplete="off" maxlength="64" required>
-      <button type="submit">Sign in</button>
+      <button type="submit">{{ locale.login_submit }}</button>
     </form>
   </div>
 </div>

@@ -14,7 +14,6 @@ Must run as welkin-websvc (shadow group member for PAM unix_chkpwd access).
 from __future__ import annotations
 
 import grp
-import hashlib
 import json
 import logging
 import os
@@ -50,7 +49,6 @@ from app.constants import (                             # noqa: E402
 from common.constants import (                          # noqa: E402
     AUTH_MODE_WEB,
     GROUP_SUDO, GROUP_WELKIN_SSH,
-    LOG_TIMESTAMP_FMT,
 )
 
 # ---------------------------------------------------------------------------
@@ -59,9 +57,23 @@ from common.constants import (                          # noqa: E402
 
 _cfg = _load_config()
 
+_LOCALE_PATH     = Path(__file__).resolve().parent / "locale" / "en.json"
 _ACCESS_CFG_PATH = Path(_runtime_root.parent / "common" / "web" / "access.json")
-
 _DECODER_CFG_PATH = Path(_runtime_root.parent / "common" / "decoders" / "decoder-config.json")
+
+# ---------------------------------------------------------------------------
+# Locale — all user-visible strings; no hardcoded text in templates.
+# ---------------------------------------------------------------------------
+
+def _load_locale() -> dict:
+    try:
+        return json.loads(_LOCALE_PATH.read_text(encoding=TEXT_ENCODING))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"locale/en.json failed to load: {exc}", file=_sys.stderr)
+        _sys.exit(1)
+
+
+_locale = _load_locale()
 
 # ---------------------------------------------------------------------------
 # Security logging — writes to runtime-security.log alongside BLE events.
@@ -107,6 +119,17 @@ csrf = CSRFProtect(app)
 
 login_manager = LoginManager(app)
 login_manager.login_view = "login"  # type: ignore[assignment]
+
+
+@login_manager.unauthorized_handler
+def _unauthorized():
+    # Redirect to login without appending ?next= to the URL.
+    return redirect(url_for("login"))
+
+
+@app.context_processor
+def _inject_locale():
+    return {"locale": _locale}
 
 # ---------------------------------------------------------------------------
 # User model
@@ -219,13 +242,6 @@ def _get_decoder_for_user(username: str, role: str) -> _DecoderInfo | None:
         url     = _decoder_url(),
     )
 
-
-def _is_safe_redirect(url: str) -> bool:
-    """Accept only same-origin relative redirects (no scheme, no netloc)."""
-    from urllib.parse import urlparse
-    parsed = urlparse(url)
-    return not parsed.scheme and not parsed.netloc and url.startswith("/")
-
 # ---------------------------------------------------------------------------
 # Security headers — applied to every response.
 # ---------------------------------------------------------------------------
@@ -267,7 +283,7 @@ def login():
         ip       = _client_ip()
 
         if not username or not password:
-            return render_template("login.html", error="Username and password are required.")
+            return render_template("login.html", error=_locale["err_fields_required"])
 
         p  = pam.pam()
         ok = p.authenticate(username, password, service=WEB_PAM_SERVICE)
@@ -277,7 +293,7 @@ def login():
                 "auth: user=%s mode=%s result=%s ip=%s",
                 username, AUTH_MODE_WEB, WEB_AUTH_FAILURE, ip,
             )
-            return render_template("login.html", error="Invalid credentials.")
+            return render_template("login.html", error=_locale["err_auth_failed"])
 
         role = _user_role(username)
         if role is None:
@@ -285,7 +301,7 @@ def login():
                 "auth: user=%s mode=%s result=%s ip=%s reason=not-in-%s",
                 username, AUTH_MODE_WEB, WEB_AUTH_DENIED, ip, GROUP_WELKIN_SSH,
             )
-            return render_template("login.html", error="Invalid credentials.")
+            return render_template("login.html", error=_locale["err_auth_failed"])
 
         tag = secrets.token_hex(4)
         session[WEB_SESSION_KEY_TAG]         = tag
@@ -299,9 +315,6 @@ def login():
             username, AUTH_MODE_WEB, WEB_AUTH_SUCCESS, ip, role, tag,
         )
 
-        next_url = request.args.get("next", "")
-        if next_url and _is_safe_redirect(next_url):
-            return redirect(next_url)
         return redirect(url_for("index"))
 
     return render_template("login.html")
@@ -320,23 +333,3 @@ def logout():
         username, AUTH_MODE_WEB, WEB_AUTH_LOGOUT, ip, tag,
     )
     return redirect(url_for("login"))
-
-
-@app.route("/decoder/<decoder_name>", methods=["GET"])
-@login_required
-def decoder_redirect(decoder_name: str):
-    allowed = _allowed_decoders(current_user.id, current_user.role)
-    active  = _active_decoder()
-    if decoder_name not in allowed or decoder_name != active:
-        _security_log.warning(
-            "web: user=%s attempted unauthorised decoder access decoder=%s ip=%s",
-            current_user.id, decoder_name, _client_ip(),
-        )
-        return render_template("index.html",
-                               username=current_user.id,
-                               role=current_user.role,
-                               decoder=_get_decoder_for_user(current_user.id, current_user.role),
-                               error="Access denied."), 403
-    if not _decoder_running(decoder_name):
-        return redirect(url_for("index"))
-    return redirect(_decoder_url())

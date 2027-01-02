@@ -1,20 +1,20 @@
 {% extends "base.html" %}
-{% block title %}Welkin{% endblock %}
+{% block title %}{{ locale.page_title }}{% endblock %}
 {% block body %}
 <header>
-  <span class="brand">WELKIN</span>
+  <span class="brand">{{ locale.page_title }}</span>
   <span class="user-info">
     <span>{{ username }}</span>
     <span class="role-badge">{{ role }}</span>
     <form class="logout-form" method="post" action="{{ url_for('logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="logout-btn" type="submit">Logout</button>
+      <button class="logout-btn" type="submit">{{ locale.logout_btn }}</button>
     </form>
   </span>
 </header>
 
 <main>
-  <h1>Active decoder</h1>
+  <h1>{{ locale.section_active_decoder }}</h1>
 
   {% if error %}
   <div class="error-msg" role="alert">{{ error }}</div>
@@ -24,16 +24,16 @@
   <div class="card">
     <div class="decoder-name">{{ decoder.name }}</div>
     {% if decoder.running %}
-    <a class="decoder-link" href="{{ url_for('decoder_redirect', decoder_name=decoder.name) }}">
-      Open &rarr;
+    <a class="decoder-link" href="{{ decoder.url }}" target="_blank" rel="noopener noreferrer">
+      {{ locale.decoder_open }}
     </a>
     {% else %}
-    <div class="decoder-offline">Decoder not running</div>
+    <div class="decoder-offline">{{ locale.decoder_offline }}</div>
     {% endif %}
   </div>
   {% else %}
   <div class="card">
-    <div class="no-access">No decoder available for your account.</div>
+    <div class="no-access">{{ locale.no_decoder }}</div>
   </div>
   {% endif %}
 </main>

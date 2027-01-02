@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Welkin{% endblock %}</title>
+  <title>{% block title %}{{ locale.page_title }}{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
 {% block body %}{% endblock %}
-<footer>Welkin &mdash; view only</footer>
+<footer>{{ locale.footer }}</footer>
 </body>
 </html>

@@ -1,0 +1,17 @@
+{
+  "page_title":             "Welkin",
+  "login_heading":          "Welkin",
+  "login_subtitle":         "Sign in to continue",
+  "login_label_username":   "Username",
+  "login_label_password":   "Password",
+  "login_submit":           "Sign in",
+  "logout_btn":             "Logout",
+  "section_active_decoder": "Active decoder",
+  "decoder_open":           "Open →",
+  "decoder_offline":        "Decoder not running",
+  "no_decoder":             "No decoder is currently accessible.",
+  "footer":                 "Welkin",
+  "err_auth_failed":        "Authentication failed.",
+  "err_fields_required":    "Username and password are required.",
+  "err_access_denied":      "Access denied."
+}
