@@ -174,7 +174,7 @@ def main() -> None:
         for mac in ble_devices[1:]:
             print(_row("", mac))
 
-    wifi_ip = sensors.read_wifi_ap_ip()
+    wifi_ip = sensors.read_wifi_ap_ip(cfg.wifi_ap_interface)
     print(_row(LBL_WIFI_NETWORK, f"{VAL_ACTIVE}  ({wifi_ip})" if wifi_ip else VAL_INACTIVE))
 
     print(_row(LBL_INTERNET, VAL_YES if sensors.check_internet_reachable() else VAL_NO))

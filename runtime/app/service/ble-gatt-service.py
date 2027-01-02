@@ -363,7 +363,7 @@ _DEVICE_SERIAL_PATH = Path("/sys/firmware/devicetree/base/serial-number")
 def get_device_suffix() -> str:
     """Derive a 5-char advertisement suffix from the hardware serial number (Rule 11)."""
     try:
-        digest_bytes = _DEVICE_SERIAL_PATH.read_bytes().rstrip(b"\x00")
+        digest_bytes = _DEVICE_SERIAL_PATH.read_bytes().rstrip(b"\x00").strip()
     except OSError as exc:
         logger.critical("cannot read device serial: %s", exc)
         sys.exit(1)
@@ -466,7 +466,7 @@ def _gatt_wifi_read(options: dict) -> list:
       AP not active → "write: connect"   (hint for the operator)
       AP active     → "WiFi: <ip>"       (IP address for SSH)
     """
-    wifi_ip = sensors.read_wifi_ap_ip()
+    wifi_ip = sensors.read_wifi_ap_ip(_cfg.wifi_ap_interface)
     if wifi_ip:
         return list(_pad_to_packet(CHAR_WIFI_STATUS_UP.format(ip=wifi_ip)))
     return list(_pad_to_packet(CHAR_WIFI_HINT))

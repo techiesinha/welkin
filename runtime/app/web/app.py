@@ -19,7 +19,6 @@ import logging
 import os
 import pwd
 import secrets
-import subprocess
 import time
 from pathlib import Path
 from typing import NamedTuple
@@ -39,6 +38,7 @@ from flask_login import (LoginManager, UserMixin,       # noqa: E402
 from flask_wtf.csrf import CSRFProtect                  # noqa: E402
 
 from app.readers.config import load as _load_config     # noqa: E402
+from common.decoders import detector as _detector       # noqa: E402
 from app.constants import (                             # noqa: E402
     TEXT_ENCODING,
     WEB_PAM_SERVICE,
@@ -215,12 +215,8 @@ def _active_decoder() -> str | None:
 
 def _decoder_running(decoder_type: str) -> bool:
     try:
-        result = subprocess.run(
-            ["pgrep", "-f", decoder_type],
-            capture_output=True,
-            timeout=5,
-        )
-        return result.returncode == 0
+        active = _detector.detect_running()
+        return active is not None
     except Exception:
         return False
 

@@ -23,7 +23,6 @@ _IFACE_NAME_MAX_LEN     = 15              # kernel truncates ifreq.ifr_name at 1
 _IFACE_PACK_SIZE        = 256             # ifreq struct buffer size
 _IFACE_IP_OFFSET        = 20             # byte offset of sin_addr in sockaddr_in within ifreq
 _IFACE_IP_LEN           = 4              # IPv4 address is 4 bytes
-_WIFI_AP_IFACE_PREFIX   = "wlan"         # WiFi AP interface (wlan0)
 _LOOPBACK_IFACE         = "lo"
 
 _INTERNET_CHECK_HOST    = "8.8.8.8"
@@ -60,10 +59,10 @@ def read_network_interfaces() -> list[tuple[str, str]]:
     return results
 
 
-def read_wifi_ap_ip() -> str | None:
-    """Return the IPv4 address of the active WiFi AP (wlan*) interface, or None."""
+def read_wifi_ap_ip(ap_interface: str) -> str | None:
+    """Return the IPv4 address of ap_interface, or None if it has no IP."""
     for iface, ip in read_network_interfaces():
-        if iface.startswith(_WIFI_AP_IFACE_PREFIX):
+        if iface == ap_interface:
             return ip
     return None
 
