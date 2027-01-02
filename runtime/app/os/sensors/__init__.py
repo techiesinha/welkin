@@ -5,7 +5,7 @@ sensors — raw OS-level reads, split by sensor type.
     sensors/sdr.py      SDR dongle presence (sysfs VID:PID scan)
     sensors/system.py   Uptime, RAM, storage, file age, process presence (/proc + syscall)
     sensors/gps.py      GPS NMEA serial reader (GPGGA + GPRMC)
-    sensors/network.py  IP addresses, PAN, internet, mDNS, BLE connected devices
+    sensors/network.py  IP addresses, WiFi AP, internet, mDNS, BLE connected devices
     sensors/services.py Systemd service active state and restart count
 
 Re-exports everything so existing imports need no changes:
@@ -34,7 +34,7 @@ from app.os.sensors.system import (
 from app.os.sensors.gps    import GpsData, read_gps_data, read_gps_fix
 from app.os.sensors.network import (
     read_network_interfaces,
-    read_pan_ip,
+    read_wifi_ap_ip,
     check_internet_reachable,
     read_mdns_name,
     read_ble_connected_devices,

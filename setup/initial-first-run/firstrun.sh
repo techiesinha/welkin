@@ -5,14 +5,13 @@
 #
 # Runs everything that needs no human in the loop:
 #   - Installs required packages (bluez, NetworkManager, auditd, etc.)
-#   - Configures PAM (password policy, pam_faillock for BLE auth)
+#   - Configures PAM (password policy)
 #   - Restricts SSH (idle timeout, no root login)
 #   - Applies iptables default-deny baseline
 #   - Creates the BLE service account (welkin-blesvc)
 #   - Deploys scripts to /opt/welkin
 #   - Installs and starts the BLE GATT systemd unit
-#   - Installs the NetworkManager dispatcher hook
-#
+##
 # Does NOT create admin accounts — that step requires a human to type
 # and confirm a password interactively. setup.sh handles it.
 #
@@ -80,8 +79,8 @@ fi
 
 echo
 echo "=== Welkin first-run: system provisioning (no account setup) ==="
-# --skip-tags account-setup omits all tasks that require account names
-# (admin_ble_name, admin_ssh_name) — those are set by setup.sh later.
+# --skip-tags account-setup omits all tasks that require admin_ssh_name
+# — that is set by setup.sh later.
 ansible-playbook -i localhost, -c local "$SCRIPT_DIR/provision.yml" \
     --skip-tags account-setup
 

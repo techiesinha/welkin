@@ -3,7 +3,7 @@
 #
 # Welkin setup configuration — Ansible vars for one-time provisioning.
 # Controls system-level config: PAM policy, SSH, packages, service accounts.
-# Runtime behaviour (BT timeouts, BLE settings) lives in runtime/config.json.
+# Runtime behaviour (WiFi AP timeouts, BLE settings) lives in runtime/runtime-config.json.
 
 # ----- application identity -----
 # Derived command names and internal asset names live in common/constants.yml —
@@ -12,7 +12,7 @@ app_name: Welkin
 
 # ----- deployment -----
 install_dir: /opt/welkin
-# These three paths also appear in runtime/config.json. They must be kept in
+# These three paths also appear in runtime/runtime-config.json. They must be kept in
 # sync manually if either value ever changes — setup/ and runtime/ are isolated
 # trees with no cross-reference between them (Rule 1).
 run_dir: /opt/welkin/runtime/run
@@ -24,62 +24,12 @@ ble_service_user: welkin-blesvc
 # ----- BLE service systemd settings -----
 ble_service_restart_sec: 5        # seconds before systemd restarts the service on failure
 
-# NM dispatcher and session-teardown.sh timeout — ceiling for bt_pan.py logout.
-# Formula (must stay in sync with bt_pan.py and ble-gatt-service.py named constants):
-#   _LOCK_ACQUIRE_TIMEOUT_S(180) in bt_pan.py              = 180
-#   bt_cmd_timeout  × _BT_DOWN_CMD_SLOTS(5)    = 10 × 5   =  50
-#   nmcli_down_timeout × _BT_DOWN_NMCLI_SLOTS(3) = 10 × 3 =  30
-#   _BT_DOWN_MARGIN(20)                                    =  20
-#   Total                                                  = 280s
-bt_logout_timeout: 280
-# Extra seconds systemd waits after bt_logout_timeout before sending SIGKILL.
-# Covers Python teardown overhead and the finally block in bt_pan.py.
-ble_service_stop_overhead_sec: 15
-
-# pan_static_ip is set in runtime/config.json only (not here).
-# This comment documents the constraints for choosing the right value there.
-#
-# CHOOSE AN IP THAT FITS YOUR PHONE'S BT TETHERING SUBNET:
-#   Android: 192.168.44.0/24  → 192.168.44.44/24  (last octet echoes subnet — default)
-#   iOS:     172.20.10.0/28   → 172.20.10.10/28  (third octet repeats as host — only .1–.14 available)
-#
-# IP CONFLICT NOTE: BT PAN in PANU mode is a point-to-point link on its own
-# interface (bnep0) — no other device shares it, so DHCP conflicts are
-# impossible. The only real risk is ROUTING AMBIGUITY: if the admin's phone
-# is simultaneously connected to a WiFi network that also uses the same subnet
-# (e.g. another 192.168.44.0/24 network), the phone's routing table may send
-# traffic to the Pi's IP over WiFi instead of BT. Fix: pick an IP in a subnet
-# unlikely to appear on public WiFi — 10.42.0.100/24 is a safe alternative.
-
-# ----- PAM lockout policy (pam_faillock) -----
-# faillock_deny is set to match _AUTH_FAIL_BLOCK_THRESHOLD (3) in
-# ble-gatt-service.py. The app-layer rate limiter caps each address at 3 PAM
-# failures within a 60-second window, spaced at least 3 seconds apart — so
-# all 3 failures land within ~8 seconds and therefore within pam_faillock's
-# 30-second fail_interval window. Setting deny=3 means the 3rd PAM failure
-# from one address triggers lockout, which the app layer then also prevents
-# from being repeated (it has already blocked that address). This keeps both
-# defenses reachable and consistent: a deny value higher than
-# _AUTH_FAIL_BLOCK_THRESHOLD would be structurally unreachable from a single
-# MAC, because the app layer's 60-second window would let faillock's 30-second
-# window expire between bursts, resetting faillock's counter before it reaches
-# the higher threshold.
-faillock_deny: 3
-# fail_interval: window in which faillock_deny failures trigger a lockout.
-# Must be >= _AUTH_FAIL_MIN_INTERVAL_S * faillock_deny (3 s × 3 = 9 s) so all
-# failures from one app-layer burst fall within a single faillock window.
-# 30 s comfortably covers the worst-case 8-second burst (3 attempts × 3 s each).
-faillock_fail_interval: 30        # seconds
-# unlock_time: how long the lockout lasts. 30 s means even if an attacker with
-# MAC rotation triggers lockout, it clears quickly. Combined with the app-layer
-# 60-second window, the admin can retry after at most 60 s.
-faillock_unlock_time: 30          # seconds
+# session-teardown.sh timeout — ceiling for wifi_ap.py logout.
+# Must cover wifi.timeouts.down in runtime/runtime-config.json (10 s) plus subprocess overhead.
+wifi_logout_timeout: 30
 
 # ----- password quality (pam_pwquality) -----
-# min 8 + max 12 fits within the 20-byte ATT Write Request alongside a 7-char
-# BLE account name and colon separator (7 + 1 + 12 = 20 bytes exactly).
 pwquality_minlen: 8
-pwquality_maxlen: 12
 pwquality_retry: 3                # max passwd retries before rejecting
 pwquality_dcredit: -1             # require at least 1 digit  (-N = minimum N)
 pwquality_ocredit: -1             # require at least 1 special character

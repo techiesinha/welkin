@@ -1,7 +1,7 @@
 """
 network.py — network state reads.
 
-Covers IPv4 addresses (sysfs + ioctl), PAN interface detection, internet
+Covers IPv4 addresses (sysfs + ioctl), WiFi AP interface detection, internet
 reachability, mDNS hostname, and BLE connected devices (bluetoothctl).
 Returns raw values only — no formatting, no interpretation.
 """
@@ -23,7 +23,7 @@ _IFACE_NAME_MAX_LEN     = 15              # kernel truncates ifreq.ifr_name at 1
 _IFACE_PACK_SIZE        = 256             # ifreq struct buffer size
 _IFACE_IP_OFFSET        = 20             # byte offset of sin_addr in sockaddr_in within ifreq
 _IFACE_IP_LEN           = 4              # IPv4 address is 4 bytes
-_PAN_IFACE_PREFIX       = "bnep"         # classic BT PAN interfaces are named bnep0, bnep1, …
+_WIFI_AP_IFACE_PREFIX   = "wlan"         # WiFi AP interface (wlan0)
 _LOOPBACK_IFACE         = "lo"
 
 _INTERNET_CHECK_HOST    = "8.8.8.8"
@@ -59,10 +59,10 @@ def read_network_interfaces() -> list[tuple[str, str]]:
     return results
 
 
-def read_pan_ip() -> str | None:
-    """Return the IPv4 address of the active PAN (bnep*) interface, or None."""
+def read_wifi_ap_ip() -> str | None:
+    """Return the IPv4 address of the active WiFi AP (wlan*) interface, or None."""
     for iface, ip in read_network_interfaces():
-        if iface.startswith(_PAN_IFACE_PREFIX):
+        if iface.startswith(_WIFI_AP_IFACE_PREFIX):
             return ip
     return None
 

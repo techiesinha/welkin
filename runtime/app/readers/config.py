@@ -1,15 +1,14 @@
 """
-config.py — loads and validates runtime/config.json.
+config.py — loads and validates runtime/runtime-config.json.
 
-Single responsibility: parse config.json, validate types and presence,
-expose a typed Config object. Nothing else in the runtime reads config.json
+Single responsibility: parse the config file, validate types and presence,
+expose a typed Config object. Nothing else in the runtime reads config files
 directly — everything goes through this module.
 """
 
 from __future__ import annotations
 
 import datetime
-import ipaddress
 import json
 import re
 import sys
@@ -18,8 +17,7 @@ from typing import NamedTuple
 
 from app.constants import TEXT_ENCODING
 
-_CONFIG_FILE  = Path(__file__).resolve().parents[2] / "config.json"
-_COMMON_FILE  = Path(__file__).resolve().parents[3] / "common" / "config.json"
+_CONFIG_FILE = Path(__file__).resolve().parents[2] / "runtime-config.json"
 
 
 class Config(NamedTuple):
@@ -28,121 +26,107 @@ class Config(NamedTuple):
     sdr_usb_id:             str
     decoder_status_max_age: int
     gps_device:             Path
-    status_file:            Path  # from common/config.json
+    status_file:            Path
     security_log:           Path
     crash_log:              Path
     run_dir:                Path
     max_ble_connections:    int
     ssh_port:               int
     decoder_web_port:       int
-    pan_conn_prefix:        str
-    pan_static_ip:          str
-    bt_cmd_timeout:         int
-    bt_discoverable_timeout:int
-    bt_pair_timeout:        int
-    bt_trust_timeout:       int
-    bt_connect_timeout:     int
-    nmcli_up_timeout:       int
-    nmcli_down_timeout:     int
+    wifi_ap_interface:      str
+    wifi_ap_conn_name:      str
+    wifi_ap_psk:            str
+    wifi_ap_tx_power_dbm:   int
+    wifi_ap_up_timeout:     int
+    wifi_ap_down_timeout:   int
     log_timestamp_fmt:      str
 
 
 _USB_ID_RE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')  # VID:PID — 4 hex digits each
 
+_TX_POWER_MIN: int =  1   # dBm — prevents accidental 0 or negative values
+_TX_POWER_MAX: int = 30   # dBm — above regulatory max in most jurisdictions; iw will cap
 
-def _require_str(data: dict, key: str) -> str:
+
+def _require_str(data: dict, key: str, display_key: str = "") -> str:
     val = data.get(key)
+    name = display_key or key
     if not isinstance(val, str) or not val.strip():
-        print(f"config.json: missing or empty string key '{key}'", file=sys.stderr)
+        print(f"runtime-config.json: missing or empty string key '{name}'", file=sys.stderr)
         sys.exit(1)
     return val.strip()
 
 
-def _require_usb_id(data: dict, key: str) -> str:
-    val = _require_str(data, key)
+def _require_usb_id(data: dict, key: str, display_key: str = "") -> str:
+    val = _require_str(data, key, display_key)
+    name = display_key or key
     if not _USB_ID_RE.match(val):
         print(
-            f"config.json: '{key}' must be in VID:PID format (4 hex digits each, e.g. 0bda:2838), got '{val}'",
+            f"runtime-config.json: '{name}' must be in VID:PID format (4 hex digits each, e.g. 0bda:2838), got '{val}'",
             file=sys.stderr,
         )
         sys.exit(1)
     return val
 
 
-def _require_int(data: dict, key: str) -> int:
+def _require_int(data: dict, key: str, display_key: str = "") -> int:
     val = data.get(key)
+    name = display_key or key
     if not isinstance(val, int) or isinstance(val, bool):
-        print(f"config.json: missing or non-integer key '{key}'", file=sys.stderr)
+        print(f"runtime-config.json: missing or non-integer key '{name}'", file=sys.stderr)
         sys.exit(1)
     return val
 
 
-def _require_positive_int(data: dict, key: str) -> int:
-    val = _require_int(data, key)
+def _require_positive_int(data: dict, key: str, display_key: str = "") -> int:
+    val = _require_int(data, key, display_key)
+    name = display_key or key
     if val <= 0:
-        print(f"config.json: '{key}' must be a positive integer, got {val}", file=sys.stderr)
+        print(f"runtime-config.json: '{name}' must be a positive integer, got {val}", file=sys.stderr)
         sys.exit(1)
     return val
 
 
 _PORT_MIN = 1
 _PORT_MAX = 65535
-_CIDR_MIN_PREFIX = 8  # prefix shorter than /8 would claim a default route on the PAN interface
 
 
-def _require_port(data: dict, key: str) -> int:
-    val = _require_int(data, key)
+def _require_port(data: dict, key: str, display_key: str = "") -> int:
+    val = _require_int(data, key, display_key)
+    name = display_key or key
     if not (_PORT_MIN <= val <= _PORT_MAX):
-        print(f"config.json: '{key}' must be in [{_PORT_MIN}, {_PORT_MAX}], got {val}", file=sys.stderr)
+        print(f"runtime-config.json: '{name}' must be in [{_PORT_MIN}, {_PORT_MAX}], got {val}", file=sys.stderr)
         sys.exit(1)
     return val
 
 
-def _require_abspath(data: dict, key: str) -> Path:
-    val = _require_str(data, key)
+def _require_abspath(data: dict, key: str, display_key: str = "") -> Path:
+    val = _require_str(data, key, display_key)
+    name = display_key or key
     path = Path(val)
     if not path.is_absolute():
-        print(f"config.json: '{key}' must be an absolute path, got '{val}'", file=sys.stderr)
+        print(f"runtime-config.json: '{name}' must be an absolute path, got '{val}'", file=sys.stderr)
         sys.exit(1)
     return path
 
 
-def _require_strftime_fmt(data: dict, key: str) -> str:
-    val = _require_str(data, key)
+def _require_strftime_fmt(data: dict, key: str, display_key: str = "") -> str:
+    val = _require_str(data, key, display_key)
+    name = display_key or key
     try:
         datetime.datetime(2000, 1, 1, 0, 0, 0).strftime(val)
     except ValueError as exc:
-        print(f"config.json: '{key}' is not a valid strftime format: {exc}", file=sys.stderr)
+        print(f"runtime-config.json: '{name}' is not a valid strftime format: {exc}", file=sys.stderr)
         sys.exit(1)
     return val
 
 
-def _require_cidr(data: dict, key: str) -> str:
-    val = _require_str(data, key)
-    try:
-        iface = ipaddress.IPv4Interface(val)
-    except ValueError:
+def _require_tx_power(data: dict, key: str, display_key: str = "") -> int:
+    val = _require_int(data, key, display_key)
+    name = display_key or key
+    if not (_TX_POWER_MIN <= val <= _TX_POWER_MAX):
         print(
-            f"config.json: '{key}' must be a valid IPv4 CIDR address (e.g. 192.168.44.44/24), got '{val}'",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    if iface.ip == iface.network.network_address:
-        print(
-            f"config.json: '{key}' must be a host address, not a network address (got '{val}')",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    if iface.ip == iface.network.broadcast_address:
-        print(
-            f"config.json: '{key}' must be a host address, not the broadcast address (got '{val}')",
-            file=sys.stderr,
-        )
-        sys.exit(1)
-    if iface.network.prefixlen < _CIDR_MIN_PREFIX:
-        print(
-            f"config.json: '{key}' prefix /{iface.network.prefixlen} is too broad for a PAN assignment"
-            f" (minimum /{_CIDR_MIN_PREFIX}); a /0 prefix would claim a default route on the PAN interface",
+            f"runtime-config.json: '{name}' must be in [{_TX_POWER_MIN}, {_TX_POWER_MAX}] dBm, got {val}",
             file=sys.stderr,
         )
         sys.exit(1)
@@ -151,44 +135,47 @@ def _require_cidr(data: dict, key: str) -> str:
 
 def load() -> Config:
     try:
-        common = json.loads(_COMMON_FILE.read_text(encoding=TEXT_ENCODING))
-    except FileNotFoundError:
-        print(f"common/config.json not found at {_COMMON_FILE}", file=sys.stderr)
-        sys.exit(1)
-    except json.JSONDecodeError as exc:
-        print(f"common/config.json is not valid JSON: {exc}", file=sys.stderr)
-        sys.exit(1)
-
-    try:
         data = json.loads(_CONFIG_FILE.read_text(encoding=TEXT_ENCODING))
     except FileNotFoundError:
-        print(f"config.json not found at {_CONFIG_FILE}", file=sys.stderr)
+        print(f"runtime-config.json not found at {_CONFIG_FILE}", file=sys.stderr)
         sys.exit(1)
     except json.JSONDecodeError as exc:
-        print(f"config.json is not valid JSON: {exc}", file=sys.stderr)
+        print(f"runtime-config.json is not valid JSON: {exc}", file=sys.stderr)
         sys.exit(1)
 
+    # Extract nested sections; default to empty dict so missing sections
+    # produce a clear missing-key error below rather than a KeyError here.
+    app     = data.get("app", {})
+    svc     = data.get("services", {})
+    hw      = data.get("hardware", {})
+    ble     = data.get("ble", {})
+    wifi    = data.get("wifi", {})
+    wifi_ap = wifi.get("access_point", {})
+    wifi_to = wifi.get("timeouts", {})
+    ssh     = data.get("ssh", {})
+    net     = data.get("network", {})
+    log     = data.get("logging", {})
+    paths   = data.get("paths", {})
+    dec     = data.get("decoder", {})
+
     return Config(
-        app_name                = _require_str(common, "app_name"),
-        ble_service             = _require_str(data, "ble_service"),
-        sdr_usb_id              = _require_usb_id(data, "sdr_usb_id"),
-        decoder_status_max_age  = _require_positive_int(data, "decoder_status_max_age"),
-        gps_device              = _require_abspath(data, "gps_device"),
-        status_file             = _require_abspath(common, "status_file"),
-        security_log            = _require_abspath(data, "security_log"),
-        crash_log               = _require_abspath(data, "crash_log"),
-        run_dir                 = _require_abspath(data, "run_dir"),
-        max_ble_connections     = _require_positive_int(data, "max_ble_connections"),
-        ssh_port                = _require_port(data, "ssh_port"),
-        decoder_web_port        = _require_port(data, "decoder_web_port"),
-        pan_conn_prefix         = _require_str(data, "pan_conn_prefix"),
-        pan_static_ip           = _require_cidr(data, "pan_static_ip"),
-        bt_cmd_timeout          = _require_positive_int(data, "bt_cmd_timeout"),
-        bt_discoverable_timeout = _require_positive_int(data, "bt_discoverable_timeout"),
-        bt_pair_timeout         = _require_positive_int(data, "bt_pair_timeout"),
-        bt_trust_timeout        = _require_positive_int(data, "bt_trust_timeout"),
-        bt_connect_timeout      = _require_positive_int(data, "bt_connect_timeout"),
-        nmcli_up_timeout        = _require_positive_int(data, "nmcli_up_timeout"),
-        nmcli_down_timeout      = _require_positive_int(data, "nmcli_down_timeout"),
-        log_timestamp_fmt       = _require_strftime_fmt(common, "log_timestamp_fmt"),
+        app_name               = _require_str(app,            "name",            "app.name"),
+        ble_service            = _require_str(svc,            "ble",             "services.ble"),
+        sdr_usb_id             = _require_usb_id(hw,          "sdr_usb_id",      "hardware.sdr_usb_id"),
+        decoder_status_max_age = _require_positive_int(dec,   "status_max_age",  "decoder.status_max_age"),
+        gps_device             = _require_abspath(hw,         "gps_device",      "hardware.gps_device"),
+        status_file            = _require_abspath(paths,      "status_file",     "paths.status_file"),
+        security_log           = _require_abspath(log,        "security_log",    "logging.security_log"),
+        crash_log              = _require_abspath(log,        "crash_log",       "logging.crash_log"),
+        run_dir                = _require_abspath(paths,      "run_dir",         "paths.run_dir"),
+        max_ble_connections    = _require_positive_int(ble,   "max_connections", "ble.max_connections"),
+        ssh_port               = _require_port(ssh,           "port",            "ssh.port"),
+        decoder_web_port       = _require_port(net,           "decoder_web_port","network.decoder_web_port"),
+        wifi_ap_interface      = _require_str(wifi_ap,        "interface",       "wifi.access_point.interface"),
+        wifi_ap_conn_name      = _require_str(wifi_ap,        "conn_name",       "wifi.access_point.conn_name"),
+        wifi_ap_psk            = _require_str(wifi_ap,        "psk",             "wifi.access_point.psk"),
+        wifi_ap_tx_power_dbm   = _require_tx_power(wifi_ap,  "tx_power_dbm",    "wifi.access_point.tx_power_dbm"),
+        wifi_ap_up_timeout     = _require_positive_int(wifi_to,"up",             "wifi.timeouts.up"),
+        wifi_ap_down_timeout   = _require_positive_int(wifi_to,"down",           "wifi.timeouts.down"),
+        log_timestamp_fmt      = _require_strftime_fmt(log,   "timestamp_fmt",   "logging.timestamp_fmt"),
     )

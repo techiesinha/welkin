@@ -171,10 +171,10 @@ echo "welkin: release v${_TARGET_VER}  (${_DEB_NAME})"
 _CURRENT_VER=$(python3 -c "
 import json, sys
 try:
-    print(json.load(open(sys.argv[1]))['app_version'])
+    c = json.load(open(sys.argv[1])); print(c['app']['version'])
 except Exception:
     print('0.0.0')
-" "${_INSTALL_DIR}/common/config.json" 2>/dev/null || echo "0.0.0")
+" "${_INSTALL_DIR}/common/common-config.json" 2>/dev/null || echo "0.0.0")
 
 _IS_DOWNGRADE=0
 if dpkg --compare-versions "$_TARGET_VER" lt "$_CURRENT_VER" 2>/dev/null; then

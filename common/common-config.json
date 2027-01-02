@@ -1,0 +1,10 @@
+{
+    "app": {
+        "name": "Welkin",
+        "version": "1.0.0"
+    },
+    "logging": {
+        "timestamp_fmt": "%Y-%m-%dT%H:%M:%S",
+        "setup_audit_log": "/var/log/welkin/setup-audit.log"
+    }
+}

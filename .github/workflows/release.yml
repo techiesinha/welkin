@@ -29,7 +29,7 @@ jobs:
       - name: Compute new version
         id: ver
         run: |
-          CURRENT=$(python3 -c "import json; print(json.load(open('common/config.json'))['app_version'])")
+          CURRENT=$(python3 -c "import json; c=json.load(open('common/common-config.json')); print(c['app']['version'])")
           if [ "${{ inputs.bump }}" = "none" ]; then
             NEW="$CURRENT"
           else
@@ -44,14 +44,14 @@ jobs:
           echo "new=$NEW" >> $GITHUB_OUTPUT
           echo "Version: $NEW"
 
-      - name: Bump version in common/config.json
+      - name: Bump version in common/common-config.json
         if: inputs.bump != 'none'
         run: |
           python3 -c "
           import json
-          p = 'common/config.json'
+          p = 'common/common-config.json'
           c = json.load(open(p))
-          c['app_version'] = '${{ steps.ver.outputs.new }}'
+          c['app']['version'] = '${{ steps.ver.outputs.new }}'
           open(p, 'w').write(json.dumps(c, indent=4) + '\n')
           "
 
@@ -75,7 +75,7 @@ jobs:
         run: |
           git config user.name "Abhishek Sinha"
           git config user.email "sinha@live.in"
-          git add common/config.json debian/changelog
+          git add common/common-config.json debian/changelog
           git commit -m "Release v${{ steps.ver.outputs.new }}"
           git tag v${{ steps.ver.outputs.new }}
           git push

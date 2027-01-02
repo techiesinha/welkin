@@ -1,9 +1,0 @@
-{
-    "app_name": "Welkin",
-    "app_version": "1.0.0",
-    "status_file": "/opt/welkin/data/status",
-    "log_timestamp_fmt": "%Y-%m-%dT%H:%M:%S",
-    "group_admin": "admin",
-    "group_viewer": "viewer",
-    "setup_audit_log": "/var/log/welkin/setup-audit.log"
-}

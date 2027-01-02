@@ -25,8 +25,8 @@ Depends: ${misc:Depends},
  iptables-persistent,
  ansible
 Description: Welkin ADS-B station management system
- Welkin runs on a Raspberry Pi and provides BLE-authenticated access
- to ADS-B aircraft tracking data. Access is gated through Bluetooth
- Low Energy; admin sessions can open a classic Bluetooth PAN connection
- for SSH access. All network connectivity beyond Bluetooth is disabled
+ Welkin runs on a Raspberry Pi and provides BLE-switched access
+ to ADS-B aircraft tracking data. Writing "connect" over BLE triggers
+ a WiFi access point; SSH access is available over that WiFi AP.
+ All ordinary WiFi client and Ethernet connectivity is disabled
  after initial provisioning.

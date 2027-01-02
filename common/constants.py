@@ -1,11 +1,11 @@
 """
 Shared code constants for both runtime/ and bridge/.
 
-Group names and log_timestamp_fmt are loaded from common/config.json so all
-consumers — Python, shell scripts, and Ansible — share one definition.
+LOG_TIMESTAMP_FMT is loaded from common/common-config.json so all consumers —
+Python, shell scripts, and Ansible — share one definition.
 
 TEXT_ENCODING, STATUS_ENCODING, STATUS_LENGTH are fixed protocol constants;
-they are not operator-configurable and live here rather than in config.json.
+they are not operator-configurable and live here rather than in common-config.json.
 """
 
 from __future__ import annotations
@@ -13,11 +13,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-_cfg = json.loads((Path(__file__).parent / "config.json").read_text(encoding="utf-8"))
+_cfg = json.loads((Path(__file__).parent / "common-config.json").read_text(encoding="utf-8"))
 
-GROUP_ADMIN:       str = _cfg["group_admin"]
-GROUP_VIEWER:      str = _cfg["group_viewer"]
-LOG_TIMESTAMP_FMT: str = _cfg["log_timestamp_fmt"]
+LOG_TIMESTAMP_FMT: str = _cfg["logging"]["timestamp_fmt"]
 
 # General text encoding: log files, config files, subprocess output, BLE packets.
 TEXT_ENCODING   = "utf-8"

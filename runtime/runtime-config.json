@@ -1,0 +1,45 @@
+{
+    "app": {
+        "name": "Welkin"
+    },
+    "services": {
+        "ble": "welkin-ble"
+    },
+    "hardware": {
+        "sdr_usb_id": "0bda:2838",
+        "gps_device": "/dev/ttyUSB0"
+    },
+    "ble": {
+        "max_connections": 3
+    },
+    "wifi": {
+        "access_point": {
+            "interface": "wlan0",
+            "conn_name": "welkin-ap",
+            "psk": "12345678",
+            "tx_power_dbm": 20
+        },
+        "timeouts": {
+            "up": 30,
+            "down": 10
+        }
+    },
+    "ssh": {
+        "port": 22
+    },
+    "network": {
+        "decoder_web_port": 8080
+    },
+    "logging": {
+        "security_log": "/var/log/welkin/runtime-security.log",
+        "crash_log": "/var/log/welkin/runtime-crash.log",
+        "timestamp_fmt": "%Y-%m-%dT%H:%M:%S"
+    },
+    "paths": {
+        "run_dir": "/opt/welkin/runtime/run",
+        "status_file": "/opt/welkin/data/status"
+    },
+    "decoder": {
+        "status_max_age": 90
+    }
+}

@@ -2,5 +2,6 @@
     "name": "adsb",
     "label": "ADS-B decoder bridge",
     "run_interval_sec": 60,
+    "status_file": "/opt/welkin/data/status",
     "payload_format": "NNN NNN — aircraft count (3 digits) SPACE max range in km (3 digits), both zero-padded. The time window (e.g. last hour, all-time) is whatever aircraft_field/distance_field point to in the active decoder config. Updated every 60 s. 000 000 = no decoder running or no data yet."
 }

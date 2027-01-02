@@ -3,23 +3,12 @@
 #
 # manage-users.sh
 #
-# Admin/viewer account management for the Welkin BLE/SSH access model.
-# This script only orchestrates standard Linux account tools — it makes
-# no authentication decision itself (Rule 2).
-#
-# Account model (Rule 7):
-#   - Exactly one admin, permanent. Admin uses TWO accounts:
-#       <ble-account>  — BLE auth only: nologin shell, no sudo. Created by add-ble-admin.
-#       <ssh-account>  — SSH shell: real shell, sudo. Pre-existing from the device imaging
-#                        tool; add-ble-admin does not create or touch it.
-#   - Any number of viewers. Viewer requires ONE account:
-#       <account>      — BLE auth only: nologin shell, no sudo
-#   - Role comes from Linux group membership (admin / viewer).
-#     ble-gatt-service.py reads this after a successful PAM auth.
+# Admin account management for Welkin. The admin account is the SSH account
+# created via Raspberry Pi Imager during initial setup. This script handles
+# password resets and optional account disable/enable/removal for accounts
+# provisioned on the device. It makes no authentication decision itself (Rule 2).
 #
 # Usage:
-#   manage-users.sh add-ble-admin     <ble-account>
-#   manage-users.sh add-viewer    <account>
 #   manage-users.sh remove        <account>
 #   manage-users.sh disable       <account>
 #   manage-users.sh enable        <account>
@@ -32,33 +21,19 @@ export LC_ALL=C.UTF-8
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-_COMMON_CONFIG="/opt/welkin/common/config.json"
+_COMMON_CONFIG="/opt/welkin/common/common-config.json"
 if [[ ! -f "${_COMMON_CONFIG}" ]]; then
-    _COMMON_CONFIG="${SCRIPT_DIR}/../../common/config.json"
+    _COMMON_CONFIG="${SCRIPT_DIR}/../../common/common-config.json"
 fi
 
-# Root check comes first so we fail before running any subprocess.
-# (require_root() is defined below; called here as an inline check to
-# avoid running even the common-config python3 subprocesses as non-root.)
+# Root check first so we fail before running any subprocess.
 [[ "$EUID" -eq 0 ]] || { echo "manage-users: must be run as root" >&2; exit 1; }
 
-# GROUP_ADMIN and GROUP_VIEWER are the single source of truth in common/config.json,
-# shared with runtime/app/constants.py and provision.yml — one definition, three consumers.
-GROUP_ADMIN="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_admin'])" "${_COMMON_CONFIG}")" \
-    || { echo "manage-users: failed to read group_admin from ${_COMMON_CONFIG}" >&2; exit 1; }
-GROUP_VIEWER="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['group_viewer'])" "${_COMMON_CONFIG}")" \
-    || { echo "manage-users: failed to read group_viewer from ${_COMMON_CONFIG}" >&2; exit 1; }
-
-# IMPORTANT: NAME_MAX_LEN / NAME_RE are duplicated in setup/initial-first-run/setup.sh
-# as _ACCOUNT_MAX_LEN / _ACCOUNT_RE. Both must be updated together if the naming rules change.
-NAME_MAX_LEN=7
+NAME_MAX_LEN=32
 NAME_RE="^[a-z][a-z0-9_-]{0,$(( NAME_MAX_LEN - 1 ))}$"
-LOG_FILE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['setup_audit_log'])" "${_COMMON_CONFIG}" 2>/dev/null || echo '/var/log/welkin/setup-audit.log')"
+LOG_FILE="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['logging']['setup_audit_log'])" "${_COMMON_CONFIG}" 2>/dev/null || echo '/var/log/welkin/setup-audit.log')"
 
-# Read log_timestamp_fmt from common/config.json — the single source for all log
-# consumers. Falls back to the default if python3 or the config is unavailable.
-LOG_TIMESTAMP_FMT="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c.get('log_timestamp_fmt','%Y-%m-%dT%H:%M:%S'))" "${_COMMON_CONFIG}")" \
-    2>/dev/null || LOG_TIMESTAMP_FMT="%Y-%m-%dT%H:%M:%S"
+LOG_TIMESTAMP_FMT="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c.get('logging',{}).get('timestamp_fmt','%Y-%m-%dT%H:%M:%S'))" "${_COMMON_CONFIG}" 2>/dev/null || echo '%Y-%m-%dT%H:%M:%S')"
 
 log_action() {
     local level="$1" msg="$2"
@@ -71,65 +46,28 @@ die() {
     exit 1
 }
 
-require_root() {
-    [[ "$EUID" -eq 0 ]] || die "must be run as root"
-}
-
-# Validates a full Linux account name. Rejects empty names, names
-# starting with '-' (parsed as flags by useradd/usermod/userdel), and
-# names containing '/' (directory-traversal risk in home path construction).
 validate_account() {
     local account="$1"
     if [[ -z "$account" ]]; then
         die "account name cannot be empty"
     fi
-    # Variable unquoted on the right side of =~ deliberately: quoting
-    # it makes bash treat it as a literal string, not a regex.
     if [[ ! "$account" =~ $NAME_RE ]]; then
         die "invalid account name '$account' — a-z/0-9/_/- only, starts with a letter, max ${NAME_MAX_LEN} chars"
     fi
 }
 
 account_exists() {
-    # '--' protects against an account literally named '--' being parsed
-    # as getent's own end-of-options marker rather than a name to look up.
     getent passwd -- "$1" >/dev/null 2>&1
 }
 
-require_groups() {
-    # Validate that the role groups created by provision.yml actually exist on
-    # this system. Catches the case where the script is run before provisioning,
-    # and enforces that GROUP_ADMIN/GROUP_VIEWER match the groups on disk rather
-    # than silently creating accounts in the wrong group.
-    getent group -- "$GROUP_ADMIN"  >/dev/null 2>&1 \
-        || die "group '$GROUP_ADMIN' does not exist — run provision.yml first"
-    getent group -- "$GROUP_VIEWER" >/dev/null 2>&1 \
-        || die "group '$GROUP_VIEWER' does not exist — run provision.yml first"
-}
-
-admin_exists() {
-    # Returns true only if the admin group exists AND has at least one member.
-    # getent group returns non-zero if the group is absent; in that case the
-    # subshell exits non-zero and members is empty, which is the same result
-    # as an empty group — both return false. require_groups() is called first
-    # in any command that needs admin_exists() to be meaningful.
-    local members
-    members="$(getent group -- "$GROUP_ADMIN" 2>/dev/null | cut -d: -f4)"
-    [[ -n "$members" ]]
-}
-
 is_admin_account() {
-    # Returns true if account is part of the admin pair:
-    # - BLE admin: member of GROUP_ADMIN
-    # - SSH admin: matches AllowUsers in sshd_config (set once during provisioning)
+    # The admin account is the one listed in sshd_config's AllowUsers — set once
+    # during provisioning and never changed (Rule 7).
     local account="$1" ssh_admin=""
-    getent group -- "$GROUP_ADMIN" 2>/dev/null | cut -d: -f4 | tr ',' '\n' | grep -qx -- "$account" && return 0
     ssh_admin="$(grep '^AllowUsers ' /etc/ssh/sshd_config 2>/dev/null | awk '{print $2}')"
-    [[ -n "$ssh_admin" && "$account" == "$ssh_admin" ]] && return 0
-    return 1
+    [[ -n "$ssh_admin" && "$account" == "$ssh_admin" ]]
 }
 
-# Hands off entirely to passwd — no credential handling in this script (Rule 2).
 set_password_interactive() {
     local account="$1"
     echo "Setting password for $account:"
@@ -142,23 +80,12 @@ try_remove_one() {
     local acct="$1" err="" home_dir=""
     home_dir="$(getent passwd -- "$acct" 2>/dev/null | cut -d: -f6)"
     if [[ -z "$home_dir" ]]; then
-        # Unexpected: every account should have a home dir field in /etc/passwd.
-        # Accounts created with --no-create-home still have an entry — it just
-        # may not exist on disk. Log it so it's visible if something is wrong.
         echo "manage-users: WARNING: could not determine home directory for '$acct' — none found in /etc/passwd" >&2
     fi
     if userdel -r -- "$acct" 2>/dev/null; then
         return 0
     fi
-    # userdel -r failed. Two distinct cases:
-    # (a) The account entry was removed but the home dir deletion failed (e.g. EBUSY).
-    #     Plain userdel will now return "user does not exist" — that is not a real
-    #     error; the account is gone. Emit the orphaned-home warning and succeed.
-    # (b) The account still exists (e.g. active session). Plain userdel also fails.
-    #     Report the error so the operator knows a manual retry is needed.
     if err="$(userdel -- "$acct" 2>&1)"; then
-        # userdel -r left the account in place; plain userdel removed it.
-        # Home dir was NOT removed — warn if it still exists on disk.
         if [[ -n "$home_dir" && -d "$home_dir" ]]; then
             echo "manage-users: WARNING: '$acct' removed but home directory '$home_dir' was not deleted (userdel -r failed). Remove it manually: rm -rf '$home_dir'" >&2
             log_action WARN "remove: deleted $acct but home directory $home_dir not removed — delete manually"
@@ -166,7 +93,6 @@ try_remove_one() {
         return 0
     fi
     if echo "$err" | grep -qi "does not exist"; then
-        # userdel -r removed the account entry but could not delete the home dir.
         if [[ -n "$home_dir" && -d "$home_dir" ]]; then
             echo "manage-users: WARNING: '$acct' removed but home directory '$home_dir' was not deleted (userdel -r partial failure). Remove it manually: rm -rf '$home_dir'" >&2
             log_action WARN "remove: deleted $acct but home directory $home_dir not removed — delete manually"
@@ -178,70 +104,6 @@ try_remove_one() {
     return 1
 }
 
-cmd_add_ble_admin() {
-    local ble_acct="$1"
-    require_groups
-    validate_account "$ble_acct"
-
-    if admin_exists; then
-        log_action ERROR "add-ble-admin: rejected — admin group already has a member (ble=$ble_acct)"
-        die "at least one account is already in the '$GROUP_ADMIN' group — run 'remove' on the existing admin accounts first (note: group may hold a partial pair if a previous add-ble-admin was interrupted)"
-    fi
-
-    if account_exists "$ble_acct"; then
-        log_action ERROR "add-ble-admin: rejected — $ble_acct already exists"
-        die "$ble_acct already exists"
-    fi
-    useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_ADMIN" -- "$ble_acct"
-
-    _ble_acct_created=1
-    trap '
-        if [[ "${_ble_acct_created:-0}" -eq 1 ]]; then
-            echo "manage-users: rolling back — removing $ble_acct" >&2
-            # -f only (no -r): the BLE account was created with --no-create-home,
-            # so there is no home directory to remove; -r would error on a
-            # non-existent directory and could leave the account in place.
-            if ! userdel -f -- "$ble_acct" 2>/dev/null; then
-                echo "manage-users: WARNING: rollback failed — '$ble_acct' may still be in the '$GROUP_ADMIN' group. Remove it manually before retrying: welkin remove $ble_acct" >&2
-                log_action ERROR "add-ble-admin: rollback failed — $ble_acct still in $GROUP_ADMIN group; remove manually before retrying"
-            else
-                log_action WARN "add-ble-admin: interrupted — rolled back $ble_acct"
-            fi
-        fi
-    ' INT TERM EXIT
-
-    set_password_interactive "$ble_acct"
-    _ble_acct_created=0
-    trap - INT TERM EXIT
-
-    log_action INFO "add-ble-admin: created $ble_acct (ble auth, group $GROUP_ADMIN)"
-    echo "Admin BLE account ready: $ble_acct"
-}
-
-cmd_add_viewer() {
-    local account="$1"
-    require_groups
-    validate_account "$account"
-    if account_exists "$account"; then
-        die "$account already exists"
-    fi
-    useradd --no-create-home --shell /usr/sbin/nologin -G "$GROUP_VIEWER" -- "$account"
-    _viewer_acct_created=1
-    trap '
-        if [[ "${_viewer_acct_created:-0}" -eq 1 ]]; then
-            echo "manage-users: rolling back — removing $account" >&2
-            # -f only (no -r): viewer account created with --no-create-home;
-            # no home directory exists to remove.
-            userdel -f -- "$account" 2>/dev/null || true
-        fi
-    ' INT TERM EXIT
-    set_password_interactive "$account"
-    _viewer_acct_created=0
-    trap - INT TERM EXIT
-    log_action INFO "add-viewer: created $account (group $GROUP_VIEWER)"
-    echo "Viewer account created: $account"
-}
-
 cmd_remove() {
     local account="$1"
     validate_account "$account"
@@ -249,8 +111,8 @@ cmd_remove() {
         die "account '$account' does not exist"
     fi
     if is_admin_account "$account"; then
-        log_action ERROR "remove: rejected — '$account' is an admin account; use reset-password to change credentials"
-        die "'$account' is an admin account and cannot be removed — use 'reset-password $account' to change its password"
+        log_action ERROR "remove: rejected — '$account' is the admin SSH account; use reset-password to change credentials"
+        die "'$account' is the admin SSH account and cannot be removed — use 'reset-password $account' to change its password"
     fi
     if try_remove_one "$account"; then
         log_action INFO "remove: deleted $account"
@@ -267,8 +129,8 @@ cmd_disable() {
         die "account '$account' does not exist"
     fi
     if is_admin_account "$account"; then
-        log_action ERROR "disable: rejected — '$account' is an admin account; use reset-password to change credentials"
-        die "'$account' is an admin account and cannot be disabled — use 'reset-password $account' to change its password"
+        log_action ERROR "disable: rejected — '$account' is the admin SSH account; use reset-password to change credentials"
+        die "'$account' is the admin SSH account and cannot be disabled — use 'reset-password $account' to change its password"
     fi
     current_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
     if [[ "${current_hash:0:1}" == "!" ]]; then
@@ -286,13 +148,8 @@ cmd_enable() {
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
     fi
-    # Check the hash BEFORE unlocking so the operator sees any warning before
-    # the action is taken. Strip one leading '!' (the lock prefix usermod -L
-    # adds) to inspect the underlying hash type — a locked account with a real
-    # hash behind the '!' will work normally after unlock; only accounts with
-    # a '*' or empty underlying hash remain non-functional even after unlock.
     shadow_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
-    underlying_hash="${shadow_hash#!}"   # strip at most one leading '!'
+    underlying_hash="${shadow_hash#!}"
     if [[ -z "$underlying_hash" || "$underlying_hash" == "*" || "$underlying_hash" == "!" ]]; then
         echo "manage-users: WARNING: '$account' has no usable password hash (shadow field: '${shadow_hash:-empty}'). Unlocking will succeed but PAM will still reject any login. Run 'reset-password $account' first." >&2
         log_action WARN "enable: $account has unusable underlying hash (shadow: '${shadow_hash:-empty}') — unlock will proceed but logins will still fail; run reset-password"
@@ -308,9 +165,6 @@ cmd_reset_password() {
     if ! account_exists "$account"; then
         die "account '$account' does not exist"
     fi
-    # Warn if the account is currently locked — passwd replaces the hash entirely,
-    # removing the leading '!' that usermod -L added, so reset-password silently
-    # re-enables a disabled account as a side effect.
     local _shadow_hash
     _shadow_hash="$(getent shadow -- "$account" 2>/dev/null | cut -d: -f2)"
     if [[ "${_shadow_hash:0:1}" == "!" ]]; then
@@ -322,17 +176,13 @@ cmd_reset_password() {
 }
 
 case "${1:-}" in
-    add-ble-admin)      [[ $# -eq 2 ]] || die "usage: add-ble-admin <ble-account>"; cmd_add_ble_admin "$2" ;;
-    add-viewer)     [[ $# -eq 2 ]] || die "usage: add-viewer <account>"; cmd_add_viewer "$2" ;;
     remove)         [[ $# -eq 2 ]] || die "usage: remove <account>"; cmd_remove "$2" ;;
     disable)        [[ $# -eq 2 ]] || die "usage: disable <account>"; cmd_disable "$2" ;;
     enable)         [[ $# -eq 2 ]] || die "usage: enable <account>"; cmd_enable "$2" ;;
     reset-password) [[ $# -eq 2 ]] || die "usage: reset-password <account>"; cmd_reset_password "$2" ;;
     *)
         echo "Usage: $0 <command> [args]" >&2
-        echo "  Commands: add-ble-admin <ble-account>" >&2
-        echo "            add-viewer <account>" >&2
-        echo "            remove <account>" >&2
+        echo "  Commands: remove <account>" >&2
         echo "            disable <account>" >&2
         echo "            enable <account>" >&2
         echo "            reset-password <account>" >&2

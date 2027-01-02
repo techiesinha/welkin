@@ -1,5 +1,5 @@
 """
-constants.py — single source of truth for all BLE status packet constants.
+constants.py — single source of truth for all BLE status packet and WiFi AP constants.
 
 Every status character, threshold, and behavioural constant used anywhere in
 the runtime is defined here. No other file hardcodes these values — all
@@ -15,22 +15,21 @@ Requires Python 3.11+ (Raspberry Pi OS Bookworm).
 from __future__ import annotations
 
 import json as _json
-import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal, TypeAlias
 
-from common.constants import TEXT_ENCODING, STATUS_LENGTH as _STATUS_LENGTH_CHECK, GROUP_ADMIN, GROUP_VIEWER  # noqa: E402
-from common.locale.locale_en import CHAR_AUTHENTICATE, CHAR_ADMIN_SSH  # noqa: E402
+from common.constants import TEXT_ENCODING, STATUS_LENGTH as _STATUS_LENGTH_CHECK  # noqa: E402
+from common.locale.locale_en import CHAR_STATION_STATUS, CHAR_WIFI_CONTROL  # noqa: E402
 
 
 # ---------------------------------------------------------------------------
 # Application identity
 # ---------------------------------------------------------------------------
 def _read_app_version() -> str:
-    p = Path(__file__).resolve().parents[2] / "common" / "config.json"
+    p = Path(__file__).resolve().parents[2] / "common" / "common-config.json"
     try:
-        return _json.loads(p.read_text(encoding=TEXT_ENCODING))["app_version"]
+        return _json.loads(p.read_text(encoding=TEXT_ENCODING))["app"]["version"]
     except Exception:
         return "unknown"
 
@@ -261,23 +260,6 @@ ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
 
 
 # ---------------------------------------------------------------------------
-# MAC address validation — classic Bluetooth and BLE.
-# AA:BB:CC:DD:EE:FF format; used by bt_pan.py and ble-gatt-service.py.
-# ---------------------------------------------------------------------------
-
-MAC_RE: Final = re.compile(r'^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}\Z')
-
-
-# ---------------------------------------------------------------------------
-# Role group names — single source is common/config.json via common.constants.
-# Imported above and re-exported here so existing `from app.constants import
-# GROUP_ADMIN` calls throughout the runtime do not need to change.
-# ---------------------------------------------------------------------------
-
-# GROUP_ADMIN and GROUP_VIEWER are imported from common.constants above.
-
-
-# ---------------------------------------------------------------------------
 # BLE packet layout — fixed byte counts.
 # STATUS_LENGTH is the bridge file size; imported from common.constants (single
 # source shared with bridge/app/bridge.py). PACKET_LENGTH and HEALTH_LENGTH are
@@ -342,19 +324,18 @@ class _GattChar:
     label: str
 
 
-AUTH_CHAR:       Final[_GattChar] = _GattChar(
+DATA_CHAR: Final[_GattChar] = _GattChar(
     uuid  = "e70ac142-2c7d-425b-9620-09860829faa7",
-    label = CHAR_AUTHENTICATE,
+    label = CHAR_STATION_STATUS,
 )
-BT_NETWORK_CHAR: Final[_GattChar] = _GattChar(
+WIFI_CHAR: Final[_GattChar] = _GattChar(
     uuid  = "5635520c-690d-4d88-b787-190567ea9ead",
-    label = CHAR_ADMIN_SSH,
+    label = CHAR_WIFI_CONTROL,
 )
 
-# Value the client must write to the enable-bt-network characteristic.
-# Any other value is silently ignored — the characteristic only acts as a
-# switch when this exact string is written (UTF-8).
-BT_NETWORK_ENABLE_VALUE: Final[str] = "connect"
+# Value the client must write to the WiFi control characteristic to bring up
+# the WiFi AP. Any other value is silently ignored.
+WIFI_ENABLE_VALUE: Final[str] = "connect"
 
 
 # ---------------------------------------------------------------------------
@@ -366,7 +347,7 @@ BT_NETWORK_ENABLE_VALUE: Final[str] = "connect"
 USER_DESC_UUID: Final[str] = "00002901-0000-1000-8000-00805f9b34fb"
 
 
-# Auth characteristic read responses live in common.locale.locale_en —
+# WiFi characteristic read responses live in common.locale.locale_en —
 # import from there, not here. Protocol-level GATT wiring (UUIDs, packet bytes)
 # lives here; user-visible display strings live in locale_en.
 
@@ -406,18 +387,11 @@ if len(PACKET_ERROR) != PACKET_LENGTH:
 
 
 # ---------------------------------------------------------------------------
-# bt_pan.py CLI subcommand names — shared between bt_pan.py (dispatch) and
+# wifi_ap.py CLI subcommand names — shared between wifi_ap.py (dispatch) and
 # ble-gatt-service.py (subprocess invocation). Defining them once here makes
 # the interface contract explicit: a rename on one side fails loudly at import
 # rather than silently mismatch at runtime.
 # ---------------------------------------------------------------------------
 
-BT_PAN_CMD_UP:     Final[str] = "up"
-BT_PAN_CMD_DOWN:   Final[str] = "down"
-BT_PAN_CMD_LOGOUT: Final[str] = "logout"
-
-# D-Bus object paths for BlueZ pairing agents.
-# Two agents exist with non-overlapping lifetimes:
-# PAN agent — registered by bt_pan.py during the cmd_up pairing window only.
-#             Uses DisplayYesNo to auto-confirm SSP numeric comparison for PAN.
-BT_PAN_AGENT_PATH: Final[str] = "/welkin/panagent"
+WIFI_AP_CMD_UP:     Final[str] = "up"
+WIFI_AP_CMD_LOGOUT: Final[str] = "logout"

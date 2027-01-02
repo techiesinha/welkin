@@ -46,7 +46,7 @@ from common.locale.locale_en import (           # noqa: E402
     LBL_RAM,
     LBL_STORAGE,
     LBL_BLE_CONNECTED,
-    LBL_BT_NETWORK,
+    LBL_WIFI_NETWORK,
     LBL_INTERNET,
     LBL_IP_ADDRESS,
     LBL_MDNS,
@@ -174,8 +174,8 @@ def main() -> None:
         for mac in ble_devices[1:]:
             print(_row("", mac))
 
-    pan_ip = sensors.read_pan_ip()
-    print(_row(LBL_BT_NETWORK, f"{VAL_ACTIVE}  ({pan_ip})" if pan_ip else VAL_INACTIVE))
+    wifi_ip = sensors.read_wifi_ap_ip()
+    print(_row(LBL_WIFI_NETWORK, f"{VAL_ACTIVE}  ({wifi_ip})" if wifi_ip else VAL_INACTIVE))
 
     print(_row(LBL_INTERNET, VAL_YES if sensors.check_internet_reachable() else VAL_NO))
 

@@ -31,8 +31,7 @@ from pathlib import Path
 _ADSB_DIR   = Path(__file__).resolve().parent          # /opt/welkin/bridge/adsb
 _BRIDGE_DIR = _ADSB_DIR.parent                         # /opt/welkin/bridge
 _WELKIN_DIR = _BRIDGE_DIR.parent                       # /opt/welkin
-_COMMON_CFG = _WELKIN_DIR / "common" / "config.json"
-_BRIDGE_CFG = _ADSB_DIR / "config.json"
+_BRIDGE_CFG = _ADSB_DIR / "adsb-config.json"
 
 sys.path.insert(0, str(_WELKIN_DIR))
 from common.constants import (  # noqa: E402
@@ -59,7 +58,7 @@ logger = logging.getLogger("welkin.bridge")
 # ---------------------------------------------------------------------------
 _MAX_FIELD_VAL        = 999
 _METRES_PER_KM        = 1000
-_CFG_KEY_STATUS_FILE  = "status_file"
+_CFG_KEY_STATUS_FILE  = "status_file"     # path bridge writes the 7-byte payload to
 _CFG_KEY_RUN_INTERVAL = "run_interval_sec"
 _DEFAULT_RUN_INTERVAL = 60
 _FD_CLOSED: int       = -1   # sentinel: fd has been closed; skip double-close in finally
@@ -243,27 +242,23 @@ def main() -> None:
         _cmd_list(_detector.load_configs())
         return
 
+    bridge = _load_json(_BRIDGE_CFG, "bridge/adsb/adsb-config.json")
+
+    if _CFG_KEY_STATUS_FILE not in bridge:
+        logger.error("adsb-config.json is missing required key '%s'", _CFG_KEY_STATUS_FILE)
+        sys.exit(1)
+    status_file = Path(bridge[_CFG_KEY_STATUS_FILE])
+
     if "--status" in sys.argv:
-        common = _load_json(_COMMON_CFG, "common/config.json")
-        if _CFG_KEY_STATUS_FILE not in common:
-            logger.error("common/config.json is missing required key '%s'", _CFG_KEY_STATUS_FILE)
-            sys.exit(1)
-        _cmd_status(_detector.load_configs(), Path(common[_CFG_KEY_STATUS_FILE]))
+        _cmd_status(_detector.load_configs(), status_file)
         return
 
-    common   = _load_json(_COMMON_CFG, "common/config.json")
-    bridge   = _load_json(_BRIDGE_CFG, "bridge/adsb/config.json")
     decoders = _detector.load_configs()
-
-    if _CFG_KEY_STATUS_FILE not in common:
-        logger.error("common/config.json is missing required key '%s'", _CFG_KEY_STATUS_FILE)
-        sys.exit(1)
-    status_file = Path(common[_CFG_KEY_STATUS_FILE])
 
     try:
         interval_sec = int(bridge.get(_CFG_KEY_RUN_INTERVAL, _DEFAULT_RUN_INTERVAL))
     except (ValueError, TypeError) as exc:
-        logger.error("bridge/adsb/config.json: invalid value for '%s': %s", _CFG_KEY_RUN_INTERVAL, exc)
+        logger.error("bridge/adsb/adsb-config.json: invalid value for '%s': %s", _CFG_KEY_RUN_INTERVAL, exc)
         sys.exit(1)
 
     logger.info(

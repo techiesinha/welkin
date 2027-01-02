@@ -11,7 +11,7 @@
 #
 #   Step 1 — Config files (both first install and upgrade):
 #     The .deb installs new defaults alongside the live files with a .dist
-#     suffix (e.g. common/config.json.dist). This script then:
+#     suffix (e.g. common/common-config.json.dist). This script then:
 #       JSON configs — first install: copy .dist → live.
 #                      upgrade: merge new keys from .dist into live,
 #                               preserving all existing operator-set values.
@@ -44,10 +44,10 @@ MERGE_SCRIPT="${INSTALL_DIR}/setup/upgrade/merge-config.py"
 # JSON configs: merged on upgrade (new keys added, existing values preserved).
 # Format: "live-path:dist-path"
 JSON_CONFIG_PAIRS=(
-    "${INSTALL_DIR}/common/config.json:${INSTALL_DIR}/common/config.json.dist"
-    "${INSTALL_DIR}/runtime/config.json:${INSTALL_DIR}/runtime/config.json.dist"
-    "${INSTALL_DIR}/bridge/adsb/config.json:${INSTALL_DIR}/bridge/adsb/config.json.dist"
-    "${INSTALL_DIR}/common/decoders/config.json:${INSTALL_DIR}/common/decoders/config.json.dist"
+    "${INSTALL_DIR}/common/common-config.json:${INSTALL_DIR}/common/common-config.json.dist"
+    "${INSTALL_DIR}/runtime/runtime-config.json:${INSTALL_DIR}/runtime/runtime-config.json.dist"
+    "${INSTALL_DIR}/bridge/adsb/adsb-config.json:${INSTALL_DIR}/bridge/adsb/adsb-config.json.dist"
+    "${INSTALL_DIR}/common/decoders/decoder-config.json:${INSTALL_DIR}/common/decoders/decoder-config.json.dist"
 )
 
 # YAML configs: replaced entirely on upgrade.

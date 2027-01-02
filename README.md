@@ -1,31 +1,31 @@
 # Welkin
 
-Welkin is a **BLE-gated access layer** for a headless Raspberry Pi.
+Welkin is a **BLE-switched access layer** for a headless Raspberry Pi.
 
-Once provisioned, the device has no WiFi or Ethernet. The only way to reach it is:
+Once provisioned, the device has no WiFi client or Ethernet. The only way to reach it is:
 
 ```
-BLE authentication  ->  enable-bt-network  ->  Bluetooth PAN  ->  SSH
+BLE write "connect"  ->  WiFi AP  ->  SSH
 ```
 
-Nothing reaches SSH without first authenticating over BLE.
+Nothing reaches SSH without first triggering the WiFi AP over BLE.
 
 ---
 
 ## What Welkin does
 
-- Cuts WiFi and Ethernet permanently at provisioning time
-- Runs a BLE GATT server that authenticates credentials via PAM
-- On successful admin auth, brings up classic Bluetooth PAN and opens SSH
-- Tears down the BT session immediately on BLE disconnect, logout, or link drop
+- Cuts WiFi client and Ethernet permanently at provisioning time (WiFi radio stays on for the AP)
+- Runs a BLE GATT server that acts as a simple switch
+- Writing `connect` to the WiFi characteristic brings up a WPA2 WiFi access point
+- Tears down the WiFi AP immediately on BLE disconnect or SSH logout
 - Returns a 20-byte health status string over BLE on demand (`data-pull`)
-- Manages admin and viewer accounts via `welkin <command>`
+- Manages the admin account via `welkin <command>`
 
 ## What Welkin does not do
 
 Welkin has no knowledge of the application hardware running alongside it. It checks peripheral health for the status packet but does not control or configure any of it.
 
-The 20-byte `data-pull` characteristic is a health snapshot only. Full data access happens over SSH once BT PAN is up. nRF Connect is the reference BLE client. No custom app.
+The 20-byte `data-pull` characteristic is a health snapshot only. Full data access happens over SSH once the WiFi AP is up. nRF Connect is the reference BLE client. No custom app.
 
 ---
 
@@ -138,60 +138,47 @@ sudo welkin setup
 
 `apt install` resolves and installs all dependencies automatically.
 
-The setup script prompts for:
-
-1. **BLE account name**: a new nologin account used only for BLE authentication (e.g. `admin_ble`). Names must start with a lowercase letter, use only `a-z`, `0-9`, `_`, `-`, and be at most 7 characters (to fit inside the 20-byte BLE packet).
-
 The SSH account is auto-detected from the account you used to run `sudo` -- no prompt needed.
 
-It then configures the system and prompts you to type and confirm a password for the BLE account. After that it pauses for BLE verification.
+It configures the system and pauses for BLE and WiFi AP verification.
 
-**Do not type `yes` at the BLE verification prompt until you have confirmed BLE access from your phone (see below). After `yes`, WiFi and Ethernet are permanently disabled.**
+**Do not type `yes` at the verification prompt until you have confirmed BLE and WiFi AP access from your phone (see below). After `yes`, WiFi client and Ethernet are permanently disabled.**
 
 ---
 
-### BLE verification (before the final `yes`)
+### BLE and WiFi AP verification (before the final `yes`)
 
 In nRF Connect, each characteristic shows its label when you expand it -- look for the text under **Descriptors** (the 0x2901 User Description). Use these labels to identify which characteristic is which:
 
 | Label | What to do |
 |---|---|
-| `Login+Status: write user:pass, read health` | Write credentials; read health data once authenticated |
-| `SSH: read status, write connect (admin)` | Write `connect` to open BT PAN (admin only) |
+| `Station Status: read [!]RSG bat cpu uptime aircraft max_km` | Tap Read -- you should see a 20-character health string |
+| `WiFi AP: write connect to enable` | Write `connect` to bring up the WiFi AP |
 
 While `welkin setup` is waiting at the verification prompt:
 
 1. Open **nRF Connect** > Scanner tab > start scanning > look for **WELKIN_XXXXX**
 2. Tap **Connect**
-3. Expand the custom GATT service > find the characteristic labelled **`Login+Status: write user:pass, read health`**
-4. Tap the write (upload arrow) icon > set the value type to **UTF-8** > enter `<ble-account>:<password>` (the account name and password you just set)
-5. Send the write. If authentication succeeds, it completes without error.
+3. Expand the custom GATT service > find the characteristic labelled **`Station Status: read [!]RSG bat cpu uptime aircraft max_km`**
+4. Tap Read (down arrow) -- you should see a 20-character string, e.g. `!RSg F N 03s 000 000`
+5. Find the characteristic labelled **`WiFi AP: write connect to enable`**
+6. Tap Write (up arrow) > set the value type to **UTF-8** > enter `connect` > send
+7. Open phone Settings > WiFi > join **WELKIN_XXXXX** using the initial password `12345678`
+8. SSH in: `ssh <your-username>@<ip-shown-by-welkin-ap-read>`
 
 Once confirmed, return to the SSH session and type `yes`.
 
 ---
 
-### Optional: hardware-level WiFi disable
-
-For a guarantee independent of OS state, add to `/boot/firmware/config.txt`:
-
-```
-dtoverlay=disable-wifi
-```
-
-This prevents the WiFi chipset from initialising at firmware level and survives NetworkManager reinstalls. Revert by mounting the SD card on another machine and removing the line.
-
----
-
 ### Recovery
 
-There is no software recovery path after the network cutover. To restore ordinary networking, mount the SD card on a laptop, restore NetworkManager state under `/var/lib/NetworkManager/` (and remove `dtoverlay=disable-wifi` from `/boot/firmware/config.txt` if added), or re-flash the SD card entirely.
+There is no software recovery path after the network cutover. To restore ordinary networking, mount the SD card on a laptop and restore NetworkManager state under `/var/lib/NetworkManager/`, or re-flash the SD card entirely.
 
 ---
 
 ## Upgrading
 
-Upgrades download a release from GitHub. The Pi must have internet access -- enable Bluetooth tethering on your phone first, then SSH in.
+Upgrades download a release from GitHub. The Pi must have internet access -- connect over BLE, trigger the WiFi AP, join the AP on your phone, enable phone hotspot/tethering so the Pi gets internet, then SSH in.
 
 ```bash
 sudo welkin upgrade                    # install the latest release
@@ -209,7 +196,7 @@ sudo welkin clean install 1.2.0       # wipe configs, then install a specific ve
 
 You will be asked to type `YES` to confirm before anything is deleted.
 
-After a clean install, check your runtime configuration (`/opt/welkin/runtime/config.json`) -- values like `sdr_usb_id`, `gps_device`, and `pan_static_ip` are reset to defaults and may need to be updated for your hardware.
+After a clean install, check your runtime configuration (`/opt/welkin/runtime/config.json`) -- values like `sdr_usb_id`, `gps_device`, and `wifi_ap_psk` are reset to defaults and may need to be updated for your hardware.
 
 ---
 
@@ -221,7 +208,7 @@ After a clean install, check your runtime configuration (`/opt/welkin/runtime/co
 welkin health
 ```
 
-Shows a human-readable snapshot of every monitored system component: alert status, radio, software decoder (with actual process name), GPS fix and satellite count, battery, CPU temperature band, CPU frequency, load average, under-voltage flags, RAM, storage, connected BLE devices, Bluetooth network state, internet reachability, IP addresses, mDNS name, service restart counts, and uptime.
+Shows a human-readable snapshot of every monitored system component: alert status, radio, software decoder (with actual process name), GPS fix and satellite count, battery, CPU temperature band, CPU frequency, load average, under-voltage flags, RAM, storage, connected BLE devices, WiFi AP state, IP addresses, mDNS name, service restart counts, and uptime.
 
 The alert line at the top is `OK` when all fields are in normal range and `FAULT` when any field needs attention. The GPS line shows `Locked(6)` (satellite count in brackets) or `No fix`.
 
@@ -245,30 +232,16 @@ Shows the SDR dongle's USB hardware info (manufacturer, product name, serial num
 
 ## How access works
 
-1. Open **nRF Connect** on your phone, connect to **WELKIN_XXXXX**, find the characteristic labelled **`Login+Status: write user:pass, read health`**, and write `username:password` (UTF-8). PAM authenticates; role (admin or viewer) is read from Linux group membership.
+1. Open **nRF Connect** on your phone, connect to **WELKIN_XXXXX**, find the characteristic labelled **`WiFi AP: write connect to enable`**, and write `connect` (UTF-8). The Pi brings up its WiFi access point.
 
-2. Admin only: find the characteristic labelled **`SSH: read status, write connect (admin)`** and write `connect` to it. The Pi makes itself discoverable over classic Bluetooth and waits for your phone to pair.
+2. Open phone **Settings → WiFi** and join **WELKIN_XXXXX**. The default password is `12345678` (change it after first login with `sudo nmcli connection modify welkin-ap wifi-sec.psk <new-password>`).
 
-3. Enable **Bluetooth tethering** on your phone before pairing. Do this now if you haven't already:
-   - **Android**: Settings → Connections → Mobile Hotspot and Tethering → Bluetooth tethering → on
-   - **iPhone**: Settings → Personal Hotspot → Allow Others to Join → on
+3. Read the WiFi AP characteristic -- it now shows `WiFi: <ip>`. Use that IP to SSH in:
+   ```bash
+   ssh <your-username>@<ip>
+   ```
 
-4. On your phone, open **Settings → Bluetooth**. After a few seconds **WELKIN_XXXXX** appears in the list of available devices. Tap it.
-
-   A **pairing request** appears with a 6-digit passkey. Tap **Pair** to confirm. The Pi auto-accepts -- no action needed there.
-
-   After the passkey is confirmed, the Pi connects to your Bluetooth tethering automatically. You do not need to tap anything else in Bluetooth settings -- the connection completes on its own within a few seconds.
-
-   > **Paired but no internet?** This is an Android timing issue where the tethering service isn't ready when the connection attempt arrives. Toggle Bluetooth tethering **off then on** in Android settings, then return to nRF Connect, write `connect` again, and re-pair. The second attempt succeeds reliably.
-
-5. SSH into the Pi using any standard SSH client. The default BT PAN IP is `192.168.44.44`.
-   - **Phone**: use any SSH client app (e.g. Termius or JuiceSSH on Android, Prompt on iOS). Connect to `192.168.44.44`, port 22.
-   - **Laptop / desktop**: connect your laptop to your phone's hotspot, then:
-     ```bash
-     ssh <ssh-username>@192.168.44.44
-     ```
-
-6. Session ends on BLE disconnect, `logout`, or BT link drop (phone out of range, BT off, battery dead). All paths run the same teardown: disconnect BT, forget pairing, remove firewall rule, restart BLE.
+4. Session ends on BLE disconnect or SSH `logout`. The WiFi AP is torn down automatically -- any connected clients lose the network.
 
 ---
 
@@ -276,36 +249,18 @@ Shows the SDR dongle's USB hardware info (manufacturer, product name, serial num
 
 ### Account model
 
-Welkin has two roles: **admin** and **viewer**.
-
-**Admin** requires two separate Linux accounts:
-- A **BLE account** (`<ble>`) -- used only for BLE authentication. No shell, no sudo. You choose the name (e.g. `admin_ble`). Max 7 characters.
-- An **SSH account** -- the account you created in Raspberry Pi Imager when flashing the SD card (e.g. `pi`). This already exists; it is not touched by `add-ble-admin`. Has a shell and sudo.
-
-The two accounts are independent credentials with no technical connection between them. The BLE account authenticates you over Bluetooth; once BT PAN is up you SSH in using the SSH account. A compromised BLE password never grants SSH access, and vice versa.
-
-**Viewer** requires one account -- BLE auth only, no SSH counterpart.
-
-There is exactly one admin at a time. If you need to hand it to a different person: remove the existing admin first, then add the new one.
+There is one admin account -- the account you created in Raspberry Pi Imager when flashing the SD card. It is the only account with SSH access and sudo.
 
 ### Commands
 
 ```bash
-sudo welkin add-ble-admin <ble>        # add the admin BLE account (one admin at a time)
-sudo welkin add-viewer <account>       # add a viewer BLE account
-sudo welkin remove     <account>       # permanent removal
-sudo welkin disable    <account>       # temporary lock (account kept, password locked)
-sudo welkin enable     <account>       # unlock a disabled account
+sudo welkin remove         <account>   # permanent removal
+sudo welkin disable        <account>   # temporary lock (account kept, password locked)
+sudo welkin enable         <account>   # unlock a disabled account
 sudo welkin reset-password <account>   # reset password interactively
 ```
 
-Account names: lowercase letters, digits, `_` or `-`, start with a letter. BLE accounts are limited to 7 characters. SSH and viewer accounts can be up to 32 characters.
-
-If the SSH admin account changes after provisioning:
-
-```bash
-sudo welkin set-ssh-admin <new-ssh-account>
-```
+Account names: lowercase letters, digits, `_` or `-`, start with a letter, up to 32 characters.
 
 ---
 

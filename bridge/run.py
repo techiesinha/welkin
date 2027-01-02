@@ -2,8 +2,8 @@
 """
 run.py — bridge launcher for Welkin.
 
-Reads common/decoders/config.json for active_decoder_type, then exec()s into
-that bridge's bridge.py, forwarding all arguments unchanged.
+Reads common/decoders/decoder-config.json for active_decoder_type, then exec()s
+into that bridge's bridge.py, forwarding all arguments unchanged.
 Called by welkin-bridge.service and by the welkin CLI.
 """
 import json
@@ -13,7 +13,7 @@ from pathlib import Path
 
 _BRIDGE_DIR = Path(__file__).resolve().parent
 _WELKIN_DIR = _BRIDGE_DIR.parent
-_CFG        = _WELKIN_DIR / "common" / "decoders" / "config.json"
+_CFG        = _WELKIN_DIR / "common" / "decoders" / "decoder-config.json"
 
 try:
     active = json.loads(_CFG.read_text())["active_decoder_type"]
@@ -24,7 +24,7 @@ script = None
 for _d in _BRIDGE_DIR.iterdir():
     if not _d.is_dir():
         continue
-    _bcfg = _d / "config.json"
+    _bcfg = _d / f"{_d.name}-config.json"
     if not _bcfg.exists():
         continue
     try:

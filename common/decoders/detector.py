@@ -5,8 +5,8 @@ Single responsibility: load decoder configs for the active decoder type from
 common/decoders/<active_decoder_type>/ and detect which decoder process is running.
 
 Used by both bridge/ and runtime/ — neither package imports from the other.
-Active decoder type is stored in common/decoders/config.json so both trees
-share one source of truth. All decoder-related files live in this one folder.
+Active decoder type is stored in common/decoders/decoder-config.json so both
+trees share one source of truth. All decoder-related files live in this one folder.
 
 Usage:
     from common.decoders import detector as _detector
@@ -25,14 +25,14 @@ from common.constants import TEXT_ENCODING
 logger = logging.getLogger(__name__)
 
 _DECODERS_DIR: Final[Path] = Path(__file__).resolve().parent
-_CFG:          Final[Path] = _DECODERS_DIR / "config.json"
+_CFG:          Final[Path] = _DECODERS_DIR / "decoder-config.json"
 
 _PROC_PATH:         Final[Path] = Path("/proc")
 _PROC_COMM_MAX_LEN: Final[int]  = 15   # Linux truncates /proc/<pid>/comm at 15 chars
 
 
 def active_decoder_type() -> str:
-    """Return the active decoder type from common/decoders/config.json, or '' on error."""
+    """Return the active decoder type from common/decoders/decoder-config.json, or '' on error."""
     try:
         return json.loads(_CFG.read_text(encoding=TEXT_ENCODING)).get("active_decoder_type", "")
     except Exception as exc:

@@ -10,8 +10,6 @@
         {
             "group": "Account management (requires sudo)",
             "items": [
-                {"name": "add-viewer  <account>",      "description": "Add a viewer BLE account"},
-                {"name": "add-ble-admin  <ble>",        "description": "Add the admin BLE auth account"},
                 {"name": "remove      <account>",      "description": "Remove an account permanently"},
                 {"name": "disable     <account>",      "description": "Temporarily lock an account"},
                 {"name": "enable      <account>",      "description": "Unlock a disabled account"},
@@ -22,7 +20,7 @@
         {
             "group": "Logs (follow mode — Ctrl-C to exit)",
             "items": [
-                {"name": "logs",            "description": "Security log (auth, role decisions, PAN events)"},
+                {"name": "logs",            "description": "Security log (WiFi AP events, teardowns)"},
                 {"name": "logs service",    "description": "BLE service journal"},
                 {"name": "logs bridge",     "description": "Bridge service journal"}
             ]
@@ -36,7 +34,7 @@
             ]
         },
         {
-            "group": "Upgrades (require sudo and internet via BT tethering)",
+            "group": "Upgrades (require sudo and internet via phone tethering)",
             "items": [
                 {"name": "upgrade",                  "description": "Install the latest release from GitHub"},
                 {"name": "install <version>",        "description": "Install a specific version (e.g. 1.2.0) — downgrades allowed"},

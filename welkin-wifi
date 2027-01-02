@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Abhishek Sinha. All rights reserved.
+#
+# welkin-wifi — WiFi access point management for the Welkin station.
+#
+# Credential handling (PSK) is delegated entirely to nmcli — this script
+# never stores, echoes, or validates the password value itself (Rule 2).
+#
+# Usage:
+#   sudo welkin-wifi change password   — change the WiFi AP PSK via nmcli
+#   sudo welkin-wifi change ssid <name> — change the WiFi AP SSID
+#   sudo welkin-wifi up                — bring up the WiFi AP
+#   sudo welkin-wifi down              — tear down the WiFi AP
+#        welkin-wifi status            — show current WiFi AP state (no sudo)
+#        welkin-wifi --version         — print version and exit
+
+set -euo pipefail
+export LC_ALL=C.UTF-8
+
+_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Resolve paths — works from repo root and when installed as a package.
+if [[ -d "/opt/welkin/common" ]]; then
+    _COMMON_CFG="/opt/welkin/common/common-config.json"
+else
+    _COMMON_CFG="${_SCRIPT_DIR}/common/common-config.json"
+fi
+if [[ -f "/opt/welkin/runtime/runtime-config.json" ]]; then
+    _RUNTIME_CFG="/opt/welkin/runtime/runtime-config.json"
+else
+    _RUNTIME_CFG="${_SCRIPT_DIR}/runtime/runtime-config.json"
+fi
+if [[ -d "/opt/welkin/runtime" ]]; then
+    _WIFI_AP_SCRIPT="/opt/welkin/runtime/app/os/wifi_ap.py"
+else
+    _WIFI_AP_SCRIPT="${_SCRIPT_DIR}/runtime/app/os/wifi_ap.py"
+fi
+
+_APP_NAME="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['app']['name'])" "${_COMMON_CFG}" 2>/dev/null || echo 'Welkin')"
+_APP_VERSION="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['app']['version'])" "${_COMMON_CFG}" 2>/dev/null || echo 'unknown')"
+_CONN_NAME="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['wifi']['access_point']['conn_name'])" "${_RUNTIME_CFG}" 2>/dev/null || echo 'welkin-ap')"
+_INTERFACE="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['wifi']['access_point']['interface'])" "${_RUNTIME_CFG}" 2>/dev/null || echo 'wlan0')"
+
+_require_root() {
+    if [[ "$EUID" -ne 0 ]]; then
+        echo "welkin-wifi: this command requires sudo" >&2
+        exit 1
+    fi
+}
+
+_conn_exists() {
+    nmcli -t -f NAME connection show "${_CONN_NAME}" >/dev/null 2>&1
+}
+
+_ap_is_active() {
+    nmcli -t -f NAME,STATE connection show --active 2>/dev/null \
+        | grep -q "^${_CONN_NAME}:activated" 2>/dev/null
+}
+
+case "${1:-}" in
+    --version)
+        echo "${_APP_NAME}-WiFi v${_APP_VERSION}"
+        exit 0
+        ;;
+
+    change)
+        _require_root
+        case "${2:-}" in
+            password)
+                if ! _conn_exists; then
+                    echo "welkin-wifi: WiFi AP profile '${_CONN_NAME}' does not exist yet." >&2
+                    echo "Run 'sudo welkin-wifi up' at least once to create it." >&2
+                    exit 1
+                fi
+                # nmcli --ask prompts for the PSK value without echoing.
+                # WPA2 PSK validation (8-63 chars) is enforced by nmcli.
+                # This script never sees or stores the value.
+                nmcli --ask connection modify "${_CONN_NAME}" wifi-sec.psk
+                if _ap_is_active; then
+                    echo "WiFi AP is currently active. Restarting to apply new password..."
+                    python3 "${_WIFI_AP_SCRIPT}" logout
+                    python3 "${_WIFI_AP_SCRIPT}" up
+                fi
+                echo "WiFi AP password updated."
+                ;;
+
+            ssid)
+                new_ssid="${3:-}"
+                if [[ -z "$new_ssid" ]]; then
+                    echo "welkin-wifi change ssid: SSID required" >&2
+                    exit 1
+                fi
+                # 802.11 SSID max is 32 bytes.
+                _ssid_bytes="$(python3 -c "import sys; print(len(sys.argv[1].encode()))" "${new_ssid}")"
+                if [[ "$_ssid_bytes" -gt 32 ]]; then
+                    echo "welkin-wifi change ssid: SSID must be at most 32 bytes (got ${_ssid_bytes})" >&2
+                    exit 1
+                fi
+                if ! _conn_exists; then
+                    echo "welkin-wifi: WiFi AP profile '${_CONN_NAME}' does not exist yet." >&2
+                    echo "Run 'sudo welkin-wifi up' at least once to create it." >&2
+                    exit 1
+                fi
+                nmcli connection modify "${_CONN_NAME}" 802-11-wireless.ssid "${new_ssid}"
+                if _ap_is_active; then
+                    echo "WiFi AP is currently active. Restarting to apply new SSID..."
+                    python3 "${_WIFI_AP_SCRIPT}" logout
+                    python3 "${_WIFI_AP_SCRIPT}" up
+                fi
+                echo "WiFi AP SSID updated to '${new_ssid}'."
+                ;;
+
+            *)
+                echo "welkin-wifi change: subcommand required" >&2
+                echo "  welkin-wifi change password" >&2
+                echo "  welkin-wifi change ssid <name>" >&2
+                exit 1
+                ;;
+        esac
+        ;;
+
+    up)
+        _require_root
+        python3 "${_WIFI_AP_SCRIPT}" up
+        ;;
+
+    down)
+        _require_root
+        python3 "${_WIFI_AP_SCRIPT}" logout
+        ;;
+
+    status)
+        if _ap_is_active 2>/dev/null; then
+            _ip="$(ip -4 addr show "${_INTERFACE}" 2>/dev/null \
+                | grep -oP '(?<=inet\s)\d+(\.\d+){3}' | head -1 || true)"
+            echo "WiFi AP: active"
+            [[ -n "${_ip:-}" ]] && echo "IP:      ${_ip}"
+        else
+            echo "WiFi AP: inactive"
+        fi
+        ;;
+
+    "")
+        echo "${_APP_NAME}-WiFi v${_APP_VERSION}"
+        echo ""
+        echo "Usage: welkin-wifi <command>"
+        echo ""
+        echo "  change password        Change the WiFi AP PSK (WPA2, min 8 chars)"
+        echo "  change ssid <name>     Change the WiFi AP SSID (max 32 bytes)"
+        echo "  up                     Bring up the WiFi AP"
+        echo "  down                   Tear down the WiFi AP"
+        echo "  status                 Show current WiFi AP state"
+        echo ""
+        echo "change, up, and down require sudo."
+        exit 0
+        ;;
+
+    *)
+        echo "welkin-wifi: unknown command '${1}'" >&2
+        echo "Run 'welkin-wifi' for usage." >&2
+        exit 1
+        ;;
+esac

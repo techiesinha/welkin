@@ -17,6 +17,7 @@ override_dh_install:
 	install -d $(PKG)/usr/bin
 	install -m 0755 welkin         $(PKG)/usr/bin/welkin
 	install -m 0755 welkin-bridge  $(PKG)/usr/bin/welkin-bridge
+	install -m 0755 welkin-wifi    $(PKG)/usr/bin/welkin-wifi
 
 	# --- common ---
 	install -d $(PKG)/opt/welkin/common
@@ -38,13 +39,13 @@ override_dh_install:
 	install -m 0644 common/commands/welkin-bridge.json $(PKG)/opt/welkin/common/commands/
 	# Config files installed as .dist — postinst merges new keys into the live
 	# file, preserving any operator-set values (Rule 9 upgrade path).
-	install -m 0644 common/config.json           $(PKG)/opt/welkin/common/config.json.dist
-	install -m 0644 common/decoders/config.json  $(PKG)/opt/welkin/common/decoders/config.json.dist
+	install -m 0644 common/common-config.json           $(PKG)/opt/welkin/common/common-config.json.dist
+	install -m 0644 common/decoders/decoder-config.json $(PKG)/opt/welkin/common/decoders/decoder-config.json.dist
 
 	# --- runtime ---
 	install -d $(PKG)/opt/welkin/runtime
-	install -m 0644 runtime/requirements.txt  $(PKG)/opt/welkin/runtime/
-	install -m 0644 runtime/config.json       $(PKG)/opt/welkin/runtime/config.json.dist
+	install -m 0644 runtime/requirements.txt       $(PKG)/opt/welkin/runtime/
+	install -m 0644 runtime/runtime-config.json    $(PKG)/opt/welkin/runtime/runtime-config.json.dist
 	install -d $(PKG)/opt/welkin/runtime/app
 	install -m 0644 runtime/app/__init__.py   $(PKG)/opt/welkin/runtime/app/
 	install -m 0644 runtime/app/constants.py  $(PKG)/opt/welkin/runtime/app/
@@ -52,9 +53,8 @@ override_dh_install:
 	install -m 0644 runtime/app/service/__init__.py          $(PKG)/opt/welkin/runtime/app/service/
 	install -m 0755 runtime/app/service/ble-gatt-service.py  $(PKG)/opt/welkin/runtime/app/service/
 	install -d $(PKG)/opt/welkin/runtime/app/os
-	install -m 0644 runtime/app/os/__init__.py     $(PKG)/opt/welkin/runtime/app/os/
-	install -m 0755 runtime/app/os/bt_pan.py       $(PKG)/opt/welkin/runtime/app/os/
-	install -m 0644 runtime/app/os/pan_commands.py $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0644 runtime/app/os/__init__.py  $(PKG)/opt/welkin/runtime/app/os/
+	install -m 0755 runtime/app/os/wifi_ap.py  $(PKG)/opt/welkin/runtime/app/os/
 	install -d $(PKG)/opt/welkin/runtime/app/os/sensors
 	install -m 0644 runtime/app/os/sensors/__init__.py  $(PKG)/opt/welkin/runtime/app/os/sensors/
 	install -m 0644 runtime/app/os/sensors/cpu.py       $(PKG)/opt/welkin/runtime/app/os/sensors/
@@ -64,8 +64,7 @@ override_dh_install:
 	install -m 0644 runtime/app/os/sensors/services.py  $(PKG)/opt/welkin/runtime/app/os/sensors/
 	install -m 0644 runtime/app/os/sensors/system.py    $(PKG)/opt/welkin/runtime/app/os/sensors/
 	install -d $(PKG)/opt/welkin/runtime/app/security
-	install -m 0644 runtime/app/security/__init__.py     $(PKG)/opt/welkin/runtime/app/security/
-	install -m 0644 runtime/app/security/auth.py         $(PKG)/opt/welkin/runtime/app/security/
+	install -m 0644 runtime/app/security/__init__.py          $(PKG)/opt/welkin/runtime/app/security/
 	install -m 0750 runtime/app/security/session-teardown.sh  $(PKG)/opt/welkin/runtime/app/security/
 	install -d $(PKG)/opt/welkin/runtime/app/logic
 	install -m 0644 runtime/app/logic/__init__.py  $(PKG)/opt/welkin/runtime/app/logic/
@@ -87,7 +86,7 @@ override_dh_install:
 	install -d $(PKG)/opt/welkin/bridge/adsb
 	install -m 0644 bridge/adsb/__init__.py  $(PKG)/opt/welkin/bridge/adsb/
 	install -m 0755 bridge/adsb/bridge.py    $(PKG)/opt/welkin/bridge/adsb/
-	install -m 0644 bridge/adsb/config.json  $(PKG)/opt/welkin/bridge/adsb/config.json.dist
+	install -m 0644 bridge/adsb/adsb-config.json  $(PKG)/opt/welkin/bridge/adsb/adsb-config.json.dist
 	# systemd service file — installed to /opt/welkin for the playbook to deploy
 	# to /etc/systemd/system/ on upgrade (via its own copy task).
 	install -d $(PKG)/opt/welkin/bridge/service

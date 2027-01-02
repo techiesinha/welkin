@@ -5,8 +5,6 @@
 #
 # Usage:
 #   welkin setup                        One-time provisioning (requires sudo)
-#   welkin add-viewer  <account>        Add a viewer BLE account
-#   welkin add-ble-admin   <ble>            Add the admin BLE auth account
 #   welkin remove      <account>        Remove an account permanently
 #   welkin disable     <account>        Temporarily lock an account
 #   welkin enable      <account>        Unlock a disabled account
@@ -25,19 +23,19 @@ if [[ -d "/opt/welkin/common" ]]; then
 else
     _COMMON_BASE="${_SCRIPT_DIR}/common"
 fi
-_COMMON_CFG="${_COMMON_BASE}/config.json"
+_COMMON_CFG="${_COMMON_BASE}/common-config.json"
 
 # --version must work even if other paths are unavailable; check before loading
 # the remaining config so a missing runtime/ does not block the version print.
 if [[ "${1:-}" == "--version" ]]; then
-    _version="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_version'])" "${_COMMON_CFG}" 2>/dev/null || echo 'unknown')"
-    _appname="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_name'])" "${_COMMON_CFG}" 2>/dev/null || echo 'Welkin')"
+    _version="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['app']['version'])" "${_COMMON_CFG}" 2>/dev/null || echo 'unknown')"
+    _appname="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['app']['name'])" "${_COMMON_CFG}" 2>/dev/null || echo 'Welkin')"
     echo "${_appname} v${_version}"
     exit 0
 fi
 
-_VERSION="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_version'])" "${_COMMON_CFG}")"
-_APP_NAME="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['app_name'])" "${_COMMON_CFG}")"
+_VERSION="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['app']['version'])" "${_COMMON_CFG}")"
+_APP_NAME="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['app']['name'])" "${_COMMON_CFG}")"
 
 # Resolve paths — works both from the repo and when installed as a package.
 if [[ -d "/opt/welkin/setup" ]]; then
@@ -54,18 +52,18 @@ else
     _BRIDGE_BASE="${_SCRIPT_DIR}/bridge"
 fi
 
-_DECODERS_CFG="${_COMMON_BASE}/decoders/config.json"
+_DECODERS_CFG="${_COMMON_BASE}/decoders/decoder-config.json"
 
-_RUNTIME_CFG="/opt/welkin/runtime/config.json"
+_RUNTIME_CFG="/opt/welkin/runtime/runtime-config.json"
 if [[ ! -f "${_RUNTIME_CFG}" ]]; then
-    _RUNTIME_CFG="${_SCRIPT_DIR}/runtime/config.json"
+    _RUNTIME_CFG="${_SCRIPT_DIR}/runtime/runtime-config.json"
 fi
-_SECURITY_LOG="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['security_log'])" "${_RUNTIME_CFG}" 2>/dev/null || echo '/var/log/welkin/runtime-security.log')"
-_AUDIT_LOG="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['setup_audit_log'])" "${_COMMON_CFG}" 2>/dev/null || echo '/var/log/welkin/setup-audit.log')"
+_SECURITY_LOG="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['logging']['security_log'])" "${_RUNTIME_CFG}" 2>/dev/null || echo '/var/log/welkin/runtime-security.log')"
+_AUDIT_LOG="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['logging']['setup_audit_log'])" "${_COMMON_CFG}" 2>/dev/null || echo '/var/log/welkin/setup-audit.log')"
 
-# Service names derived from runtime config (SSOT: ble_service in runtime/config.json).
+# Service names derived from runtime config (SSOT: ble_service in runtime/runtime-config.json).
 # Fallback uses app_name lowercased so a missing config still produces a sensible default.
-_BLE_SERVICE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['ble_service'])" \
+_BLE_SERVICE="$(python3 -c "import json,sys; c=json.load(open(sys.argv[1])); print(c['services']['ble'])" \
     "${_RUNTIME_CFG}" 2>/dev/null || echo "${_APP_NAME,,}-ble")"
 _BRIDGE_SERVICE="${_APP_NAME,,}-bridge"
 
@@ -99,7 +97,7 @@ case "${1:-}" in
         fi
         exec "${_SETUP_SCRIPT}" "${@:2}"
         ;;
-    add-viewer|add-ble-admin|remove|disable|enable|reset-password)
+    remove|disable|enable|reset-password)
         exec "${_MANAGE_USERS}" "$@"
         ;;
     logs)
@@ -163,7 +161,7 @@ case "${1:-}" in
         _LOG_TS="$(python3 -c "
 import json, sys, datetime
 c = json.load(open(sys.argv[1]))
-fmt = c.get('log_timestamp_fmt', '%Y-%m-%dT%H:%M:%S')
+fmt = c.get('logging', {}).get('timestamp_fmt', '%Y-%m-%dT%H:%M:%S')
 print(datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None).strftime(fmt))
 " "${_COMMON_CFG}" 2>/dev/null || date -u '+%Y-%m-%dT%H:%M:%S')"
         printf '%s | INFO | set-ssh-admin: SSH AllowUsers updated to %s\n' \

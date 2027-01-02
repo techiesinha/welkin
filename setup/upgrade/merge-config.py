@@ -3,8 +3,10 @@
 #
 # merge-config.py — JSON config merge for Welkin upgrades.
 #
-# Adds keys from <new-defaults> that are absent in <installed-config>.
+# Recursively adds keys from <new-defaults> that are absent in <installed-config>.
 # Never modifies or removes existing keys — operator-set values are preserved.
+# For nested objects, merges recursively so a new sub-key inside an existing
+# top-level object is added without disturbing sibling keys the operator set.
 # Writes the result back to <installed-config> atomically.
 #
 # Usage:
@@ -56,6 +58,28 @@ def _atomic_write(path: Path, content: str) -> None:
                 pass
 
 
+def _deep_merge(defaults: dict, installed: dict, prefix: str = "") -> tuple[dict, list[str]]:
+    """Recursively merge defaults into installed.
+
+    Returns (merged_dict, list_of_added_dot_paths).
+    Never overwrites existing values — operator-set values are preserved.
+    """
+    result = dict(installed)
+    added: list[str] = []
+
+    for key, default_val in defaults.items():
+        full_key = f"{prefix}{key}" if prefix else key
+        if key not in result:
+            result[key] = default_val
+            added.append(full_key)
+        elif isinstance(default_val, dict) and isinstance(result[key], dict):
+            result[key], sub_added = _deep_merge(default_val, result[key], prefix=f"{full_key}.")
+            added.extend(sub_added)
+        # key exists and is not a nested dict — preserve installed value
+
+    return result, added
+
+
 def main() -> None:
     if len(sys.argv) != 3:
         print(f"usage: {sys.argv[0]} <new-defaults.json> <installed-config.json>",
@@ -83,16 +107,13 @@ def main() -> None:
         print(f"merge-config: invalid JSON in {installed_path}: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    added = [key for key in defaults if key not in installed]
+    merged, added = _deep_merge(defaults, installed)
     if not added:
         print(f"merge-config: {installed_path.name} — no new keys, nothing to do")
         return
 
-    for key in added:
-        installed[key] = defaults[key]
-
     try:
-        _atomic_write(installed_path, json.dumps(installed, indent=4) + "\n")
+        _atomic_write(installed_path, json.dumps(merged, indent=4) + "\n")
     except Exception as exc:
         print(f"merge-config: failed to write {installed_path}: {exc}", file=sys.stderr)
         sys.exit(1)
