@@ -261,15 +261,29 @@ def _add_security_headers(response):
 # Routes
 # ---------------------------------------------------------------------------
 
+@app.route("/ping", methods=["GET"])
+@login_required
+def ping():
+    # Heartbeat — called by heartbeat.js to keep the session alive during
+    # passive monitoring (the decoder iframe talks to a different server,
+    # so without this the inactivity timer would fire on an active viewer).
+    return "", 204
+
+
 @app.route("/", methods=["GET"])
 @login_required
 def index():
     decoder = _get_decoder_for_user(current_user.id, current_user.role)
+    # Heartbeat interval = half the inactivity timeout, minimum 60 s.
+    # Passed to the template so heartbeat.js can read it from a data attribute
+    # without an inline script (CSP: default-src 'self' blocks inline JS).
+    heartbeat_ms = max(60, _cfg.web_inactivity_timeout_min * 30) * 1000
     return render_template(
         "index.html",
-        username = current_user.id,
-        role     = current_user.role,
-        decoder  = decoder,
+        username     = current_user.id,
+        role         = current_user.role,
+        decoder      = decoder,
+        heartbeat_ms = heartbeat_ms,
     )
 
 

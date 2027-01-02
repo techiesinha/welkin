@@ -35,4 +35,6 @@
   </div>
   {% endif %}
 </main>
+<script src="{{ url_for('static', filename='heartbeat.js') }}"
+        data-interval-ms="{{ heartbeat_ms }}"></script>
 {% endblock %}
