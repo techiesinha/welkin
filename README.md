@@ -5,10 +5,11 @@ Welkin is a **BLE-switched access layer** for a headless Raspberry Pi.
 Once provisioned, the device has no WiFi client or Ethernet. The only way to reach it is:
 
 ```
-BLE write "connect"  ->  WiFi AP  ->  SSH
+BLE write "connect"  ->  WiFi AP  ->  http://welkin.local  (portal)
+                                   ->  ssh user@welkin.local  (admin/viewer)
 ```
 
-Nothing reaches SSH without first triggering the WiFi AP over BLE.
+Nothing reaches the network without first triggering the WiFi AP. If the AP is already up, additional users connect to WiFi directly — no BLE step needed.
 
 ---
 
@@ -17,9 +18,11 @@ Nothing reaches SSH without first triggering the WiFi AP over BLE.
 - Cuts WiFi client and Ethernet permanently at provisioning time (WiFi radio stays on for the AP)
 - Runs a BLE GATT server that acts as a simple switch
 - Writing `connect` to the WiFi characteristic brings up a WPA2 WiFi access point
+- Serves a web portal at `http://welkin.local` — login with your Linux account, then click through to the active decoder's web interface
 - Tears down the WiFi AP on SSH logout (BLE disconnect does **not** tear it down — walk away and keep your session)
+- Auto-tears down the WiFi AP after a configurable idle period (default 24 hours, counted from first DHCP lease)
 - Returns a 20-byte health status string over BLE on demand (`data-pull`)
-- Manages the admin account via `welkin <command>`
+- Manages accounts via `welkin <command>` — one super admin, any number of read-only viewer accounts
 
 ## What Welkin does not do
 
@@ -164,7 +167,8 @@ While `welkin setup` is waiting at the verification prompt:
 5. Find the characteristic labelled **`WiFi AP: write connect to enable`**
 6. Tap Write (up arrow) > set the value type to **UTF-8** > enter `connect` > send
 7. Open phone Settings > WiFi > join **WELKIN_XXXXX** using the initial password `12345678`
-8. SSH in: `ssh <your-username>@<ip-shown-by-welkin-ap-read>`
+8. Browser: `http://welkin.local` — log in with your Linux account
+9. Or SSH: `ssh <your-username>@welkin.local`
 
 Once confirmed, return to the SSH session and type `yes`.
 
@@ -248,16 +252,34 @@ Shows the SDR dongle's USB hardware info (manufacturer, product name, serial num
 
 ## How access works
 
+### Bringing up the WiFi AP (first user only)
+
+If the AP is already up, skip straight to step 2.
+
 1. Open **nRF Connect** on your phone, connect to **WELKIN_XXXXX**, find the characteristic labelled **`WiFi AP: write connect to enable`**, and write `connect` (UTF-8). The Pi brings up its WiFi access point.
+
+### Connecting to the AP
 
 2. Open phone **Settings → WiFi** and join **WELKIN_XXXXX**. The default password is `12345678` (change it after first login with `sudo welkin-wifi change password`).
 
-3. Read the WiFi AP characteristic -- it now shows `WiFi: <ip>`. Use that IP to SSH in:
-   ```bash
-   ssh <your-username>@<ip>
-   ```
+### Decoder portal (all users)
 
-4. Session ends when you SSH `logout`. The WiFi AP is torn down automatically on logout. BLE disconnect does **not** tear it down -- you can walk away from BLE range and keep your SSH session open. Rejoin BLE to check the WiFi IP if needed.
+3. Open a browser and go to **`http://welkin.local`**. Log in with your Linux username and password (not the WiFi password). You will see the active decoder — click it to open its web interface. Log out via the **Logout** button when done.
+
+> The portal is **view-only**. No commands can be issued from it. Commands require SSH.
+
+### SSH access (admin and viewers)
+
+4. From any SSH client:
+   ```bash
+   ssh <your-username>@welkin.local
+   ```
+   - **Admin** (`sudo` group): full shell and system commands.
+   - **Viewers** (`welkin-ssh` group, no `sudo`): shell access for reading logs, running status commands. No system changes.
+
+5. Session ends when you type `logout`. The WiFi AP is torn down automatically after the last SSH session closes. BLE disconnect does **not** tear it down — you can walk away from BLE range and keep your session open.
+
+> **Auto-timeout**: the WiFi AP also comes down automatically after `wifi.access_point.auto_down_sec` seconds (default 86400 = 24 h), counted from the moment the first device receives a DHCP lease. The timer resets if that device disconnects and reconnects.
 
 ---
 
@@ -283,7 +305,7 @@ There is exactly **one super admin** -- the account you created in Raspberry Pi 
 
 **Viewer accounts** can SSH in and read decoder data (the web interface on port 8080 and the `data-pull` BLE characteristic) but have no `sudo` and cannot install packages, modify config, or manage users. Any number of viewer accounts can exist.
 
-Both account types use the same BLE → WiFi AP → SSH access chain. Viewers land in a normal shell but cannot escalate.
+Both account types can access the decoder portal at `http://welkin.local` and SSH in. Viewers land in a normal shell but have no `sudo` and cannot escalate. **No commands can be issued from the web portal — that path is SSH only.**
 
 ### Commands
 
@@ -348,9 +370,59 @@ Both numbers reflect the past 60 minutes by default (configured by `aircraft_fie
 
 ---
 
+## Welkin portal
+
+`http://welkin.local` — login-gated decoder portal, accessible to all accounts on the WiFi AP.
+
+### What it shows
+
+After login, you see the active decoder. If it is running, clicking it opens its web interface. If it is not running, it appears as a greyed label. What you can see is controlled by your account's role — the super admin configures access via SSH.
+
+### Authentication
+
+Login with your **Linux username and password** (same credentials as SSH — not the WiFi password). Authentication is handled by PAM via the same mechanism as SSH. After 3 failed login attempts, the account is locked for 30 seconds (`pam_faillock`). Brute-force attempts are also rate-limited at the network layer before they reach PAM.
+
+### Sessions
+
+Sessions are stored in server memory only. Consequences:
+- **Logout button**: clears your session.
+- **Inactivity timeout**: sessions expire automatically after a configurable idle period.
+- **Force-logout everyone**: `sudo systemctl restart welkin-portal` — wipes all sessions instantly. WiFi AP is unaffected; users must log in again.
+- **Device reboot / power loss**: all sessions are lost.
+
+### Security
+
+The portal is **view-only by design** — there are no input fields, no command endpoints, and no file-serving from disk. It enforces OWASP Top 10 protections: output escaping (XSS), CSRF token on the login form, `X-Frame-Options: DENY` (clickjacking), `Content-Security-Policy: default-src 'self'`, generic error messages (no credential leak), same-origin CORS policy, and session fixation prevention.
+
+Traffic is plain HTTP. The WiFi AP uses WPA2, which encrypts all wireless traffic — outside the network, the session is not visible. Within the AP, other connected clients could theoretically sniff unencrypted traffic; for a private AP with a known PSK and limited users, this is an accepted trade-off. Add HTTPS with a self-signed cert if your deployment requires stronger in-transit protection.
+
+### Configuring decoder access
+
+The super admin edits `/opt/welkin/common/portal/access.json` over SSH to control who can see what. The portal reloads this file on every request — no restart needed.
+
+```json
+{
+  "roles": {
+    "admin":  ["adsb"],
+    "viewer": ["adsb"]
+  },
+  "users": {
+    "john": ["adsb"]
+  }
+}
+```
+
+Per-user entries override the role default for that user.
+
+---
+
 ## Access control
 
-SSH access is controlled by the `welkin-ssh` group. The super admin and all viewer accounts are members of this group; no other accounts can log in via SSH. Only the super admin has `sudo`. The BLE service and bridge each run as dedicated unprivileged system users with no shell and no sudo access beyond the specific commands they need.
+- **WiFi AP**: WPA2 PSK — who gets on the network.
+- **Portal** (`http://welkin.local`): Linux account login via PAM — who can see decoder data in the browser.
+- **SSH** (`welkin.local` port 22): `welkin-ssh` group controls who can log in. Only the super admin (`sudo` group) can make system changes.
+- **No commands from the portal**: the portal is structurally read-only. System changes require SSH.
+- **Service accounts**: the BLE service and bridge run as dedicated unprivileged system users with no shell and no sudo access beyond the specific commands they need.
 
 ---
 

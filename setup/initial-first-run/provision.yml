@@ -451,6 +451,50 @@
         line: "PermitRootLogin no"
       notify: reload sshd
 
+    # SSH hardening — disable attack surface that has no legitimate use here.
+    # AllowTcpForwarding/AllowAgentForwarding: no port-tunnelling need on this device.
+    # X11Forwarding: headless Pi, no display.
+    # MaxAuthTries: cap before pam_faillock's own deny=3 kicks in.
+    # LoginGraceTime: cut from default 120s — reduces window for unauthenticated connections.
+    # MaxStartups: throttle concurrent unauthenticated handshakes (format: start:rate:full).
+    # MaxSessions: cap multiplexed channels per connection.
+    # LogLevel VERBOSE: records key fingerprints and source IPs for audit (Rule 14).
+    - name: SSH hardening — disable unused features and tighten limits
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^#?{{ item.key }}\\s"
+        line: "{{ item.key }} {{ item.value }}"
+      loop:
+        - { key: "X11Forwarding",         value: "no" }
+        - { key: "AllowTcpForwarding",     value: "no" }
+        - { key: "AllowAgentForwarding",   value: "no" }
+        - { key: "PermitUserEnvironment",  value: "no" }
+        - { key: "MaxAuthTries",           value: "3" }
+        - { key: "LoginGraceTime",         value: "20" }
+        - { key: "MaxStartups",            value: "3:50:10" }
+        - { key: "MaxSessions",            value: "5" }
+        - { key: "LogLevel",               value: "VERBOSE" }
+      notify: reload sshd
+
+    # Restrict to modern, well-audited algorithms only.
+    # Ciphers: ChaCha20-Poly1305 and AES-GCM are AEAD; no CBC/CTR modes.
+    # MACs: ETM (encrypt-then-MAC) variants only; SHA-1 MACs excluded.
+    # KexAlgorithms: Curve25519 and ECDH only; no DH group1/14.
+    # All standard modern SSH clients (OpenSSH 7+, PuTTY 0.74+) support these.
+    - name: SSH hardening — restrict to modern ciphers and key exchange
+      ansible.builtin.lineinfile:
+        path: /etc/ssh/sshd_config
+        regexp: "^#?{{ item.key }}\\s"
+        line: "{{ item.key }} {{ item.value }}"
+      loop:
+        - key: "Ciphers"
+          value: "chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes128-gcm@openssh.com"
+        - key: "MACs"
+          value: "hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com"
+        - key: "KexAlgorithms"
+          value: "curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp521,ecdh-sha2-nistp384"
+      notify: reload sshd
+
     # Tear down the WiFi AP on SSH logout. pam_exec.so fires
     # session-teardown.sh when PAM closes the SSH session - whether the
     # user typed 'logout' or the connection dropped. Runs as root
