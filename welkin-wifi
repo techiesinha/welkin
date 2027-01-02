@@ -49,11 +49,11 @@ _require_root() {
 }
 
 _conn_exists() {
-    nmcli -t -f NAME connection show "${_CONN_NAME}" >/dev/null 2>&1
+    timeout 5 nmcli -t -f NAME connection show "${_CONN_NAME}" >/dev/null 2>&1
 }
 
 _ap_is_active() {
-    nmcli -t -f NAME,STATE connection show --active 2>/dev/null \
+    timeout 5 nmcli -t -f NAME,STATE connection show --active 2>/dev/null \
         | grep -q "^${_CONN_NAME}:activated" 2>/dev/null
 }
 

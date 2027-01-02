@@ -61,6 +61,7 @@ _METRES_PER_KM        = 1000
 _CFG_KEY_STATUS_FILE  = "status_file"     # path bridge writes the 7-byte payload to
 _CFG_KEY_RUN_INTERVAL = "run_interval_sec"
 _DEFAULT_RUN_INTERVAL = 60
+_MIN_RUN_INTERVAL     = 10   # seconds — below this the bridge just thrashes the stats file
 _FD_CLOSED: int       = -1   # sentinel: fd has been closed; skip double-close in finally
 
 
@@ -258,7 +259,13 @@ def main() -> None:
     try:
         interval_sec = int(bridge.get(_CFG_KEY_RUN_INTERVAL, _DEFAULT_RUN_INTERVAL))
     except (ValueError, TypeError) as exc:
-        logger.error("bridge/adsb/adsb-config.json: invalid value for '%s': %s", _CFG_KEY_RUN_INTERVAL, exc)
+        logger.error("adsb-config.json: invalid value for '%s': %s", _CFG_KEY_RUN_INTERVAL, exc)
+        sys.exit(1)
+    if interval_sec < _MIN_RUN_INTERVAL:
+        logger.error(
+            "adsb-config.json: '%s' must be >= %d seconds, got %d",
+            _CFG_KEY_RUN_INTERVAL, _MIN_RUN_INTERVAL, interval_sec,
+        )
         sys.exit(1)
 
     logger.info(

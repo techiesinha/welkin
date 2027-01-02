@@ -200,6 +200,17 @@ def _connection_exists(conn_name: str) -> bool:
     return result.returncode == 0
 
 
+def _connection_active(conn_name: str) -> bool:
+    result = subprocess.run(
+        ["nmcli", "-t", "-f", "NAME,STATE", "connection", "show", "--active"],
+        capture_output=True, text=True, timeout=5,
+    )
+    return any(
+        line.split(":")[0] == conn_name and "activated" in line
+        for line in result.stdout.splitlines()
+    )
+
+
 # ---------------------------------------------------------------------------
 # Subcommand implementations
 # ---------------------------------------------------------------------------
@@ -207,6 +218,10 @@ def _connection_exists(conn_name: str) -> bool:
 def cmd_up(cfg: Config) -> None:
     """Bring up the WiFi AP. Idempotent: activates existing profile if present."""
     ssid = _derive_ssid(cfg.app_name)
+
+    if _connection_active(cfg.wifi_ap_conn_name):
+        logger.info("wifi-ap up: already active (ssid=%s) — no-op", ssid)
+        return
 
     if _connection_exists(cfg.wifi_ap_conn_name):
         result = _nmcli(

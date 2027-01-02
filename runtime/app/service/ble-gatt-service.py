@@ -332,6 +332,7 @@ def handle_disconnect(device_addr: str) -> None:
     """On BLE disconnect, free the session slot. WiFi AP is not touched."""
     device_addr = normalize_device_identifier(device_addr)
     sessions.clear(device_addr)
+    _security_logger.info("BLE disconnect: device=%s", device_addr)
     logger.info("BLE disconnect: device=%s — session slot freed", device_addr)
 
 

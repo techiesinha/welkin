@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from app.constants import TEXT_ENCODING
+from common.constants import LOG_TIMESTAMP_FMT
 
 _CONFIG_FILE = Path(__file__).resolve().parents[2] / "runtime-config.json"
 
@@ -46,6 +47,11 @@ _USB_ID_RE = re.compile(r'^[0-9a-fA-F]{4}:[0-9a-fA-F]{4}$')  # VID:PID — 4 hex
 
 _TX_POWER_MIN: int =  1   # dBm — prevents accidental 0 or negative values
 _TX_POWER_MAX: int = 30   # dBm — above regulatory max in most jurisdictions; iw will cap
+
+_BLE_CONNECTIONS_MAX: int = 10  # practical ceiling; BlueZ embedded chips rarely support more
+
+_PSK_MIN_LEN: int = 8   # WPA2 minimum
+_PSK_MAX_LEN: int = 63  # WPA2 maximum (64-char hex key is the other valid form, not used here)
 
 
 def _require_str(data: dict, key: str, display_key: str = "") -> str:
@@ -83,6 +89,27 @@ def _require_positive_int(data: dict, key: str, display_key: str = "") -> int:
     name = display_key or key
     if val <= 0:
         print(f"runtime-config.json: '{name}' must be a positive integer, got {val}", file=sys.stderr)
+        sys.exit(1)
+    return val
+
+
+def _require_int_range(data: dict, key: str, min_val: int, max_val: int, display_key: str = "") -> int:
+    val = _require_int(data, key, display_key)
+    name = display_key or key
+    if not (min_val <= val <= max_val):
+        print(f"runtime-config.json: '{name}' must be in [{min_val}, {max_val}], got {val}", file=sys.stderr)
+        sys.exit(1)
+    return val
+
+
+def _require_psk(data: dict, key: str, display_key: str = "") -> str:
+    val = _require_str(data, key, display_key)
+    name = display_key or key
+    if not (_PSK_MIN_LEN <= len(val) <= _PSK_MAX_LEN):
+        print(
+            f"runtime-config.json: '{name}' must be {_PSK_MIN_LEN}–{_PSK_MAX_LEN} characters (WPA2 PSK requirement), got {len(val)}",
+            file=sys.stderr,
+        )
         sys.exit(1)
     return val
 
@@ -168,14 +195,14 @@ def load() -> Config:
         security_log           = _require_abspath(log,        "security_log",    "logging.security_log"),
         crash_log              = _require_abspath(log,        "crash_log",       "logging.crash_log"),
         run_dir                = _require_abspath(paths,      "run_dir",         "paths.run_dir"),
-        max_ble_connections    = _require_positive_int(ble,   "max_connections", "ble.max_connections"),
+        max_ble_connections    = _require_int_range(ble, "max_connections", 1, _BLE_CONNECTIONS_MAX, "ble.max_connections"),
         ssh_port               = _require_port(ssh,           "port",            "ssh.port"),
         decoder_web_port       = _require_port(net,           "decoder_web_port","network.decoder_web_port"),
         wifi_ap_interface      = _require_str(wifi_ap,        "interface",       "wifi.access_point.interface"),
         wifi_ap_conn_name      = _require_str(wifi_ap,        "conn_name",       "wifi.access_point.conn_name"),
-        wifi_ap_psk            = _require_str(wifi_ap,        "psk",             "wifi.access_point.psk"),
+        wifi_ap_psk            = _require_psk(wifi_ap,         "psk",             "wifi.access_point.psk"),
         wifi_ap_tx_power_dbm   = _require_tx_power(wifi_ap,  "tx_power_dbm",    "wifi.access_point.tx_power_dbm"),
         wifi_ap_up_timeout     = _require_positive_int(wifi_to,"up",             "wifi.timeouts.up"),
         wifi_ap_down_timeout   = _require_positive_int(wifi_to,"down",           "wifi.timeouts.down"),
-        log_timestamp_fmt      = _require_strftime_fmt(log,   "timestamp_fmt",   "logging.timestamp_fmt"),
+        log_timestamp_fmt      = LOG_TIMESTAMP_FMT,
     )

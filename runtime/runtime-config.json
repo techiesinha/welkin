@@ -32,8 +32,7 @@
     },
     "logging": {
         "security_log": "/var/log/welkin/runtime-security.log",
-        "crash_log": "/var/log/welkin/runtime-crash.log",
-        "timestamp_fmt": "%Y-%m-%dT%H:%M:%S"
+        "crash_log": "/var/log/welkin/runtime-crash.log"
     },
     "paths": {
         "run_dir": "/opt/welkin/runtime/run",
