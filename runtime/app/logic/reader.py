@@ -15,7 +15,9 @@ Packet layout (all positions fixed, 1-indexed):
   8       cpu         'L' low   / 'N' normal / 'H' high / 'C' critical
   9       space
   10-12   uptime      e.g. '36h' (always 3 chars)
-  13-20   reserved    spaces (no sensitive operational data in public BLE beacon)
+  13      space
+  14      under-voltage  'V' none / 'v' active or this-boot / '?' unavailable
+  15-20   reserved    spaces
 
 Bytes 14-20 are held as space-padded reserved bytes. The BLE beacon is
 readable by any device without authentication — no usage or operational data
@@ -31,17 +33,18 @@ from app.constants import (
     RADIO_DOWN, SOFTWARE_DOWN, GPS_NO_FIX,
     BATTERY_CRITICAL_CODES, BATTERY_LOW_CODES,
     CPU_CRITICAL, CPU_HEATING, CPU_LOW,
+    UVOLT_FAULT, UVOLT_UNKNOWN,
 )
 from app.readers.config import Config
 from app.readers import health
 
 logger = logging.getLogger(__name__)
 
-# Bytes 14-20: reserved space. The BLE data-pull characteristic is unauthenticated —
+# Bytes 15-20: reserved space. The BLE data-pull characteristic is unauthenticated —
 # any scanner can read it. Usage data (client counts, storage, device identities)
 # must not appear here.
-_HEALTH_BYTES: int  = 13   # bytes 1-13, including the trailing separator after uptime
-_RESERVED_BYTES: int = PACKET_LENGTH - _HEALTH_BYTES   # 7 bytes (positions 14-20)
+_HEALTH_BYTES: int   = 14   # bytes 1-14, including under-voltage at byte 14
+_RESERVED_BYTES: int = PACKET_LENGTH - _HEALTH_BYTES   # 6 bytes (positions 15-20)
 _RESERVED_PAD: str   = PACKET_FIELD_SEP * _RESERVED_BYTES
 
 _last_snapshot: health.HealthSnapshot | None = None
@@ -84,6 +87,14 @@ def _log_health_changes(prev: health.HealthSnapshot | None, curr: health.HealthS
         elif prev is not None and prev.cpu in {CPU_CRITICAL, CPU_HEATING, CPU_LOW}:
             logger.info("health recovered: CPU temperature normal (%s)", curr.cpu)
 
+    if prev is None or prev.uvolt != curr.uvolt:
+        if curr.uvolt == UVOLT_FAULT:
+            logger.warning("health fault: under-voltage detected (power supply marginal — check USB cable/adapter)")
+        elif curr.uvolt == UVOLT_UNKNOWN:
+            logger.info("health: under-voltage sensor unavailable (non-Pi hardware or old firmware)")
+        elif prev is not None and prev.uvolt == UVOLT_FAULT:
+            logger.info("health recovered: under-voltage cleared")
+
 
 def read(cfg: Config) -> bytes:
     global _last_snapshot
@@ -96,7 +107,8 @@ def read(cfg: Config) -> bytes:
         f"{h.battery}{PACKET_FIELD_SEP}"                               # bytes 6-7
         f"{h.cpu}{PACKET_FIELD_SEP}"                                   # bytes 8-9
         f"{h.uptime}{PACKET_FIELD_SEP}"                               # bytes 10-13
-        f"{_RESERVED_PAD}"                                             # bytes 14-20
+        f"{h.uvolt}"                                                   # byte 14
+        f"{_RESERVED_PAD}"                                             # bytes 15-20
     )
 
     packet = packet_str.encode(TEXT_ENCODING)

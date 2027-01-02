@@ -64,6 +64,9 @@ BatteryCode: TypeAlias = Literal["F", "?", "0", "1", "2", "3", "4", "5", "6", "7
 #: Byte 8 — CPU temp. "L" below 0°C | "N" 0–74°C normal | "H" 75–79°C high | "C" ≥80°C critical.
 CpuCode: TypeAlias = Literal["L", "N", "H", "C"]
 
+#: Byte 14 — under-voltage. "V" = none, "v" = active or occurred this boot, "?" = sysfs unavailable.
+UvoltCode: TypeAlias = Literal["V", "v", "?"]
+
 
 # ---------------------------------------------------------------------------
 # Alert (byte 1)
@@ -255,6 +258,21 @@ ALERT_TRIGGER_CPU: Final[frozenset[CpuCode]] = frozenset({
     _CPU_BAND_CRITICAL.code,
     _CPU_BAND_HEATING.code,
 })
+
+
+# ---------------------------------------------------------------------------
+# Under-voltage (byte 14) — Pi firmware throttle register bit 0 + bit 16.
+# "V" = no under-voltage. "v" = active or occurred this boot (power supply fault).
+# "?" = firmware sysfs file unavailable — not a fault; do not alert.
+# Triggers ALERT_FAULT when "v" — under-voltage throttles the CPU silently
+# and risks SD card corruption on an unclean shutdown.
+# ---------------------------------------------------------------------------
+
+UVOLT_OK:      Final[UvoltCode] = "V"   # no under-voltage detected
+UVOLT_FAULT:   Final[UvoltCode] = "v"   # active or occurred this boot
+UVOLT_UNKNOWN: Final[UvoltCode] = "?"   # firmware sysfs unavailable (non-Pi or old firmware)
+
+ALERT_TRIGGER_UVOLT: Final[frozenset[UvoltCode]] = frozenset({UVOLT_FAULT})
 
 
 

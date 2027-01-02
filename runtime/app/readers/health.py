@@ -29,7 +29,8 @@ class HealthSnapshot:
     gps_satellites: int | None          # satellite count from GPGGA; None if no data
     battery:        constants.BatteryCode
     cpu:            constants.CpuCode
-    uptime:         str   # 3-char string e.g. '36h'; no Literal (variable value)
+    uptime:         str                 # 3-char string e.g. '36h'; no Literal (variable value)
+    uvolt:          constants.UvoltCode
     alert:          constants.AlertCode
 
 
@@ -98,6 +99,15 @@ def _check_software(active: dict | None, max_age: int) -> constants.SoftwareCode
     return constants.SOFTWARE_UP
 
 
+def _check_uvolt() -> constants.UvoltCode:
+    throttle = sensors.read_cpu_throttle()
+    if throttle is None:
+        return constants.UVOLT_UNKNOWN
+    if throttle.undervoltage_now or throttle.undervoltage_this_boot:
+        return constants.UVOLT_FAULT
+    return constants.UVOLT_OK
+
+
 def _check_gps(device: Path) -> tuple[constants.GpsCode, int | None]:
     data = sensors.read_gps_data(device)
     code = constants.GPS_LOCKED if data.fix_quality > 0 and not data.no_device else constants.GPS_NO_FIX
@@ -140,6 +150,7 @@ def _compute_alert(
     gps:      constants.GpsCode,
     battery:  constants.BatteryCode,
     cpu:      constants.CpuCode,
+    uvolt:    constants.UvoltCode,
 ) -> constants.AlertCode:
     if any((
         radio    == constants.RADIO_DOWN,
@@ -147,6 +158,7 @@ def _compute_alert(
         gps      == constants.GPS_NO_FIX,
         battery  in constants.ALERT_TRIGGER_BATTERY,
         cpu      in constants.ALERT_TRIGGER_CPU,
+        uvolt    in constants.ALERT_TRIGGER_UVOLT,
     )):
         return constants.ALERT_FAULT
     return constants.ALERT_OK
@@ -161,10 +173,12 @@ def snapshot(cfg: Config) -> HealthSnapshot:
     battery        = constants.BATTERY_UNKNOWN   # no sensor on current hardware; replace when added
     cpu            = _read_cpu_temp()
     uptime         = _read_uptime()
-    alert          = _compute_alert(radio, software, gps, battery, cpu)
+    uvolt          = _check_uvolt()
+    alert          = _compute_alert(radio, software, gps, battery, cpu, uvolt)
 
     return HealthSnapshot(
         radio=radio, software=software, decoder_name=decoder_name,
         gps=gps, gps_satellites=gps_sats,
-        battery=battery, cpu=cpu, uptime=uptime, alert=alert,
+        battery=battery, cpu=cpu, uptime=uptime,
+        uvolt=uvolt, alert=alert,
     )
